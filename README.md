@@ -4,7 +4,7 @@
 
 [**官网下载**](https://easylinklabs.github.io/EasyLink-Web/) · [安卓 APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 安装程序](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) · [安装和升级须知](BUILDS.md)
 
-**目前公开的是 Android 和 Windows 测试版。** 安卓使用临时签名，Windows 安装程序未做发布者签名。升级前请把安卓收件箱中的重要文件另存到应用以外。请保留原文件，不要因安装提示关闭系统安全防护。
+**目前公开的是 Android 和 Windows 测试版。** 安卓使用临时签名，Windows 安装程序未做发布者签名。升级前请把安卓收件箱中的重要文件另存到应用以外。旧版如果另存失败且没有副本，请勿卸载或清除数据。请保留原文件，不要因安装提示关闭系统安全防护。
 
 | 想做什么 | 当前进展 |
 | --- | --- |
