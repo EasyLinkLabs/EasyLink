@@ -2,7 +2,11 @@
 
 让 Android、iPhone、Windows 和 Mac 在同一局域网里互传文件，也让安卓手机充当电脑的摄像头和麦克风。
 
-> **项目处于规划阶段，暂时没有可下载的安装包。** 以下是首版计划提供的使用方式。
+> **开发原型，暂无安装包。** 当前客户端可选取和整理本地文件。设备发现与接收清单预检在独立的 Rust 核心中验证，尚未接入客户端。跨设备收发、摄像头与麦克风仍在开发计划中。
+
+[运行 Flutter 客户端](app/README.md) · [查看开发计划](docs/EasyLink-plan.md)
+
+下面是计划中的完整使用流程。
 
 ## 哪些设备要安装？
 
@@ -33,12 +37,22 @@
 3. 在会议软件的设备设置中，摄像头选择 **EasyLink Camera**，麦克风选择 **EasyLink Microphone**。只开启了一项就只更改那一项。
 4. 结束时在手机上点「停止共享」。电脑不能自行启动手机摄像头或麦克风。
 
+## EasyLinkLabs 仓库导航
+
+| 项目 | 当前内容 |
+| --- | --- |
+| [EasyLink](app/) | Flutter 四端工程、系统选文件和本地清单 |
+| [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) | LocalSend Rust 模型、设备通告监听及清单预检 |
+| [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) | Windows 和 Mac 只读采集设备检查脚本 |
+| [EasyLink-Web](https://github.com/EasyLinkLabs/EasyLink-Web) | 中文项目介绍页源码 |
+| [EasyLink-Docs](https://github.com/EasyLinkLabs/EasyLink-Docs) | 开发计划、仓库分工和验收表 |
+
 ## 开发计划
 
-- [在线阅读开发计划](docs/EasyLink-plan.md) · [查看 PDF](docs/EasyLink-plan.pdf)
+- [初版计划快照](docs/EasyLink-plan.md) · [查看 PDF](docs/EasyLink-plan.pdf)
 - 优先验证 [LocalSend](https://github.com/localsend/localsend) 文件传输核心的复用和兼容性，用 Flutter 重做交互与界面。
 - 按四端文件互传、安卓摄像头、安卓麦克风分批交付。系统虚拟设备的安装、授权和签名需经真机验证。
 
 ## 开源许可
 
-本仓库原创内容采用 [Apache License 2.0](LICENSE)。目前仓库仅包含项目文档，尚未引入 LocalSend 源码。第三方项目各自遵循其原有许可。
+本仓库原创内容采用 [Apache License 2.0](LICENSE)。LocalSend 的 Rust 核心依赖由 EasyLink-Core 独立管理。第三方项目各自遵循其原有许可。
