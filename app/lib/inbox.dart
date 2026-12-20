@@ -41,7 +41,7 @@ class _AndroidInboxState extends State<AndroidInbox> {
         _notify('还没有收到文件。');
         return;
       }
-      final choice = await showModalBottomSheet<({String path, String action})>(
+      final choice = await showModalBottomSheet<({String name, String action})>(
         context: context,
         showDragHandle: true,
         useSafeArea: true,
@@ -55,8 +55,10 @@ class _AndroidInboxState extends State<AndroidInbox> {
                   itemCount: files.length,
                   itemBuilder: (context, index) {
                     final path = files[index].path;
-                    void choose(String action) =>
-                        Navigator.pop(context, (path: path, action: action));
+                    void choose(String action) => Navigator.pop(context, (
+                      name: p.basename(path),
+                      action: action,
+                    ));
                     return ListTile(
                       title: Text(
                         p.basename(path),
@@ -88,15 +90,21 @@ class _AndroidInboxState extends State<AndroidInbox> {
       if (choice == null || !mounted) return;
       final saved = await const MethodChannel(
         'io.easylinklabs.easylink/files',
-      ).invokeMethod<bool>(choice.action, choice.path);
+      ).invokeMethod<bool>(choice.action, choice.name);
       if (mounted && choice.action == 'export' && saved == true) {
         _notify('文件已另存到所选位置。');
       }
     } on PlatformException catch (error) {
       if (mounted) {
-        _notify(
-          error.code == 'open' ? '没有可打开此文件的应用，请试试另存为。' : '暂时无法另存，请检查存储空间和文件权限。',
-        );
+        _notify(switch (error.code) {
+          'open' => '没有可打开此文件的应用，请试试另存为。',
+          'source_invalid' => '找不到已收文件，请重新打开收件箱或让对方重发。',
+          'picker_unavailable' => '无法打开系统保存窗口，请检查系统「文件」应用是否已启用。',
+          'busy' => '请先完成正在进行的另存操作。',
+          'destination' => '这个位置无法保存，请选择其他文件夹。',
+          'copy_failed' => '保存失败，请检查目标文件夹权限和剩余空间。',
+          _ => '暂时无法另存，请检查存储空间和文件权限。',
+        });
       }
     } on Exception {
       if (mounted) _notify('暂时无法另存，请检查存储空间和文件权限。');

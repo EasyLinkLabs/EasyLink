@@ -16,15 +16,27 @@ import java.net.URLConnection
 // Dart and external viewers must both pass the same sandbox check. No directory
 // listing, symlink following, incomplete transfers or access to share imports.
 private fun inboxDirectory(context: Context) =
-    File(File(PathUtils.getDataDirectory(context)).canonicalFile, "EasyLink")
+    File(PathUtils.getDataDirectory(context), "EasyLink")
 
-internal fun receivedFile(context: Context, path: String): File =
-    checkedInboxFile(inboxDirectory(context), File(path))
+internal fun receivedFile(context: Context, name: String): File {
+    if (name.isBlank() || File(name).name != name || '\\' in name)
+        throw FileNotFoundException()
+    val inbox = inboxDirectory(context)
+    return checkedInboxFile(inbox, File(inbox, name))
+}
 
 internal fun checkedInboxFile(inbox: File, file: File): File {
-    if (file.parentFile != inbox || file.name.startsWith(".easylink-part-") ||
-        file.canonicalFile != file || !file.isFile) throw FileNotFoundException()
-    return file
+    // Android can expose the same app data parent as /data/user/0 or /data/data.
+    // Trust those spellings only when derived from our own application context.
+    // Never follow links inside EasyLink, including a substituted inbox itself.
+    val root = inbox.parentFile ?: throw FileNotFoundException()
+    val canonicalInbox = File(root.canonicalFile, inbox.name)
+    if ((file.parentFile != inbox && file.parentFile != canonicalInbox) ||
+        file.name.startsWith(".easylink-part-") ||
+        canonicalInbox.canonicalFile != canonicalInbox) throw FileNotFoundException()
+    val source = File(canonicalInbox, file.name)
+    if (source.canonicalFile != source || !source.isFile) throw FileNotFoundException()
+    return source
 }
 
 internal fun receivedMime(file: File): String =

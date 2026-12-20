@@ -2,6 +2,7 @@ package io.easylinklabs.easylink
 
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
+import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +46,24 @@ class ShareFilesTest {
         for (file in listOf(outside, incomplete, nested, child, inbox.resolve("../private"))) {
             assertThrows(FileNotFoundException::class.java) { checkedInboxFile(inbox, file) }
         }
+    }
+
+    @Test fun acceptsSystemDataAliasesButRejectsLinksInsideTheInbox() {
+        val root = temp.newFolder("data").canonicalFile
+        val alias = temp.root.canonicalFile.resolve("android-user-0")
+        Files.createSymbolicLink(alias.toPath(), root.toPath())
+        val inbox = alias.resolve("EasyLink").apply { mkdir() }
+        val file = inbox.resolve("合成.bin").apply { writeText("test") }
+        val real = file.canonicalFile
+        assertEquals(real, checkedInboxFile(inbox, file))
+        assertEquals(real, checkedInboxFile(inbox, real))
+        val link = inbox.resolve("linked")
+        Files.createSymbolicLink(link.toPath(), real.toPath())
+        assertThrows(FileNotFoundException::class.java) { checkedInboxFile(inbox, link) }
+        val other = root.resolve("other")
+        Files.createSymbolicLink(other.toPath(), inbox.toPath())
+        assertThrows(FileNotFoundException::class.java) { checkedInboxFile(inbox, other.resolve(file.name)) }
+        assertThrows(FileNotFoundException::class.java) { checkedInboxFile(other, other.resolve(file.name)) }
     }
 
     @Test fun copiesAStreamExactlyAtTheLimit() {

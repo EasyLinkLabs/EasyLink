@@ -89,9 +89,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun openFile(path: String?, reply: MethodChannel.Result) {
+    private fun resolveSource(name: String?, reply: MethodChannel.Result): File? = try {
+        receivedFile(applicationContext, requireNotNull(name))
+    } catch (_: Exception) {
+        reply.error("source_invalid", "Received file unavailable", null)
+        null
+    }
+
+    private fun openFile(name: String?, reply: MethodChannel.Result) {
+        val source = resolveSource(name, reply) ?: return
         try {
-            val source = receivedFile(applicationContext, requireNotNull(path))
             val uri = Uri.Builder().scheme("content").authority("$packageName.inbox")
                 .appendPath(source.name).build()
             startActivity(Intent(Intent.ACTION_VIEW).apply {
@@ -105,10 +112,10 @@ class MainActivity : FlutterActivity() {
     }
 
     // Only flat, received files can be copied out of the private documents directory.
-    private fun exportFile(path: String?, reply: MethodChannel.Result) {
+    private fun exportFile(name: String?, reply: MethodChannel.Result) {
         if (pendingExport != null) return reply.error("busy", "Export in progress", null)
+        val source = resolveSource(name, reply) ?: return
         try {
-            val source = receivedFile(applicationContext, requireNotNull(path))
             val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = receivedMime(source)
@@ -118,7 +125,7 @@ class MainActivity : FlutterActivity() {
             startActivityForResult(picker, EXPORT_REQUEST)
         } catch (_: Exception) {
             pendingExport = null
-            reply.error("picker", "Unable to open document picker", null)
+            reply.error("picker_unavailable", "Unable to open document picker", null)
         }
     }
 
@@ -138,7 +145,7 @@ class MainActivity : FlutterActivity() {
         }
         thread(name = "EasyLink-export") {
             val copied = try {
-                receivedFile(applicationContext, job.source.path).inputStream().use { input ->
+                receivedFile(applicationContext, job.source.name).inputStream().use { input ->
                     checkNotNull(contentResolver.openOutputStream(uri)).use { output ->
                         input.copyTo(output, 64 * 1024)
                     }
