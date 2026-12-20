@@ -31,7 +31,7 @@ class AndroidInbox extends StatefulWidget {
 class _AndroidInboxState extends State<AndroidInbox> {
   bool _busy = false;
 
-  Future<void> _save() async {
+  Future<void> _showInbox() async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
@@ -41,34 +41,63 @@ class _AndroidInboxState extends State<AndroidInbox> {
         _notify('还没有收到文件。');
         return;
       }
-      final path = await showModalBottomSheet<String>(
+      final choice = await showModalBottomSheet<({String path, String action})>(
         context: context,
         showDragHandle: true,
         useSafeArea: true,
         builder: (context) => SafeArea(
           child: Column(
             children: [
-              Text('选择要另存的文件', style: Theme.of(context).textTheme.titleLarge),
+              Text('已收文件', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 12),
               Expanded(
                 child: ListView.builder(
                   itemCount: files.length,
-                  itemBuilder: (context, index) => ListTile(
-                    title: Text(p.basename(files[index].path)),
-                    trailing: const Icon(Icons.save_alt),
-                    onTap: () => Navigator.pop(context, files[index].path),
-                  ),
+                  itemBuilder: (context, index) {
+                    final path = files[index].path;
+                    void choose(String action) =>
+                        Navigator.pop(context, (path: path, action: action));
+                    return ListTile(
+                      title: Text(
+                        p.basename(path),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Wrap(
+                        children: [
+                          TextButton.icon(
+                            icon: const Icon(Icons.open_in_new),
+                            label: const Text('打开'),
+                            onPressed: () => choose('open'),
+                          ),
+                          TextButton.icon(
+                            icon: const Icon(Icons.save_alt),
+                            label: const Text('另存为'),
+                            onPressed: () => choose('export'),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
           ),
         ),
       );
-      if (path == null || !mounted) return;
+      if (choice == null || !mounted) return;
       final saved = await const MethodChannel(
         'io.easylinklabs.easylink/files',
-      ).invokeMethod<bool>('export', path);
-      if (mounted && saved == true) _notify('文件已另存到所选位置。');
+      ).invokeMethod<bool>(choice.action, choice.path);
+      if (mounted && choice.action == 'export' && saved == true) {
+        _notify('文件已另存到所选位置。');
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _notify(
+          error.code == 'open' ? '没有可打开此文件的应用，请试试另存为。' : '暂时无法另存，请检查存储空间和文件权限。',
+        );
+      }
     } on Exception {
       if (mounted) _notify('暂时无法另存，请检查存储空间和文件权限。');
     } finally {
@@ -84,8 +113,8 @@ class _AndroidInboxState extends State<AndroidInbox> {
 
   @override
   Widget build(BuildContext context) => TextButton.icon(
-    onPressed: _busy ? null : _save,
-    icon: const Icon(Icons.save_alt_rounded),
-    label: Text(_busy ? '正在处理…' : '另存已收文件'),
+    onPressed: _busy ? null : _showInbox,
+    icon: const Icon(Icons.inbox_outlined),
+    label: Text(_busy ? '正在处理…' : '收件箱'),
   );
 }

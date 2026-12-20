@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CORE_REV: fa187585854954c1658de552a2959120b733f88f
+  CORE_REV: aeaa30842f97706dac5579115399207baf0f0a26
   FLUTTER_VERSION: 3.41.9
   NDK_VERSION: 28.2.13676358
   CARGO_TERM_COLOR: always
@@ -63,6 +63,12 @@ jobs:
       - name: Resolve Flutter dependencies
         working-directory: EasyLink/app
         run: flutter pub get --enforce-lockfile
+      - name: Check the client before packaging
+        if: matrix.target == 'Android'
+        working-directory: EasyLink/app
+        run: |
+          flutter analyze --no-pub
+          flutter test --no-pub
       - name: Prepare Android native toolchain
         if: matrix.target == 'Android'
         run: |
@@ -88,6 +94,7 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs EasyLink-Android.apk
           unzip -Z1 EasyLink-Android.apk > "$RUNNER_TEMP/apk-files"
+          grep -Fx 'assets/flutter_assets/assets/brand/easylink.png' "$RUNNER_TEMP/apk-files"
           for abi in arm64-v8a x86_64; do
             for lib in libflutter.so libapp.so libeasylink_core.so; do
               grep -Fx "lib/$abi/$lib" "$RUNNER_TEMP/apk-files"
@@ -110,7 +117,7 @@ jobs:
           $crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$crt) { throw 'Missing Visual C++ app-local runtime' }
           Copy-Item "$($crt.FullName)/*.dll" $bundle
-          foreach ($item in 'easylink.exe','easylink_core.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
+          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
             if (!(Test-Path "$bundle/$item" -PathType Leaf)) { throw "Missing $item" }
           }
           $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
@@ -123,7 +130,7 @@ jobs:
           $test = Join-Path $env:RUNNER_TEMP 'EasyLinkInstallTest'
           $process = Start-Process -Wait -PassThru -FilePath 'dist/EasyLink-Setup-x64.exe' -ArgumentList "/VERYSILENT /NORESTART /DIR=`"$test`""
           if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
-          foreach ($item in 'easylink.exe','easylink_core.dll','flutter_windows.dll','data/app.so') {
+          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_windows.dll','data/app.so') {
             if (!(Test-Path "$test/$item" -PathType Leaf)) { throw "Missing installed $item" }
           }
       - name: SHA-256

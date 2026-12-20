@@ -1,0 +1,122 @@
+name: Apple build checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'tool/build_core.py'
+      - '.github/workflows/apple.yml'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple:
+    name: ${{ matrix.platform }}
+    runs-on: macos-15
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            artifact: EasyLink-macOS-ad-hoc
+          - platform: ios
+            artifact: EasyLink-iOS-unsigned
+          - platform: ios-simulator
+            artifact: EasyLink-iOS-Simulator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: EasyLink
+          persist-credentials: false
+      - name: Read shared core revision and Flutter version
+        id: pins
+        run: |
+          ruby -ryaml -e '
+            env = YAML.load_file("EasyLink/.github/workflows/build.yml").fetch("env")
+            rev = env.fetch("CORE_REV")
+            sdk = env.fetch("FLUTTER_VERSION")
+            abort "Invalid CORE_REV" unless /\A[0-9a-f]{40}\z/.match?(rev)
+            abort "Invalid FLUTTER_VERSION" unless /\A\d+\.\d+\.\d+\z/.match?(sdk)
+            puts "core=#{rev}", "flutter=#{sdk}"
+          ' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: EasyLinkLabs/EasyLink-Core
+          ref: ${{ steps.pins.outputs.core }}
+          path: EasyLink-Core
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ steps.pins.outputs.flutter }}
+          cache: true
+      - name: Resolve shared dependencies
+        run: |
+          xcodebuild -version
+          sh EasyLink-Core/prepare.sh
+          cd EasyLink/app
+          flutter config --no-enable-swift-package-manager
+          flutter pub get --enforce-lockfile
+      - name: Build macOS universal core and app
+        if: matrix.platform == 'macos'
+        working-directory: EasyLink
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          python3 tool/build_core.py macos --release
+          cd app
+          flutter build macos --release --no-pub
+          echo "BUNDLE=build/macos/Build/Products/Release/easylink.app" >> "$GITHUB_ENV"
+      - name: Build unsigned iOS device app
+        if: matrix.platform == 'ios'
+        working-directory: EasyLink
+        run: |
+          rustup target add aarch64-apple-ios
+          python3 tool/build_core.py ios --release
+          cd app
+          flutter build ios --release --no-pub --no-codesign
+          echo "BUNDLE=build/ios/iphoneos/Runner.app" >> "$GITHUB_ENV"
+      - name: Build iOS simulator app
+        if: matrix.platform == 'ios-simulator'
+        working-directory: EasyLink
+        run: |
+          rustup target add aarch64-apple-ios-sim x86_64-apple-ios
+          python3 tool/build_core.py ios-simulator
+          cd app
+          flutter build ios --simulator --debug --no-pub
+          echo "BUNDLE=build/ios/iphonesimulator/Runner.app" >> "$GITHUB_ENV"
+      - name: Verify FFI symbols and package the build
+        working-directory: EasyLink/app
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          if [[ "$PLATFORM" == macos ]]; then
+            binary="$BUNDLE/Contents/Frameworks/libeasylink_core.dylib"
+            xcrun lipo "$binary" -verify_arch arm64 x86_64
+            codesign --verify --strict "$binary"
+          else
+            binary="$BUNDLE/Runner"
+            test -f "$BUNDLE/PlugIns/EasyLinkShare.appex/EasyLinkShare"
+            plutil -lint "$BUNDLE/Info.plist"
+          fi
+          xcrun nm -gUj "$binary" > "$RUNNER_TEMP/exports"
+          for name in el_start_v1 el_command el_poll el_close el_free; do
+            grep -Fx "_$name" "$RUNNER_TEMP/exports"
+          done
+          ditto -c -k --keepParent "$BUNDLE" "$ARTIFACT.zip"
+          shasum -a 256 "$ARTIFACT.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: EasyLink/app/${{ matrix.artifact }}.zip
+          if-no-files-found: error
+          archive: false
+          retention-days: 14

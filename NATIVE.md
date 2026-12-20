@@ -1,11 +1,11 @@
-# Flutter 调试版接入通信核心
+# Flutter 接入通信核心
 
-这些步骤只用于开发。未放入动态库时，Flutter 界面仍可构建，通信功能不可用。库随调试包一起加载，用户决定何时开始发现或传输。请只使用自己编译且与 Dart 接口匹配的库。
+以下步骤用于开发和构建验证。未接入原生库时，Flutter 界面仍可构建，通信功能不可用。加载库时不会自动开始发现或传输。请只使用自己编译且与 Dart 接口匹配的库。
 
 如果只需要测试包，请查看 [官网下载页面](https://easylinklabs.github.io/EasyLink-Web/)。以下命令面向本地开发。
 
 ## 准备两个同级仓库
-本次验证使用 [EasyLink-Core fa18758](https://github.com/EasyLinkLabs/EasyLink-Core/tree/fa187585854954c1658de552a2959120b733f88f) 和 Flutter 3.41.9。使用其他版本前请确认 C ABI 匹配。
+在 [build.yml](.github/workflows/build.yml) 读取 `CORE_REV` 和 `FLUTTER_VERSION`，将 [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) 切换到对应提交，安装相同的 Flutter 版本。Apple 工作流复用这两个值。
 
 ```text
 同一目录/
@@ -32,18 +32,58 @@ flutter run --debug -d windows
 
 CMake 的 Debug 安装步骤把 `app/windows/native/easylink_core.dll` 复制到可执行文件旁。若系统询问是否允许入站连接，只选择受信任的专用网络。
 
-### macOS
+### macOS 与 iOS 共用准备
 
-在 Mac 上使用 Xcode 和对应机器架构的 Rust 工具链。脚本生成单架构开发库。
+需要 Mac、完整的 Xcode 及其命令行工具、CocoaPods 和最新 Rust stable。先在客户端仓库根目录执行以下命令。使用 CocoaPods 解析 Apple 插件，包括 flutter_webrtc 所依赖的 WebRTC-SDK。iPhone 的相机使用说明仅用于扫码，不提供媒体采集功能。
 
 ```sh
-python3 tool/build_core.py macos
-cd app
-flutter pub get
-flutter run --debug -d macos
+flutter config --no-enable-swift-package-manager
+(cd app && flutter pub get --enforce-lockfile)
 ```
 
-Xcode 的 Debug 构建阶段将 `app/macos/native/libeasylink_core.dylib` 嵌入 `Contents/Frameworks`，随应用签名。沙盒允许本地网络收发，以及对用户明确选中的文件和目录进行读写。首次联网可能弹出本地网络授权。
+#### macOS 11 及以上
+
+```sh
+# 日常调试，只编译当前 Mac 的架构
+python3 tool/build_core.py macos
+(cd app && flutter run --debug -d macos)
+
+# 发布配置验证，合并 Apple Silicon 和 Intel 两个架构的通信库
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+python3 tool/build_core.py macos --release
+(cd app && flutter build macos --release --no-pub)
+```
+
+Debug 使用 `app/macos/native/libeasylink_core.dylib`，Release 使用其 `release/` 子目录下的同名库。Xcode 将库放入应用的 `Contents/Frameworks` 并签名。沙盒仅允许网络收发与读写用户明确选择的文件或目录。首次联网可能弹出本地网络授权。CI 构建使用本地临时签名，未经 Developer ID 签名与公证。
+
+#### iOS 13 及以上
+
+真机和模拟器分别编译静态库，不能混用。脚本在 `app/ios/native/<配置>/<SDK>/` 创建库和 Xcode 配置，链接时强制保留 FFI 入口。Dart 通过 `DynamicLibrary.process()` 查找主程序中的符号。
+
+```sh
+# 模拟器，arm64 与 x86_64
+rustup target add aarch64-apple-ios-sim x86_64-apple-ios
+python3 tool/build_core.py ios-simulator
+(cd app && flutter build ios --debug --simulator --no-pub)
+
+# 真机 arm64，先验证无签名 Release 编译
+rustup target add aarch64-apple-ios
+python3 tool/build_core.py ios --release
+(cd app && flutter build ios --release --no-pub --no-codesign)
+
+# 使用 Xcode 运行真机 Debug 前另行生成调试静态库
+python3 tool/build_core.py ios
+open app/ios/Runner.xcworkspace
+```
+
+- **签名**　给 Runner 与 EasyLinkShare 两个 target 选择同一个 Apple 开发团队，并为它们配置同一 App Group `group.io.easylinklabs.easylink`。若换团队需要重新注册标识，须同步更新两个 Bundle ID、`EasyLink.entitlements` 和 `ShareCache.swift`。未签名的真机包不能直接安装。
+- **局域网**　用户需允许本地网络访问。iOS 真机的 UDP 组播自动发现还受 [Apple 组播权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast) 限制。默认配置未申请组播权限。优先通过接收端二维码在可互访的网络上传输，保持两端应用在前台。只有 Apple 批准并更新对应描述文件后，才给 Runner 启用 Multicast Networking。
+- **接收与导出**　接收的文件位于应用文档目录的 EasyLink 子目录。可在系统「文件 → 我的 iPhone → EasyLink → EasyLink」查看、复制或分享。开启文件共享会让整个 Documents 目录可见，不能在此处保存密钥、身份信息或内部缓存。
+- **从系统分享**　在照片或文件中选择普通文件，点「分享 → EasyLink」。扩展把每批最多 100 项、总计不超过 2 GiB 的文件暂存到 App Group 缓存。准备完成后打开 EasyLink，检查文件、选择目标并确认。导入不会自动发送。移除已选项时清理对应缓存，超过一天的遗留批次在后续访问时清理。系统也可能回收缓存。
+
+#### Apple 构建产物
+
+[Apple build checks](.github/workflows/apple.yml) 独立验证 macOS、iOS 真机和模拟器。工作流检查原生入口、iOS 分享扩展及 macOS 库架构，将各自的 `.app` 打包为 ZIP 并输出 SHA-256。构建通过后仍需在签名真机上测试文件选择、扫码、应用间分享、接收和系统授权。模拟器不能代替相机与实际网络测试。
 
 ### Android
 
@@ -63,10 +103,6 @@ flutter run --debug -d <设备ID>
 
 接收的文件先保存在应用私有文档目录下的 `EasyLink` 文件夹。导出时系统通过 `ACTION_CREATE_DOCUMENT` 让用户选择保存位置，后台逐块复制，不需要共享存储权限。取消选择时保留原文件。卸载应用前请将需保留的文件导出。
 
-### iOS 和发布范围
-
-iOS 目前仅提供本地网络用途说明，尚未接入通信库。后续需要处理设备及模拟器架构、代码签名、iOS 组播授权和真实网络验证。所有平台的正式分发、签名和安装包均不在当前调试流程内。
-
 ## 更新与还原
 
-修改 Rust 后停止调试，重新运行构建脚本，再启动 Flutter，热重载不会替换动态库。若脚本失败请勿沿用旧库进行验收。要恢复纯界面调试，删除对应的本地库，在 `app` 目录依次执行 `flutter clean` 和 `flutter pub get` 后重新运行。动态库均由 Git 忽略。
+修改 Rust 后停止调试，重新运行构建脚本，再启动 Flutter，热重载不会替换原生库。若脚本失败请勿沿用旧库进行验收。要恢复纯界面调试，删除对应的本地库（iOS 同时删除对应的 Core.xcconfig），在 `app` 目录依次执行 `flutter clean` 和 `flutter pub get` 后重新运行。以上脚本生成的原生库均由 Git 忽略。

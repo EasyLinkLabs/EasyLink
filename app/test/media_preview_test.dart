@@ -1,0 +1,275 @@
+import 'dart:async';
+
+import 'package:easylink/media.dart';
+import 'package:easylink/media_rtc.dart';
+import 'package:easylink/media_session.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
+
+const mic = (camera: false, microphone: true);
+const camera = (camera: true, microphone: false);
+const both = (camera: true, microphone: true);
+
+class _Endpoint {
+  final input = StreamController<SignalMessage>();
+  final sent = <SignalMessage>[];
+  var disconnected = 0;
+  late PreviewSession session;
+
+  _Endpoint({required bool phone}) {
+    session = PreviewSession(
+      phone: phone,
+      remoteAlias: phone ? '工作电脑' : '安卓手机',
+      checkCode: '0123 4567 89AB · 7963',
+      messages: input.stream,
+      send: (message) async => sent.add(message),
+      disconnect: () async {
+        disconnected++;
+      },
+    );
+    addTearDown(() async {
+      session.dispose();
+      await input.close();
+    });
+  }
+
+  Future<void> receive(SignalMessage message) async {
+    input.add(message);
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+void main() {
+  test(
+    'request only selected sensors, including microphone with no camera',
+    () {
+      expect(captureConstraints(mic), {'audio': true, 'video': false});
+      expect(captureConstraints(camera)['audio'], false);
+      expect(captureConstraints(both)['video'], {
+        'width': 1280,
+        'height': 720,
+        'frameRate': 30,
+        'facingMode': 'user',
+      });
+    },
+  );
+
+  test(
+    'both participants decide independently, no capture on remote approval',
+    () async {
+      final phone = _Endpoint(phone: true);
+      final desktop = _Endpoint(phone: false);
+      phone.session.request((camera: false, microphone: false));
+      expect(phone.sent, isEmpty);
+      phone.session.request(mic);
+      phone.session.request(both);
+      expect(phone.sent.single, {
+        'type': 'request',
+        'camera': false,
+        'microphone': true,
+      });
+      await desktop.receive(phone.sent.single);
+      expect(desktop.session.phase, PreviewPhase.review);
+      expect(desktop.session.sources, '麦克风');
+      expect(desktop.sent, isEmpty);
+      await phone.session.startSharing();
+      expect(phone.session.rtc, isNull);
+      desktop.session.approve();
+      await phone.receive(desktop.sent.single);
+      expect(phone.session.phase, PreviewPhase.ready);
+      expect(phone.session.rtc, isNull);
+      expect(desktop.session.rtc, isNull);
+      // A connection that has ended can never be reused to start capture.
+      phone.session.end();
+      phone.session.end();
+      await phone.session.startSharing();
+      expect(phone.session.rtc, isNull);
+      expect(phone.disconnected, 1);
+    },
+  );
+
+  test(
+    'unexpected remote requests and premature SDP do not start media',
+    () async {
+      for (final message in <SignalMessage>[
+        {'type': 'approved'},
+        {'type': 'request', 'camera': true, 'microphone': false},
+        {'type': 'start'},
+        {'type': 'answer', 'sdp': 'bogus'},
+        {'type': 'offer', 'sdp': 'bogus'},
+        {'action': 'accept', 'id': 'file-session'},
+      ]) {
+        final phone = _Endpoint(phone: true);
+        await phone.receive(message);
+        expect(phone.session.ended, isTrue);
+        expect(phone.session.rtc, isNull);
+        expect(phone.sent, isEmpty);
+        expect(phone.disconnected, 1);
+      }
+      final desktop = _Endpoint(phone: false);
+      await desktop.receive({'type': 'offer', 'sdp': 'bogus'});
+      expect(desktop.session.ended, isTrue);
+      expect(desktop.session.rtc, isNull);
+    },
+  );
+
+  test('signal loss ends an approved preview even before capture', () async {
+    final phone = _Endpoint(phone: true);
+    phone.session.request(camera);
+    await phone.receive({'type': 'approved'});
+    await phone.input.close();
+    expect(phone.session.ended, isTrue);
+    expect(phone.disconnected, 1);
+  });
+
+  testWidgets('permission denial or late permission cannot start a stream', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const events = MethodChannel('FlutterWebRTC.Event');
+    const methods = MethodChannel('FlutterWebRTC.Method');
+    final calls = <MethodCall>[];
+    final grant = Completer<Map<String, dynamic>>();
+    var deny = true;
+    messenger.setMockMethodCallHandler(events, (_) async => null);
+    messenger.setMockMethodCallHandler(methods, (call) async {
+      calls.add(call);
+      if (call.method == 'getUserMedia') {
+        if (deny) throw PlatformException(code: 'NotAllowedError');
+        return grant.future;
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(events, null);
+      messenger.setMockMethodCallHandler(methods, null);
+    });
+    final refused = _Endpoint(phone: true);
+    refused.session.request(camera);
+    refused.input.add({'type': 'approved'});
+    await tester.pump();
+    expect(calls, isEmpty);
+    await refused.session.startSharing();
+    expect(refused.session.ended, isTrue);
+    expect(refused.session.reason, contains('系统设置'));
+    expect(refused.session.showSettings, isTrue);
+    expect(refused.disconnected, 1);
+    deny = false;
+    final phone = _Endpoint(phone: true);
+    phone.session.request(mic);
+    phone.input.add({'type': 'approved'});
+    await tester.pump();
+    final pending = phone.session.startSharing();
+    await tester.pump();
+    expect(calls.last.method, 'getUserMedia');
+    expect(calls.last.arguments['constraints'], {
+      'audio': true,
+      'video': false,
+    });
+    phone.session.end();
+    grant.complete({
+      'streamId': 'local',
+      'audioTracks': [
+        {'id': 'mic', 'label': 'mic', 'enabled': true, 'kind': 'audio'},
+      ],
+    });
+    await pending;
+    expect(
+      calls.map((call) => call.method),
+      containsAllInOrder(['trackDispose', 'streamDispose']),
+    );
+    expect(
+      calls.map((call) => call.method),
+      isNot(contains('createPeerConnection')),
+    );
+    expect(phone.disconnected, 1);
+    expect(phone.sent.single['type'], 'request');
+    expect(tester.takeException(), isNull);
+  });
+
+  test('reject extra media, missing host candidates and wrong directions', () {
+    const sdp =
+        'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        'a=sendonly\r\n'
+        'a=candidate:123 1 udp 21139 192.168.0.10 58001 typ host\r\n';
+    const outside =
+        'a=candidate:123 1 udp 21139 203.0.113.42 58001 typ host\r\n';
+    const relay = 'a=candidate:33 1 udp 21139 10.1.0.5 51111 typ relay\r\n';
+    expect(previewSdp(sdp + outside + relay, mic, offer: true), sdp);
+    expect(() => previewSdp(sdp, both, offer: true), throwsFormatException);
+    expect(() => previewSdp(sdp, mic, offer: false), throwsFormatException);
+    expect(
+      () => previewSdp('${sdp}a=sendrecv\r\n', mic, offer: true),
+      throwsFormatException,
+    );
+    expect(
+      () => previewSdp(
+        sdp.replaceAll('192.168.0.10', '127.0.0.1'),
+        mic,
+        offer: true,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => previewSdp(
+        '${sdp}m=video 9 UDP/TLS/RTP/SAVPF 97\r\n',
+        mic,
+        offer: true,
+      ),
+      throwsFormatException,
+    );
+    final answer = sdp.replaceAll('sendonly', 'recvonly');
+    expect(previewSdp(answer, mic, offer: false), answer);
+  });
+
+  test('statistics use local or remote WebRTC reports, no synthetic data', () {
+    final reports = [
+      StatsReport('audio', 'inbound-rtp', 0, {
+        'kind': 'audio',
+        'audioLevel': 0.25,
+      }),
+      StatsReport('source', 'media-source', 0, {
+        'kind': 'audio',
+        'audioLevel': '0.42',
+      }),
+      StatsReport('video', 'inbound-rtp', 0, {
+        'kind': 'video',
+        'framesDecoded': 82,
+        'framesPerSecond': 29,
+      }),
+      StatsReport('sent', 'outbound-rtp', 0, {
+        'kind': 'video',
+        'framesEncoded': 110,
+      }),
+    ];
+    final rx = PreviewStats.read(reports, phone: false);
+    expect((rx.level, rx.frames, rx.fps), (0.25, 82, 29));
+    final tx = PreviewStats.read(reports, phone: true);
+    expect((tx.level, tx.frames, tx.fps), (0.42, 110, null));
+    expect(PreviewStats.read([], phone: false).level, isNull);
+  });
+
+  testWidgets('opening preview needs no permissions or active connection', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final phone in [true, false]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaPreviewPage(alias: '易连 1234', phone: phone),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(phone ? '查找电脑' : '允许手机配对'), findsOneWidget);
+      expect(find.text('扫码连接'), phone ? findsOneWidget : findsNothing);
+      expect(find.text('停止共享'), findsNothing);
+      expect(find.textContaining('会议软件暂时无法'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+}

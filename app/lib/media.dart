@@ -1,0 +1,484 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCVideoView;
+import 'package:qr_flutter/qr_flutter.dart';
+
+import 'media_session.dart';
+import 'media_signal.dart';
+import 'pairing.dart' show scanQrText;
+
+bool get supportsMediaPreview =>
+    Platform.isAndroid || Platform.isWindows || Platform.isMacOS;
+
+Future<void> showMediaPreview(
+  BuildContext context, {
+  required String alias,
+}) async {
+  if (!supportsMediaPreview) return;
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => MediaPreviewPage(alias: alias, phone: Platform.isAndroid),
+    ),
+  );
+}
+
+class MediaPreviewPage extends StatefulWidget {
+  const MediaPreviewPage({super.key, required this.alias, required this.phone});
+  final String alias;
+  final bool phone;
+
+  @override
+  State<MediaPreviewPage> createState() => _MediaPreviewPageState();
+}
+
+class _MediaPreviewPageState extends State<MediaPreviewPage>
+    with WidgetsBindingObserver {
+  int _attempt = 0;
+  bool _busy = false;
+  bool _camera = false;
+  bool _microphone = false;
+  String? _error;
+  MediaHost? _host;
+  PreviewSession? _session;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A runtime permission prompt can briefly cause "inactive".
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        (state == AppLifecycleState.hidden && widget.phone)) {
+      _session?.end('已离开预览页，设备已断开。需要预览时请重新配对。');
+      if (_busy) _reset();
+    }
+  }
+
+  void _clean() {
+    _attempt++;
+    _session?.dispose();
+    _session = null;
+    unawaited(_host?.close());
+    _host = null;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _clean();
+    super.dispose();
+  }
+
+  void _reset() {
+    _clean();
+    setState(() {
+      _error = null;
+      _busy = false;
+      _camera = false;
+      _microphone = false;
+    });
+  }
+
+  Future<String?> _selectComputer(bool scan) =>
+      scan ? scanQrText(context) : MediaHost.pickComputer(context);
+
+  Future<void> _pair({bool scan = false}) async {
+    if (_busy || _session != null) return;
+    final attempt = ++_attempt;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    bool cancelled() => !mounted || attempt != _attempt;
+    try {
+      final MediaSignal signal;
+      if (widget.phone) {
+        final code = await _selectComputer(scan);
+        if (code == null || cancelled()) return;
+        signal = await MediaSignal.connect(code, alias: widget.alias);
+      } else {
+        final host = await MediaHost.create(alias: widget.alias);
+        if (cancelled()) {
+          await host.close();
+          return;
+        }
+        setState(() => _host = host);
+        signal = await host.accept();
+      }
+      if (cancelled()) {
+        await signal.close();
+        return;
+      }
+      _session = PreviewSession(
+        phone: widget.phone,
+        remoteAlias: signal.remoteAlias,
+        checkCode: signal.checkCode,
+        messages: signal.messages,
+        send: signal.send,
+        disconnect: signal.close,
+      )..addListener(_refresh);
+    } on FormatException {
+      if (!cancelled()) _error = '请扫描电脑上的音视频配对码。文件收件码不能用于预览。';
+    } catch (_) {
+      if (cancelled()) return;
+      _error = _host != null && !DateTime.now().isBefore(_host!.expiresAt)
+          ? '配对已过期，请重新生成配对码。'
+          : '配对失败。请确认两端在同一局域网，允许本地网络访问，再重试。';
+    } finally {
+      if (!cancelled()) {
+        unawaited(_host?.close());
+        setState(() {
+          _host = null;
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openSettings() async {
+    try {
+      await const MethodChannel(
+        'io.easylinklabs.easylink/settings',
+      ).invokeMethod<void>('open');
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请打开系统设置，在「应用」中选择 EasyLink，再进入「权限」。')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final session = _session;
+    final sharing = session != null && !session.ended;
+    final phone = widget.phone;
+    return PopScope<void>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _session?.end();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('音视频预览')),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 660),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                children: [
+                  Text(
+                    '本机 · ${widget.alias}',
+                    style: theme.textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  if (session == null)
+                    ..._pairing()
+                  else if (session.ended) ...[
+                    Text(
+                      session.reason ?? '已断开',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 20),
+                    if (phone && session.showSettings)
+                      OutlinedButton.icon(
+                        onPressed: _openSettings,
+                        icon: const Icon(Icons.settings_outlined),
+                        label: const Text('去设置'),
+                      ),
+                    FilledButton(onPressed: _reset, child: const Text('重新配对')),
+                  ] else ...[
+                    Text(
+                      phone
+                          ? '目标电脑 · ${session.remoteAlias}'
+                          : '安卓手机 · ${session.remoteAlias}',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 18),
+                    if (session.active ||
+                        session.phase == PreviewPhase.connecting)
+                      ..._preview(session)
+                    else
+                      ..._confirm(session),
+                  ],
+                  const SizedBox(height: 20),
+                  Text(
+                    '测试功能 · 仅在易连内预览，会议软件暂时无法选择为系统摄像头或麦克风。',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        bottomNavigationBar: sharing || _busy
+            ? SafeArea(
+                minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: theme.colorScheme.error,
+                    foregroundColor: theme.colorScheme.onError,
+                  ),
+                  onPressed: sharing ? () => session.end() : _reset,
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  label: Text(
+                    !sharing
+                        ? '取消配对'
+                        : session.phase == PreviewPhase.review
+                        ? '拒绝连接'
+                        : session.active ||
+                              session.phase == PreviewPhase.connecting
+                        ? phone
+                              ? '停止共享'
+                              : '停止预览'
+                        : '断开连接',
+                  ),
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+
+  List<Widget> _pairing() {
+    final host = _host;
+    final phone = widget.phone;
+    return [
+      Text(
+        phone ? '将手机连接到电脑' : '在电脑上预览安卓手机',
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      const SizedBox(height: 12),
+      Text(
+        phone
+            ? '请先在电脑的音视频预览页点「允许手机配对」。查找电脑无需打开摄像头。'
+            : '配对时，局域网内的手机可以找到这台电脑。核对两端的配对码后，再由你决定是否接收。',
+      ),
+      const SizedBox(height: 18),
+      if (_error != null) ...[
+        Text(
+          _error!,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (host != null) ...[
+        Center(
+          child: ColoredBox(
+            color: Colors.white,
+            child: QrImageView(
+              data: host.qrText,
+              size: 264,
+              padding: const EdgeInsets.all(18),
+              semanticsLabel: '音视频配对二维码',
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('请在安卓手机的音视频预览页点「查找电脑」或「扫码连接」。此码仅可配对一次，2 分钟内有效。'),
+      ] else if (_busy) ...[
+        const LinearProgressIndicator(),
+        const SizedBox(height: 12),
+        Text(phone ? '正在连接电脑…' : '正在准备配对…'),
+      ] else ...[
+        FilledButton.icon(
+          onPressed: _pair,
+          icon: Icon(phone ? Icons.computer_rounded : Icons.smartphone_rounded),
+          label: Text(phone ? '查找电脑' : '允许手机配对'),
+        ),
+        if (phone) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => _pair(scan: true),
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('扫码连接'),
+          ),
+          const SizedBox(height: 8),
+          const Text('扫码需要相机权限。共享画面或声音还需单独确认。'),
+        ],
+      ],
+    ];
+  }
+
+  List<Widget> _confirm(PreviewSession s) {
+    final theme = Theme.of(context);
+    return [
+      Material(
+        borderRadius: BorderRadius.circular(20),
+        color: theme.colorScheme.primaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            children: [
+              const Text('请逐位核对两端的配对码'),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  s.checkCode,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text('号码不一致请立即断开。'),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 16),
+      if (s.phase == PreviewPhase.choosing) ...[
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          secondary: const Icon(Icons.videocam_outlined),
+          title: const Text('摄像头'),
+          value: _camera,
+          onChanged: (v) => setState(() => _camera = v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          secondary: const Icon(Icons.mic_none_outlined),
+          title: const Text('麦克风'),
+          value: _microphone,
+          onChanged: (v) => setState(() => _microphone = v),
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: !_camera && !_microphone
+              ? null
+              : () => s.request((camera: _camera, microphone: _microphone)),
+          child: const Text('提交预览请求'),
+        ),
+        const SizedBox(height: 8),
+        const Text('提交请求不会采集画面或声音。电脑同意后，请在这里点「开始共享」。'),
+      ] else if (s.phase == PreviewPhase.review) ...[
+        Text('手机请求预览${s.sources}。声音默认不外放。'),
+        const SizedBox(height: 14),
+        FilledButton(onPressed: s.approve, child: const Text('配对码一致，允许预览')),
+      ] else if (s.phase == PreviewPhase.ready && s.phone) ...[
+        Text('电脑已同意。确认后将使用${s.sources}，并向这台电脑发送实时内容。切到后台会停止共享。'),
+        const SizedBox(height: 14),
+        FilledButton(
+          onPressed: s.startSharing,
+          child: const Text('配对码一致，开始共享'),
+        ),
+      ] else ...[
+        const LinearProgressIndicator(),
+        const SizedBox(height: 12),
+        Text(
+          s.phone
+              ? '等待电脑确认${s.sources}预览请求，尚未开始采集。'
+              : s.phase == PreviewPhase.ready
+              ? '等待手机主动开始共享${s.sources}。'
+              : '等待手机选择摄像头或麦克风。',
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _preview(PreviewSession s) {
+    final engine = s.rtc!;
+    final view = engine.renderer;
+    final stats = engine.stats;
+    final level = stats.level;
+    final phone = s.phone;
+    return [
+      if (!s.active) ...[
+        const LinearProgressIndicator(),
+        const SizedBox(height: 8),
+        Text(phone ? '正在开启${s.sources}，请保持在前台。' : '正在建立连接…'),
+      ] else
+        Text(
+          '${phone ? '正在共享' : '正在预览'} · ${s.sources}',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+      if (s.camera && s.active && !engine.firstFrame) const Text('等待第一帧画面…'),
+      if (s.camera && view != null && view.renderVideo) ...[
+        const SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: ColoredBox(
+            color: Colors.black,
+            child: AspectRatio(
+              aspectRatio: 16 / 10,
+              child: RTCVideoView(view, mirror: phone && engine.front),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (stats.frames != null)
+          Text(
+            '${phone ? '已编码' : '已解码'} ${stats.frames} 帧${stats.fps != null ? ' · ${stats.fps} fps' : ''}',
+          ),
+      ],
+      if (s.active && s.microphone) ...[
+        const SizedBox(height: 16),
+        Text(
+          s.muted
+              ? '麦克风已静音'
+              : level == null
+              ? '麦克风已开启，等待电平数据。'
+              : '麦克风电平 ${(level * 100).round()}%',
+        ),
+        if (!s.muted && level != null) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: level, semanticsLabel: '麦克风电平'),
+        ],
+        if (!phone)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: s.monitor,
+            title: const Text('在电脑上试听'),
+            subtitle: const Text('建议戴上耳机，避免产生回声。'),
+            onChanged: engine.canMonitor ? s.setMonitor : null,
+          ),
+      ],
+      if (s.active && phone) ...[
+        const SizedBox(height: 20),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            if (s.camera)
+              OutlinedButton.icon(
+                onPressed: s.busy ? null : s.switchCamera,
+                icon: const Icon(Icons.flip_camera_android_outlined),
+                label: const Text('切换镜头'),
+              ),
+            if (s.microphone)
+              OutlinedButton.icon(
+                onPressed: s.busy ? null : s.toggleMute,
+                icon: Icon(s.muted ? Icons.mic : Icons.mic_off),
+                label: Text(s.muted ? '取消静音' : '静音'),
+              ),
+            if (s.camera && s.microphone) ...[
+              TextButton(
+                onPressed: s.busy ? null : () => s.stopOne(video: true),
+                child: const Text('关闭摄像头'),
+              ),
+              TextButton(
+                onPressed: s.busy ? null : () => s.stopOne(video: false),
+                child: const Text('关闭麦克风'),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 12),
+        const Text('切到后台或离开此页会停止共享。已关闭的设备需要重新配对才能开启。'),
+      ],
+    ];
+  }
+}

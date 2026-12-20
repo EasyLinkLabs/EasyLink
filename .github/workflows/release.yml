@@ -93,17 +93,19 @@ jobs:
         run: |
           set -euo pipefail
           cat > notes.md <<NOTES
-          EasyLink 文件互传测试版。手机和电脑连接同一个可信局域网，接收端开启「允许接收文件」，发送端选择文件并查找设备。
+          EasyLink 文件互传与音视频预览测试版。手机和电脑连接同一个可信局域网，接收端开启「允许接收文件」，发送端选择文件并查找设备。
 
           - [Android 7.0+ 下载 APK](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Android.apk) · ARM64 / x86_64
           - [Windows x64 下载安装程序](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Setup-x64.exe)
 
-          Android 使用临时测试签名。遇到签名冲突，请先另存应用内文件，再卸载旧版。Windows 安装程序未做发布者签名。摄像头与麦克风尚未开放。
+          这版支持传输进度、取消与重试、手机扫码发送、相册分享和电脑拖放。两端打开「音视频预览」，核对配对码后，可以在易连内测试手机摄像头或麦克风。请保持手机在前台。会议软件暂时不能直接选择易连作为系统输入。
+
+          Android 使用临时测试签名。遇到签名冲突，请先另存应用内文件，再卸载旧版。Windows 安装程序未做发布者签名。
 
           [官网](https://easylinklabs.github.io/EasyLink-Web/) · [构建记录](https://github.com/$GH_REPO/actions/runs/$BUILD_ID)
           NOTES
           if ! jq -e --arg tag "$TAG" 'any(.[]; .draft and .tag_name == $tag)' releases.json >/dev/null; then
-            gh release create "$TAG" --target "$BUILD_SHA" --title "EasyLink 文件互传测试版 · $TAG" --notes-file notes.md --draft
+            gh release create "$TAG" --target "$BUILD_SHA" --title "EasyLink 文件互传与音视频预览测试版 · $TAG" --notes-file notes.md --draft
           fi
           gh release upload "$TAG" EasyLink-Android.apk EasyLink-Setup-x64.exe SHA256SUMS.txt --clobber
           gh release view "$TAG" --json assets,isDraft,targetCommitish > draft.json

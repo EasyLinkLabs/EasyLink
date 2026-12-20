@@ -51,21 +51,29 @@ void main() {
         'mobile': false,
       });
 
+      await tx.send(
+        peer(rx.fingerprint!),
+        files,
+        expiresAt: DateTime.now().subtract(const Duration(seconds: 1)),
+      );
+      expect(tx.sending, isFalse);
+      expect(tx.status, contains('过期'));
       await tx.send(peer('0' * 64), files);
       await waitUntil(() => !tx.sending, tx);
       expect(tx.status, isNot(contains('发送完成')));
       expect(rx.offer, isNull);
+      expect(tx.retryBatch!.outstanding, files);
 
-      var confirmed = peer(rx.fingerprint!);
+      final confirmed = peer(rx.fingerprint!);
       if (const bool.fromEnvironment('EASYLINK_TEST_MULTICAST')) {
         await tx.scan();
         await waitUntil(() => !tx.scanning, tx);
         final discovered = tx.peers.where(
           (p) => p.fingerprint == rx.fingerprint,
         );
-        expect(discovered, hasLength(1), reason: tx.status);
-        confirmed = discovered.single;
-        expect(confirmed.alias, rx.alias);
+        // The app should never list its own receiving service. Use the
+        // two-process duplex harness to exercise multicast discovery.
+        expect(discovered, isEmpty, reason: tx.status);
       }
       await tx.send(confirmed, files);
       await waitUntil(() => rx.offer != null || !tx.sending, tx);
@@ -77,13 +85,18 @@ void main() {
       expect(tx.status, isNot(contains('发送完成')));
       expect(target.listSync(), hasLength(1));
 
-      await tx.send(confirmed, files);
+      final retry = tx.retryBatch!;
+      expect(retry.outstanding, files);
+      await tx.send(retry.peer, retry.outstanding);
       await waitUntil(() => rx.offer != null || !tx.sending, tx);
       expect(rx.offer, isNotNull, reason: tx.status);
       await rx.accept();
       await waitUntil(() => !tx.sending, tx);
       expect(tx.status, contains('发送完成'), reason: rx.status);
       await waitUntil(() => rx.status!.contains('已收到 2'), rx);
+      expect(tx.retryBatch, isNull);
+      expect(rx.downloading, isFalse);
+      expect(rx.savedDirectory, target.path);
       expect(await old.readAsString(), 'original');
       final copy = File(p.join(target.path, '照片 (1).dat'));
       expect(

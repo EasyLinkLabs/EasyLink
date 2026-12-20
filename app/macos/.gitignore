@@ -6,5 +6,5 @@
 **/dgph
 **/xcuserdata/
 
-# Local debug build of EasyLink-Core
-/native/libeasylink_core.dylib
+# Local EasyLink-Core outputs
+/native/

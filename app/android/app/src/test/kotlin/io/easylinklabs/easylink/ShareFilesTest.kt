@@ -1,0 +1,72 @@
+package io.easylinklabs.easylink
+
+import java.io.ByteArrayOutputStream
+import java.io.FileNotFoundException
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ShareFilesTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun sanitizesExternalNamesAndDoesNotOverwrite() {
+        val folder = temp.root.canonicalFile
+        for (name in listOf("../private", "C:\\Users\\secret", "file\u202etxt", "CON.jpg",
+                "\u0000", "..", "   ", "foo. ", "📷".repeat(250) + ".jpg")) {
+            val file = createShareFile(folder, name)
+            assertEquals(folder, file.canonicalFile.parentFile)
+            assertFalse(file.name.contains('\\'))
+            assertFalse(file.name.contains('\u202e'))
+            assertFalse(file.name.startsWith('.'))
+            assertFalse(file.name.endsWith('.'))
+            assertNotEquals("CON.jpg", file.name)
+            assertTrue(file.name.toByteArray().size in 1..255)
+        }
+        val first = createShareFile(folder, "图片.jpg")
+        first.writeText("keep")
+        assertEquals("图片 (1).jpg", createShareFile(folder, "图片.jpg").name)
+        assertEquals("keep", first.readText())
+    }
+
+    @Test fun onlyDirectCompletedInboxFilesCanBeOpened() {
+        val inbox = temp.newFolder("inbox").canonicalFile
+        val good = inbox.resolve("report.pdf").apply { writeText("ok") }
+        assertEquals(good, checkedInboxFile(inbox, good))
+        val outside = temp.newFile("private")
+        val incomplete = inbox.resolve(".easylink-part-1").apply { writeText("partial") }
+        val nested = inbox.resolve("nested").apply { mkdir() }
+        val child = nested.resolve("child").apply { writeText("nested") }
+        for (file in listOf(outside, incomplete, nested, child, inbox.resolve("../private"))) {
+            assertThrows(FileNotFoundException::class.java) { checkedInboxFile(inbox, file) }
+        }
+    }
+
+    @Test fun copiesAStreamExactlyAtTheLimit() {
+        val bytes = ByteArray(140_000) { it.toByte() }
+        val size = bytes.size.toLong()
+        val out = ByteArrayOutputStream()
+        assertEquals(size, copyBounded(bytes.inputStream(), out, size, size))
+        assertArrayEquals(bytes, out.toByteArray())
+        assertEquals(0L, copyBounded(ByteArray(0).inputStream(), out, 0L, 0L))
+    }
+
+    @Test fun oversizedOrOutOfSpaceNeverWritesPastTheLimit() {
+        val bytes = ByteArray(140_000)
+        val out = ByteArrayOutputStream()
+        val tooLarge = assertThrows(ShareRejected::class.java) {
+            copyBounded(bytes.inputStream(), out, 70_000L, 200_000L)
+        }
+        assertEquals("too_large", tooLarge.code)
+        assertTrue(out.size() <= 70_000)
+        val noSpace = assertThrows(ShareRejected::class.java) {
+            copyBounded(bytes.inputStream(), out, 200_000L, 0L)
+        }
+        assertEquals("space", noSpace.code)
+    }
+}

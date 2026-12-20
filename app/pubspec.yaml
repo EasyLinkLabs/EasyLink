@@ -1,20 +1,26 @@
 name: easylink
-description: "EasyLink 易连 · 局域网文件互传"
+description: "EasyLink 易连 · 局域网文件互传与音视频预览"
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+1
 
 environment:
   sdk: ^3.11.5
 
 dependencies:
+  crypto: ^3.0.7
+  desktop_drop: ^0.8.4
   ffi: ^2.2.0
   file_selector: ^1.1.0
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  flutter_webrtc: 1.8.0
+  mobile_scanner: ^7.2.0
   path: ^1.9.1
   path_provider: ^2.1.6
+  qr_flutter: ^4.1.0
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

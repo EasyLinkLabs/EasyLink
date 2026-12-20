@@ -1,0 +1,150 @@
+package io.easylinklabs.easylink
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.provider.OpenableColumns
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.ArrayDeque
+import java.util.UUID
+import java.util.concurrent.Executors
+
+// Serialize provider access and cache cleanup off the UI thread. A batch is
+// visible in Flutter only after every content URI has been copied successfully.
+internal class ShareBridge(
+    private val context: Context,
+    messenger: BinaryMessenger,
+) {
+    private val channel = MethodChannel(messenger, "io.easylinklabs.easylink/share")
+    private val main = Handler(Looper.getMainLooper())
+    private val pending = ArrayDeque<Intent>()
+    private val folder = File(context.cacheDir, "shares/${UUID.randomUUID()}")
+    private val imported = mutableSetOf<String>() // worker only
+    private var overflow = false
+    private var closed = false
+
+    init {
+        worker.execute {
+            // Handles interrupted sessions (including process death). The
+            // singleTask activity also clears its own directory on teardown.
+            val stale = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            folder.parentFile?.listFiles()?.filter { it.lastModified() < stale }
+                ?.forEach { it.deleteRecursively() }
+        }
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "take" -> {
+                    val intent = pending.pollFirst()
+                    when {
+                        intent != null -> background(result) { importBatch(intent) }
+                        overflow -> {
+                            overflow = false
+                            result.error("busy", null, null)
+                        }
+                        else -> result.success(null)
+                    }
+                }
+                "release" -> background(result) {
+                    (call.arguments as? List<*>)?.filterIsInstance<String>()?.forEach { path ->
+                        if (imported.remove(path)) File(path).delete()
+                    }
+                    null
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    fun enqueue(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+        if (pending.size < 4) pending.add(intent) else overflow = true
+        channel.invokeMethod("available", null)
+    }
+
+    fun close() {
+        closed = true
+        channel.setMethodCallHandler(null)
+        pending.clear()
+        worker.execute { folder.deleteRecursively() }
+    }
+
+    private fun background(reply: MethodChannel.Result, block: () -> Any?) {
+        worker.execute {
+            try {
+                val value = block()
+                main.post { if (!closed) reply.success(value) }
+            } catch (e: Exception) {
+                val code = (e as? ShareRejected)?.code ?: "unreadable"
+                main.post { if (!closed) reply.error(code, null, null) }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun uris(intent: Intent): List<Uri> {
+        val items: List<Uri> = when {
+            intent.action == Intent.ACTION_SEND_MULTIPLE ->
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            else -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        }
+        if (items.isNotEmpty()) {
+            if (items.size > MAX_FILES) throw ShareRejected("too_many")
+            return items
+        }
+        val clip = requireNotNull(intent.clipData)
+        if (clip.itemCount > MAX_FILES) throw ShareRejected("too_many")
+        return List(clip.itemCount) { requireNotNull(clip.getItemAt(it).uri) }
+    }
+
+    private fun importBatch(intent: Intent): List<String> {
+        val sources = uris(intent)
+        require(sources.isNotEmpty())
+        if (imported.size + sources.size > MAX_FILES) throw ShareRejected("too_many")
+        check(folder.mkdirs() || folder.isDirectory)
+        val batch = mutableListOf<String>()
+        try {
+            var budget = MAX_BYTES - imported.sumOf { File(it).length() }
+            for (uri in sources) {
+                // Never let an external Intent read a file through this app's
+                // own privileges, even if it supplies an EXTRA_STREAM directly.
+                require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
+                require(uri.authority?.substringAfterLast('@') != "${context.packageName}.inbox")
+                val authority = requireNotNull(uri.authority).substringAfterLast('@')
+                val provider = context.packageManager.resolveContentProvider(authority, 0)
+                require(provider?.applicationInfo?.uid != Process.myUid())
+                require(context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED)
+                val resolver = context.contentResolver
+                val display = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                val destination = createShareFile(folder, display.orEmpty())
+                batch.add(destination.absolutePath)
+                val free = folder.usableSpace - RESERVE
+                if (free < 0) throw ShareRejected("space")
+                requireNotNull(resolver.openInputStream(uri)).use { source ->
+                    destination.outputStream().use { output ->
+                        budget -= copyBounded(source, output, budget, free)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            batch.forEach { File(it).delete() }
+            throw e
+        }
+        imported.addAll(batch)
+        return batch
+    }
+
+    companion object {
+        private val worker = Executors.newSingleThreadExecutor()
+        private const val MAX_FILES = 100
+        private const val MAX_BYTES = 2L * 1024 * 1024 * 1024
+        private const val RESERVE = 64L * 1024 * 1024
+    }
+}

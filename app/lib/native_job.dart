@@ -43,6 +43,10 @@ class NativeCore {
   final void Function(Pointer<Void>) _close;
 
   static NativeCore? load() {
+    // iOS links EasyLink-Core into the signed executable, never a loose dylib.
+    if (Platform.isIOS) {
+      return _tryLoad(DynamicLibrary.process);
+    }
     final dir = p.dirname(Platform.resolvedExecutable);
     String library;
     if (Platform.isWindows) {
@@ -54,8 +58,12 @@ class NativeCore {
     } else {
       return null;
     }
+    return _tryLoad(() => DynamicLibrary.open(library));
+  }
+
+  static NativeCore? _tryLoad(DynamicLibrary Function() open) {
     try {
-      return NativeCore._(DynamicLibrary.open(library));
+      return NativeCore._(open());
     } on ArgumentError {
       return null;
     }
