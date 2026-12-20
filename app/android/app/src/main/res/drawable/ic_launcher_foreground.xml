@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Center the mark from assets/brand/easylink.svg inside the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <group android:translateX="768" android:translateY="768" android:rotation="45">
+        <path
+            android:pathData="M-132,-68 V-198 a132,132 0,0 1,264 0 V-68"
+            android:strokeColor="#F6FFF8"
+            android:strokeLineCap="round"
+            android:strokeWidth="98" />
+        <path
+            android:pathData="M132,68 V198 a132,132 0,0 1,-264 0 V68"
+            android:strokeColor="#B9F9A5"
+            android:strokeLineCap="round"
+            android:strokeWidth="98" />
+        <path
+            android:pathData="M0,-88 V88"
+            android:strokeColor="#B9F9A5"
+            android:strokeLineCap="round"
+            android:strokeWidth="76" />
+    </group>
+</vector>

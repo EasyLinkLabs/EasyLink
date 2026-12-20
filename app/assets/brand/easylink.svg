@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="name">
+  <title id="name">EasyLink 易连</title>
+  <rect x="24" y="24" width="976" height="976" rx="222" fill="#086557"/>
+  <g transform="translate(512 512) rotate(45)" fill="none" stroke-linecap="round" stroke-width="98">
+    <path stroke="#F6FFF8" d="M-132 -68V-198a132 132 0 0 1 264 0V-68"/>
+    <path stroke="#B9F9A5" d="M132 68V198a132 132 0 0 1 -264 0V68"/>
+    <path stroke="#B9F9A5" stroke-width="76" d="M0 -88V88"/>
+  </g>
+</svg>

@@ -26,6 +26,7 @@ Uninstallable=yes
 UninstallDisplayIcon={app}\easylink.exe
 OutputDir=..\dist
 OutputBaseFilename=EasyLink-Setup-x64
+SetupIconFile=..\app\windows\runner\resources\app_icon.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

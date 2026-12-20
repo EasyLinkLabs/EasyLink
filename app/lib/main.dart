@@ -205,22 +205,11 @@ class _FilePageState extends State<FilePage> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: colors.primary,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(7),
-                                child: Transform.rotate(
-                                  angle: -.785,
-                                  child: Icon(
-                                    Icons.link_rounded,
-                                    color: colors.onPrimary,
-                                    size: 28,
-                                  ),
-                                ),
-                              ),
+                            Image.asset(
+                              'assets/brand/easylink.png',
+                              width: 42,
+                              height: 42,
+                              excludeFromSemantics: true,
                             ),
                             const SizedBox(width: 10),
                             Flexible(
