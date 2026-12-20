@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Local debug build of EasyLink-Core
+/app/src/debug/jniLibs/*/libeasylink_core.so
