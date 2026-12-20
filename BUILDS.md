@@ -8,7 +8,7 @@
 
 | 文件 | 适用设备 | 使用方式 |
 | --- | --- | --- |
-| [EasyLink-Android.apk](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) | Android 7.0 及以上，arm64-v8a 或 x86_64 | 在测试手机上打开 APK。包含两个架构的 Flutter 和 Rust 库。 |
+| [EasyLink-Android.apk](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) | Android 7.0 及以上，arm64-v8a 或 x86_64 | 在测试手机上打开 APK。包含两套 64 位 Flutter、Rust 和 WebRTC 库。 |
 | [EasyLink-Setup-x64.exe](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) | Windows x64 | 运行当前用户安装程序，可从开始菜单打开，从系统应用列表卸载。 |
 
 这些是开发测试包。APK 使用构建机临时调试证书，跨次构建不能保证覆盖更新。若签名变化，卸载旧包前先将应用内的收件另存到其他目录。Windows 安装程序没有发布者代码签名。请核对仓库、提交和校验值，不要关闭系统安全保护。
@@ -29,4 +29,11 @@ Get-FileHash -Algorithm SHA256 .\EasyLink-Android.apk
 - [构建工作流](.github/workflows/build.yml) 完成后会触发[发布工作流](.github/workflows/release.yml)。仅接受本仓库 main 分支由推送或手动运行产生的成功构建。发布任务不执行产物，只下载同一构建中的两个固定名称文件，核对 SHA-256 和包内容。
 - 验证通过后，先上传 APK、EXE 和校验清单到草稿，再一并公开为最新版本。标签 build-N 的 N 为构建工作流的运行编号。测试阶段也使用公开的 Latest 发布，以便官网固定直链始终指向可下载的成对文件。请勿手动把缺少上述文件的版本设为 Latest。
 - 需要补发时，在 Actions 里选择 Publish EasyLink installers，输入仍有产物的成功构建的运行 ID（构建记录 URL 的末尾数字）。已公开的相同或更高构建编号不会被覆盖。若需要重新打包，请发起一次新构建。Actions 原始产物保留 30 天，Release 附件独立保存。
-- 安装和文件存在性检查不能替代真机间的文件收发、系统权限或卸载测试。
+- [Windows 生命周期测试](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/windows.yml)额外检查真实窗口、同版本覆盖安装与卸载。[Android 模拟器测试](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/android.yml)在独立临时主机使用公开 APK。真机间的文件收发、硬件与系统权限仍需单独验收。
+
+
+## 签名和 Apple 构建
+
+[签名配置](SIGNING.md)支持分别开启 Android 固定签名与 Windows 安装程序发布者签名。默认不向构建任务传入密钥。启用任一签名任务后，只有签名和证书校验都成功，才会将对应成品交给自动发布流程。签名不覆盖实验驱动。
+
+[Apple 构建](.github/workflows/apple.yml)与官网两个安装包相互独立。macOS 临时签名应用、iPhone 未签名应用和模拟器应用仅用于开发验证，保留 14 天。iPhone 真机需要匹配的开发团队、共享容器和描述文件。分发 Mac 应用还需 Developer ID 和公证。详见 [Apple 构建步骤](NATIVE.md)。

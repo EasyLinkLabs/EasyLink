@@ -1,71 +1,49 @@
-# EasyLink（易连）
+# EasyLink 易连
 
-让 Android、iPhone、Windows 和 Mac 在同一局域网里互传文件，也让安卓手机充当电脑的摄像头和麦克风。
+在同一个局域网里传文件，也可以在电脑上预览安卓手机的摄像头画面、试听麦克风。两端各装一次，打开就能用，无需注册账号。
 
-> **文件收发开发预览，暂无正式发行版。** Flutter 已通过原生接口接入 Rust 核心。Linux 上两个测试实例完成了组播发现和 HTTPS 文件传输。Windows、macOS、Android 的调试接入仍待实机验证，iOS 目前只有客户端界面。手机摄像头和麦克风尚未实现。
+[**官网下载**](https://easylinklabs.github.io/EasyLink-Web/) · [安卓 APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 安装程序](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) · [安装和升级须知](BUILDS.md)
 
-[官网下载](https://easylinklabs.github.io/EasyLink-Web/) · [Android APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 EXE](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) · [安装须知](BUILDS.md) · [构建含通信核心的调试版](NATIVE.md) · [运行测试](app/README.md) · [开发计划](https://github.com/EasyLinkLabs/EasyLink-Docs)
+**目前公开的是 Android 和 Windows 测试版。** 安卓使用临时签名，Windows 安装程序未做发布者签名。升级前请把安卓收件箱中的重要文件另存到应用以外。请保留原文件，不要因安装提示关闭系统安全防护。
 
-## 目前怎样传文件
-
-在可信局域网内，让两台设备运行含 EasyLink-Core 的调试版。暂时只支持普通文件，不支持文件夹、断点续传或 PIN。
-
-1. **接收方** 打开「允许接收文件」，保持应用在前台。
-2. **发送方** 选择文件，点「查找设备」。等搜索完成，选择接收设备，核对两端显示的接收方指纹，点「发送」。
-3. **接收方** 核对来件和文件清单。拒绝不会保存文件。确认接收后，电脑上选择保存位置，Android 上存入应用文档目录，可点「另存已收文件」导出。
-4. 同名文件自动保留两份。接收完毕后关闭接收开关。要反向发送文件，先交换两端的接收状态。
-
-找不到对方时，请确认双方在允许设备互访的网络中，接收开关已开启，系统允许应用访问局域网。访客网络可能禁止设备互访。只看到本地清单时，请按构建文档确认原生库已打包。
-
-## 完整版本计划
-
-以下为产品目标，尚未全部上线。
-
-### 哪些设备要安装？
-
-只需要在参与连接的两台设备上各安装一次 EasyLink。比如要从 iPhone 传照片到 Mac，就在 iPhone 和 Mac 上安装，其他设备不用装。
-
-| 想做什么 | 安装在哪些设备上 | 首次使用时 |
-| --- | --- | --- |
-| 传文件 | Android、iPhone、Windows、Mac 中任选两台 | 按系统提示允许本地网络访问，选择要发送的文件 |
-| 用安卓手机当摄像头 | 安卓手机和 Windows 11 电脑或 Mac | 手机允许使用摄像头，电脑按引导启用摄像头组件 |
-| 用安卓手机当麦克风 | 安卓手机和 Windows 11 电脑或 Mac | 手机允许使用麦克风，电脑按引导启用音频组件 |
-
-只传文件时无需安装音视频组件。摄像头和麦克风可以分开使用，只开麦克风时无需打开摄像头。首版 iPhone 只用于文件互传。
-
-### 把手机照片传到电脑
-
-1. 手机和电脑连接同一个可互访的局域网，打开两端的 EasyLink。电脑可使用同一路由器下的有线网络。
-2. 手机上点「发送文件」，选好照片，再点电脑名称。
-3. 电脑核对发送设备、文件数量和大小，点「接收」。完成后点「打开所在文件夹」。
-
-从电脑发到手机时，把文件拖到电脑客户端，选中手机，再在手机上确认接收。iPhone 接收期间请保持应用在前台。
-
-如果列表里找不到电脑，先确认两端都打开了应用并允许本地网络访问，再用手机扫描电脑显示的连接二维码。访客 Wi-Fi 可能禁止设备互相访问，这时请换到允许设备互访的网络。
-
-### 用安卓手机参加电脑会议
-
-1. 打开两端的 EasyLink。在手机上选择电脑，按需开启「摄像头」「麦克风」或两者。
-2. 首次使用时，按手机和电脑上的提示完成授权。等电脑显示手机画面或音量条有变化。
-3. 在会议软件的设备设置中，摄像头选择 **EasyLink Camera**，麦克风选择 **EasyLink Microphone**。只开启了一项就只更改那一项。
-4. 结束时在手机上点「停止共享」。电脑不能自行启动手机摄像头或麦克风。
-
-## EasyLinkLabs 仓库导航
-
-| 项目 | 当前内容 |
+| 想做什么 | 当前进展 |
 | --- | --- |
-| [EasyLink](app/) | Flutter 客户端、设备发现、收发确认与保存 |
-| [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) | LocalSend v2 HTTPS、校验和安全保存 |
-| [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) | Windows 和 Mac 只读采集设备检查脚本 |
-| [EasyLink-Web](https://github.com/EasyLinkLabs/EasyLink-Web) | 中文项目介绍页源码 |
-| [EasyLink-Docs](https://github.com/EasyLinkLabs/EasyLink-Docs) | 开发计划、仓库分工和验收表 |
+| 安卓与 Windows 互传 | 两端都可以发和收，支持多选、安卓系统分享、桌面拖放、进度、取消和重试。跨机型表现仍在验证。 |
+| Mac 与 iPhone 传文件 | 已接入同一通信核心、Mac 拖放、iPhone 分享扩展及扫码流程。仅提供开发构建，暂未正式签名分发。 |
+| 电脑看手机画面、听手机声音 | 易连内试验功能。只用麦克风时可直接查找电脑，无需打开相机。 |
+| 在腾讯会议、Zoom 等应用里选择易连 | [虚拟摄像头和麦克风](https://github.com/EasyLinkLabs/EasyLink-Drivers)仍在单独验证。公开下载包不安装驱动，会议软件暂时无法直接选择。 |
 
-## 开发计划
+## 第一次传文件
 
-- [初版计划快照](docs/EasyLink-plan.md) · [查看 PDF](docs/EasyLink-plan.pdf)
-- 继续验证 [LocalSend](https://github.com/localsend/localsend) 文件传输核心的复用和兼容性，用 Flutter 重做交互与界面。
-- 按四端文件互传、安卓摄像头、安卓麦克风分批交付。系统虚拟设备的安装、授权和签名需经真机验证。
+1. 两台设备连接同一个可信网络。电脑用同一路由器下的网线也可以。接收方打开「允许接收文件」并保持应用在前台。
+2. 发送方点「选择文件」，也可以在电脑拖入文件，或从安卓相册分享给易连。选好后自动查找附近设备，点对方的设备名。
+3. 对照接收端屏幕上的四组收件核对码，确认一致后点「发送」。点「查看完整指纹」可作完整比对。接收方检查来源、文件和大小后点「接收」，也可以拒绝。
+4. 电脑上选择保存位置，完成后可打开所在文件夹。安卓端打开「收件箱」查看或另存。关闭接收开关后，下次再开启会生成新的核对码。
 
-## 开源许可
+### 找不到对方
 
-本仓库原创内容采用 [Apache License 2.0](LICENSE)。LocalSend 的 Rust 核心依赖由 EasyLink-Core 独立管理。第三方项目各自遵循其原有许可。
+- 手机发给电脑或另一台手机时，在接收端点「显示收件码」。发送手机选好文件后点「扫码发送」。
+- 电脑发给手机时，在电脑选好文件，点「让手机扫码接收」。手机先允许接收，再点「扫码收文件」。回到电脑确认发送，手机核对后接收。
+- 两种码均在两分钟内使用。扫码只用来找设备，不能跳过收发确认。当前二维码支持常用的内网 IPv4 地址。若访客 Wi-Fi 禁止设备互访，请换到可互访的网络。
+
+### 传输中断
+
+成功保存的文件保留原样。同名文件自动编号。先在接收端核对已收到的项目，再重传未确认文件。单个未传完的文件会从头开始。未收到确认但已经保存的文件可能产生副本。目前支持单批最多 512 个普通文件，暂不支持文件夹、PIN 和断点续传。
+
+## 预览安卓摄像头和麦克风
+
+1. 两端进入「音视频预览」。电脑点「允许手机配对」，安卓点「查找电脑」选中目标，也可以扫电脑的音视频码。
+2. 核对配对码。安卓选择摄像头、麦克风或两者并提交请求。电脑允许后，手机再点「配对码一致，开始共享」并授权。只传文件无需这些权限。
+3. 电脑默认不外放，戴好耳机后可开启试听。手机可切换镜头、静音或单独关闭一项。关闭后需要重新配对才能再启用。
+4. 预览期间可在右上角切换到文件页收发，停止按钮一直保留。建议安卓端事先选好待发文件，打开系统选择器可能让应用退到后台，届时共享会自动停止。
+5. 结束时点「停止共享」。离开预览、安卓切到后台或连接丢失都会停止共享，不会自动恢复。
+
+## 开发与验证
+
+- [构建原生库](NATIVE.md) · [运行客户端测试](app/README.md) · [自动发布](BUILDS.md) · [可选的独立签名任务](SIGNING.md)
+- [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) 复用 LocalSend 的 Rust 模块，实现局域网发现、HTTPS 收发、校验与安全落盘。Flutter 界面独立实现。[互操作记录](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/localsend-check.md)覆盖官方 LocalSend CLI 1.19.1 的 Linux 同机测试。
+- [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 包含 Windows 与 macOS 的虚拟设备、实验客户端以及合成数据测试。公开客户端仅将音视频送到易连内预览。
+- [EasyLink-Web](https://github.com/EasyLinkLabs/EasyLink-Web) 由 GitHub Pages 托管，下载按钮直连最新成对发布的安装包。
+- [EasyLink-Docs](https://github.com/EasyLinkLabs/EasyLink-Docs) 维护开发计划、自动化验证和真机验收表。[初版 PDF](docs/EasyLink-plan.pdf) 保留原始目标。
+
+本仓库原创代码按 [Apache License 2.0](LICENSE) 发布。第三方依赖各自遵循原有许可。

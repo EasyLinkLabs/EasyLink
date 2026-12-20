@@ -77,13 +77,13 @@ open app/ios/Runner.xcworkspace
 ```
 
 - **签名**　给 Runner 与 EasyLinkShare 两个 target 选择同一个 Apple 开发团队，并为它们配置同一 App Group `group.io.easylinklabs.easylink`。若换团队需要重新注册标识，须同步更新两个 Bundle ID、`EasyLink.entitlements` 和 `ShareCache.swift`。未签名的真机包不能直接安装。
-- **局域网**　用户需允许本地网络访问。iOS 真机的 UDP 组播自动发现还受 [Apple 组播权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast) 限制。默认配置未申请组播权限。优先通过接收端二维码在可互访的网络上传输，保持两端应用在前台。只有 Apple 批准并更新对应描述文件后，才给 Runner 启用 Multicast Networking。
+- **局域网**　用户需允许本地网络访问。iOS 真机的 UDP 组播自动发现还受 [Apple 组播权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast) 限制。默认配置未申请组播权限。在可互访的网络上保持两端应用在前台。手机发出时扫描接收端二维码，电脑发出时可在电脑上点「让手机扫码接收」，由 iPhone 点「扫码收文件」。这两条路径均不要求组播。只有 Apple 批准并更新对应描述文件后，才给 Runner 启用 Multicast Networking。
 - **接收与导出**　接收的文件位于应用文档目录的 EasyLink 子目录。可在系统「文件 → 我的 iPhone → EasyLink → EasyLink」查看、复制或分享。开启文件共享会让整个 Documents 目录可见，不能在此处保存密钥、身份信息或内部缓存。
 - **从系统分享**　在照片或文件中选择普通文件，点「分享 → EasyLink」。扩展把每批最多 100 项、总计不超过 2 GiB 的文件暂存到 App Group 缓存。准备完成后打开 EasyLink，检查文件、选择目标并确认。导入不会自动发送。移除已选项时清理对应缓存，超过一天的遗留批次在后续访问时清理。系统也可能回收缓存。
 
 #### Apple 构建产物
 
-[Apple build checks](.github/workflows/apple.yml) 独立验证 macOS、iOS 真机和模拟器。工作流检查原生入口、iOS 分享扩展及 macOS 库架构，将各自的 `.app` 打包为 ZIP 并输出 SHA-256。构建通过后仍需在签名真机上测试文件选择、扫码、应用间分享、接收和系统授权。模拟器不能代替相机与实际网络测试。
+[Apple build checks](.github/workflows/apple.yml) 独立验证 macOS、iOS 真机和模拟器。工作流检查原生入口、iOS 分享扩展及 macOS 库架构，启动临时签名 Mac 应用，在模拟器上检查安装、进程存活与卸载，将各自的 `.app` 打包为 ZIP 并输出 SHA-256。构建通过后仍需在签名真机上测试文件选择、扫码、应用间分享、接收和系统授权。模拟器不能代替相机与实际网络测试。
 
 ### Android
 
@@ -100,6 +100,8 @@ flutter run --debug -d <设备ID>
 ```
 
 将最后一行的 `<设备ID>` 替换为上一步列出的实际标识。调试库位于 `app/android/app/src/debug/jniLibs/<ABI>/libeasylink_core.so`。Android 的 INTERNET 权限用于网络收发，CHANGE_WIFI_MULTICAST_STATE 用于 Wi-Fi 组播。仅在前台且已请求发现时持有组播锁。使用真机测试组播，部分模拟器和访客网络会隔离设备。
+
+文件收发不需要相机和录音权限。扫码时单独请求相机权限。媒体共享只在手机点开始并同意授权后采集所选来源，应用进入后台会停止共享。
 
 接收的文件先保存在应用私有文档目录下的 `EasyLink` 文件夹。导出时系统通过 `ACTION_CREATE_DOCUMENT` 让用户选择保存位置，后台逐块复制，不需要共享存储权限。取消选择时保留原文件。卸载应用前请将需保留的文件导出。
 
