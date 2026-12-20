@@ -84,24 +84,6 @@ _Invite _parse(String text) {
   );
 }
 
-Future<Event> _identity(NativeCore core) async {
-  final job = core.start({'action': 'identity'});
-  try {
-    final watch = Stopwatch()..start();
-    while (watch.elapsed.inSeconds < 20) {
-      final value = job.poll();
-      if (value != null) {
-        if (value['type'] != 'identity') break;
-        return value;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 40));
-    }
-    throw const SocketException('无法建立安全连接');
-  } finally {
-    job.close();
-  }
-}
-
 class MediaHost {
   MediaHost._(
     this._server,
@@ -136,7 +118,7 @@ class MediaHost {
         .take(6)
         .toList();
     if (hosts.isEmpty) throw const SocketException('请连接局域网');
-    final identity = await _identity(core ?? NativeCore.load()!);
+    final identity = await temporaryIdentity(core ?? NativeCore.load()!);
     final tls = SecurityContext(withTrustedRoots: false)
       ..useCertificateChainBytes(utf8.encode(identity['certificate'] as String))
       ..usePrivateKeyBytes(utf8.encode(identity['key'] as String));

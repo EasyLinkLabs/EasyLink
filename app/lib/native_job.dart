@@ -116,3 +116,22 @@ class NativeJob {
     _handle = nullptr;
   }
 }
+
+/// Generate a fresh short-lived identity for one isolated TLS listener.
+Future<Event> temporaryIdentity(NativeCore core) async {
+  final job = core.start({'action': 'identity'});
+  try {
+    final watch = Stopwatch()..start();
+    while (watch.elapsed.inSeconds < 20) {
+      final value = job.poll();
+      if (value != null) {
+        if (value['type'] != 'identity') break;
+        return value;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    }
+    throw const SocketException('无法建立安全连接');
+  } finally {
+    job.close();
+  }
+}

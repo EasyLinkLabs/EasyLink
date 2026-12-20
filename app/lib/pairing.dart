@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'file_invite.dart';
 import 'native_job.dart';
 import 'pairing_code.dart';
 import 'transfer.dart';
@@ -379,6 +380,132 @@ class _ReceiveDialogState extends State<_ReceiveDialog>
       FilledButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('关闭'),
+      ),
+    ],
+  );
+}
+
+/// Return this phone's already-enabled receiver address to a desktop sender.
+/// The normal incoming-offer dialog still decides whether any files are saved.
+Future<String?> scanDesktopInvite(BuildContext context, Transfer rx) {
+  final pin = rx.fingerprint;
+  final port = rx.listeningPort;
+  if (pin == null || port == null) return Future.value();
+  return _scan<String>(context, (text, cancelled) async {
+    final invite = FileInvite.parse(text, DateTime.now());
+    return invite.reply(
+      fingerprint: pin,
+      port: port,
+      alias: rx.alias,
+      cancelled: () => cancelled() || rx.fingerprint != pin || rx.offer != null,
+    );
+  });
+}
+
+Future<VerifiedReceiver?> invitePhone(BuildContext context, String alias) =>
+    showDialog<VerifiedReceiver>(
+      context: context,
+      builder: (_) => _InviteDialog(alias),
+    );
+
+class _InviteDialog extends StatefulWidget {
+  const _InviteDialog(this.alias);
+  final String alias;
+  @override
+  State<_InviteDialog> createState() => _InviteDialogState();
+}
+
+class _InviteDialogState extends State<_InviteDialog>
+    with WidgetsBindingObserver {
+  FileInviteHost? _host;
+  String? _error;
+  int _attempt = 0;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _begin();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A desktop QR contains a one-time invitation. Revoke it while hidden.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _attempt++;
+      unawaited(_host?.close());
+      setState(() {
+        _host = null;
+        _error = '已离开此页，请刷新连接码。';
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_host?.close());
+    super.dispose();
+  }
+
+  Future<void> _begin() async {
+    final attempt = ++_attempt;
+    setState(() {
+      _error = null;
+    });
+    try {
+      final host = await FileInviteHost.create(widget.alias);
+      if (!mounted || _attempt != attempt) return host.close();
+      setState(() => _host = host);
+      final result = await host.match;
+      if (!mounted || _attempt != attempt) return;
+      if (result != null && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, result);
+      } else {
+        setState(() {
+          _error = '连接码已过期，请刷新。';
+          _host = null;
+        });
+      }
+    } on Exception {
+      if (mounted && _attempt == attempt) {
+        setState(() => _error = '无法生成连接码，请检查局域网和防火墙权限。');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('让手机扫码接收'),
+    scrollable: true,
+    content: SizedBox(
+      width: 326,
+      child: _error != null
+          ? Text(_error!)
+          : _host == null
+          ? const LinearProgressIndicator()
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('在手机上开启「允许接收文件」，点「扫码收文件」。此码仅可使用一次，2 分钟内有效。'),
+                const SizedBox(height: 12),
+                QrImageView(
+                  data: _host!.qrText,
+                  size: 290,
+                  backgroundColor: Colors.white,
+                  padding: const EdgeInsets.all(20),
+                  semanticsLabel: '电脑发件连接码',
+                ),
+                const Text('扫码后请在这里确认发送。'),
+              ],
+            ),
+    ),
+    actions: [
+      if (_error != null)
+        TextButton(onPressed: _begin, child: const Text('刷新')),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
       ),
     ],
   );

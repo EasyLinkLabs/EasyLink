@@ -238,7 +238,7 @@ class _FilePageState extends State<FilePage> {
                 const Text('与对方屏幕上的收件核对码比一比。四组都相同再发送。'),
                 ReceiverCheck(peer.fingerprint),
               ] else ...[
-                const Text('已核验收件码和设备指纹。请确认下方文件和收件设备。'),
+                const Text('已核验二维码和设备指纹。请确认下方文件和收件设备。'),
                 _Fingerprint(peer.fingerprint),
               ],
               const Divider(height: 24),
@@ -279,6 +279,28 @@ class _FilePageState extends State<FilePage> {
     if (mounted && match != null) {
       await _confirm(match.peer, expiresAt: match.expiresAt);
     }
+  }
+
+  Future<void> _invitePhone([SendBatch? retry]) async {
+    if (_locked || _files.isEmpty) return;
+    if (_transfer.scanning) _transfer.stop();
+    final match = await invitePhone(context, _transfer.alias);
+    if (!mounted || match == null) return;
+    if (retry != null && match.peer.fingerprint != retry.peer.fingerprint) {
+      _notify('接收设备已改变。请重新选择文件并核对设备。');
+      return;
+    }
+    await _confirm(
+      match.peer,
+      expiresAt: match.expiresAt,
+      retry: retry?.outstanding,
+    );
+  }
+
+  Future<void> _scanDesktop() async {
+    final name = await scanDesktopInvite(context, _receiver);
+    if (!mounted || name == null || _receiver.offer != null) return;
+    _notify('已连接 $name。请在电脑上确认发送，随后在这里核对文件。');
   }
 
   Future<void> _openFolder(String directory) async {
@@ -477,9 +499,13 @@ class _FilePageState extends State<FilePage> {
                   batch.expiresAt != null &&
                   !tx.scanning)
                 TextButton.icon(
-                  onPressed: _locked ? null : () => _retryWithCode(batch),
+                  onPressed: _locked
+                      ? null
+                      : () => _desktop
+                            ? _invitePhone(batch)
+                            : _retryWithCode(batch),
                   icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('重新扫码并重传未确认文件'),
+                  label: Text(_desktop ? '让手机重新扫码，重传未确认文件' : '重新扫码并重传未确认文件'),
                 ),
               if (_desktop && dir != null && !active)
                 TextButton.icon(
@@ -677,6 +703,15 @@ class _FilePageState extends State<FilePage> {
                 icon: const Icon(Icons.qr_code),
                 label: const Text('显示收件码'),
               ),
+            if (canScanReceiveCode &&
+                !_preview &&
+                !_receiver.downloading &&
+                _receiver.offer == null)
+              TextButton.icon(
+                onPressed: _scanDesktop,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('扫码收文件'),
+              ),
           ],
         ],
       ),
@@ -736,6 +771,12 @@ class _FilePageState extends State<FilePage> {
               icon: const Icon(Icons.refresh_rounded),
               onPressed: _locked ? null : _transfer.scan,
               label: Text(peers.isEmpty ? '查找设备' : '重新查找'),
+            ),
+          if (_desktop && !_preview && _files.isNotEmpty)
+            TextButton.icon(
+              onPressed: canSend ? () => _invitePhone() : null,
+              icon: const Icon(Icons.qr_code),
+              label: const Text('让手机扫码接收'),
             ),
           if (canScanReceiveCode && !_preview)
             TextButton.icon(

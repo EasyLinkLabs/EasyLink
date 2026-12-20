@@ -33,7 +33,7 @@ android {
     // WebRTC also ships 32-bit libraries. Keep APK ABI declarations aligned
     // with Flutter and EasyLink-Core without overriding --target-platform.
     packaging {
-        jniLibs.excludes += setOf("lib/armeabi-v7a/**", "lib/x86/**")
+        jniLibs.excludes += setOf("**/armeabi-v7a/**", "**/x86/**")
     }
 
     buildTypes {
