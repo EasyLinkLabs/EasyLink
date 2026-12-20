@@ -1,0 +1,116 @@
+name: Publish EasyLink installers
+on:
+  workflow_run:
+    workflows: ['Build APK and Windows EXE']
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: 'Successful main build run ID'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: easylink-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_ID: ${{ github.event.workflow_run.id || inputs.build_id }}
+    steps:
+      # No checkout: never run code or installers from the triggering workflow.
+      - name: Validate build identity and prevent stale releases
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_ID" > build.json
+          jq -e --arg repo "$GH_REPO" '
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            .path == ".github/workflows/build.yml" and .conclusion == "success" and
+            (.event == "push" or .event == "workflow_dispatch")
+          ' build.json
+          sha=$(jq -r .head_sha build.json)
+          number=$(jq -r .run_number build.json)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && "$number" =~ ^[0-9]+$ ]]
+          tag="build-$number"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
+          gh api "repos/$GH_REPO/releases?per_page=100" > releases.json
+          if jq -e --argjson n "$number" '
+            any(.[]; .draft == false and (.tag_name | test("^build-[0-9]+$"))
+              and (.tag_name | ltrimstr("build-") | tonumber) >= $n)
+          ' releases.json >/dev/null; then
+            echo "This build or a newer one has already been published." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download only the expected raw artifacts and verify SHA-256
+        if: steps.build.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_ID/artifacts" > artifacts.json
+          for file in EasyLink-Android.apk EasyLink-Setup-x64.exe; do
+            artifact=$(jq -ce --arg name "$file" --arg sha "$BUILD_SHA" '
+              [.artifacts[] | select(.name == $name and .expired == false and .workflow_run.head_sha == $sha)]
+              | if length == 1 then .[0] else error("missing or ambiguous artifact") end
+            ' artifacts.json)
+            id=$(jq -r .id <<< "$artifact")
+            digest=$(jq -r .digest <<< "$artifact")
+            [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            # GitHub calls this endpoint /zip even when upload-artifact has archive:false.
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$file"
+            printf '%s  %s\n' "${digest#sha256:}" "$file" >> SHA256SUMS.txt
+          done
+          sha256sum --check SHA256SUMS.txt
+          [[ "$(head -c2 EasyLink-Setup-x64.exe)" == MZ ]]
+          unzip -tqq EasyLink-Android.apk
+          unzip -Z1 EasyLink-Android.apk > apk-files.txt
+          for abi in arm64-v8a x86_64; do
+            grep -Fx "lib/$abi/libeasylink_core.so" apk-files.txt
+          done
+      - name: Publish a complete pair as the latest release
+        if: steps.build.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<NOTES
+          EasyLink 文件互传测试版。手机和电脑连接同一个可信局域网，接收端开启「允许接收文件」，发送端选择文件并查找设备。
+
+          - [Android 7.0+ 下载 APK](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Android.apk) · ARM64 / x86_64
+          - [Windows x64 下载安装程序](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Setup-x64.exe)
+
+          Android 使用临时测试签名。遇到签名冲突，请先另存应用内文件，再卸载旧版。Windows 安装程序未做发布者签名。摄像头与麦克风尚未开放。
+
+          [官网](https://easylinklabs.github.io/EasyLink-Web/) · [构建记录](https://github.com/$GH_REPO/actions/runs/$BUILD_ID)
+          NOTES
+          if ! jq -e --arg tag "$TAG" 'any(.[]; .draft and .tag_name == $tag)' releases.json >/dev/null; then
+            gh release create "$TAG" --target "$BUILD_SHA" --title "EasyLink 文件互传测试版 · $TAG" --notes-file notes.md --draft
+          fi
+          gh release upload "$TAG" EasyLink-Android.apk EasyLink-Setup-x64.exe SHA256SUMS.txt --clobber
+          gh release view "$TAG" --json assets,isDraft,targetCommitish > draft.json
+          jq -e --arg sha "$BUILD_SHA" '.isDraft and .targetCommitish == $sha and (.assets | length == 3)' draft.json
+          for file in EasyLink-Android.apk EasyLink-Setup-x64.exe SHA256SUMS.txt; do
+            size=$(stat -c%s "$file")
+            jq -e --arg name "$file" --argjson size "$size" 'any(.assets[]; .name == $name and .size == $size and .state == "uploaded")' draft.json
+          done
+          gh release edit "$TAG" --draft=false --latest
+          echo "https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
