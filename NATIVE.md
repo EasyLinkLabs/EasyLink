@@ -2,6 +2,8 @@
 
 这些步骤只用于开发。未放入动态库时，Flutter 界面仍可构建，通信功能不可用。库随调试包一起加载，用户决定何时开始发现或传输。请只使用自己编译且与 Dart 接口匹配的库。
 
+如果只需要测试包，请查看 [Actions 自动构建说明](BUILDS.md)。以下命令面向本地开发。
+
 ## 准备两个同级仓库
 本次验证使用 [EasyLink-Core fa18758](https://github.com/EasyLinkLabs/EasyLink-Core/tree/fa187585854954c1658de552a2959120b733f88f) 和 Flutter 3.41.9。使用其他版本前请确认 C ABI 匹配。
 

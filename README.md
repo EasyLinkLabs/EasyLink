@@ -2,9 +2,9 @@
 
 让 Android、iPhone、Windows 和 Mac 在同一局域网里互传文件，也让安卓手机充当电脑的摄像头和麦克风。
 
-> **首个文件收发原型，暂未发布安装包。** Flutter 已通过原生接口接入 Rust 核心。Linux 上两个测试实例完成了组播发现和 HTTPS 文件传输。Windows、macOS、Android 的调试接入仍待实机验证，iOS 目前只有客户端界面。手机摄像头和麦克风尚未实现。
+> **文件收发开发预览，暂无正式发行版。** Flutter 已通过原生接口接入 Rust 核心。Linux 上两个测试实例完成了组播发现和 HTTPS 文件传输。Windows、macOS、Android 的调试接入仍待实机验证，iOS 目前只有客户端界面。手机摄像头和麦克风尚未实现。
 
-[构建含通信核心的调试版](NATIVE.md) · [运行测试](app/README.md) · [开发计划](https://github.com/EasyLinkLabs/EasyLink-Docs)
+[获取 APK 和 Windows 安装程序](BUILDS.md) · [构建含通信核心的调试版](NATIVE.md) · [运行测试](app/README.md) · [开发计划](https://github.com/EasyLinkLabs/EasyLink-Docs)
 
 ## 目前怎样传文件
 
