@@ -169,6 +169,7 @@ class _FilePageState extends State<FilePage> {
   final _scroll = ScrollController();
   Offer? _lastOffer;
   bool _accepting = false;
+  bool _preview = false;
 
   @override
   void initState() {
@@ -233,8 +234,13 @@ class _FilePageState extends State<FilePage> {
             children: [
               Text(peer.alias, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 10),
-              const Text('请与接收设备上显示的本机指纹逐字核对，确认一致后再发送。'),
-              _Fingerprint(peer.fingerprint),
+              if (expiresAt == null) ...[
+                const Text('与对方屏幕上的收件核对码比一比。四组都相同再发送。'),
+                ReceiverCheck(peer.fingerprint),
+              ] else ...[
+                const Text('已核验收件码和设备指纹。请确认下方文件和收件设备。'),
+                _Fingerprint(peer.fingerprint),
+              ],
               const Divider(height: 24),
               if (retry != null)
                 const Text('仅重传未获确认的文件。断网时对方可能已收到，请先核对，以免生成副本。'),
@@ -301,6 +307,19 @@ class _FilePageState extends State<FilePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_preview) {
+      return MediaPreviewPage(
+        alias: _transfer.alias,
+        phone: Platform.isAndroid,
+        files: _fileView(context),
+        hasRequest: _receiver.offer != null,
+        onClose: () => setState(() => _preview = false),
+      );
+    }
+    return _fileView(context);
+  }
+
+  Widget _fileView(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final offer = _receiver.offer;
@@ -348,14 +367,15 @@ class _FilePageState extends State<FilePage> {
                             ),
                           ],
                         ),
-                        if (supportsMediaPreview)
+                        if (supportsMediaPreview && !_preview)
                           OutlinedButton.icon(
-                            onPressed: _locked || _accepting || offer != null
+                            onPressed:
+                                _busy ||
+                                    _confirming ||
+                                    _accepting ||
+                                    offer != null
                                 ? null
-                                : () => showMediaPreview(
-                                    context,
-                                    alias: _transfer.alias,
-                                  ),
+                                : () => setState(() => _preview = true),
                             icon: const Icon(Icons.videocam_outlined),
                             label: const Text('音视频预览'),
                           )
@@ -452,7 +472,10 @@ class _FilePageState extends State<FilePage> {
                   icon: const Icon(Icons.refresh),
                   label: Text('重传未确认的 ${batch.outstanding.length} 个文件'),
                 ),
-              if (batch != null && batch.expiresAt != null && !tx.scanning)
+              if (!_preview &&
+                  batch != null &&
+                  batch.expiresAt != null &&
+                  !tx.scanning)
                 TextButton.icon(
                   onPressed: _locked ? null : () => _retryWithCode(batch),
                   icon: const Icon(Icons.qr_code_scanner),
@@ -646,8 +669,8 @@ class _FilePageState extends State<FilePage> {
           if (Platform.isAndroid) const AndroidInbox(),
           if (fingerprint != null) ...[
             const Divider(height: 20),
-            const Text('请让发送方核对本机指纹'),
-            _Fingerprint(fingerprint),
+            const Text('收件核对码 · 让发送方核对这四组字符'),
+            ReceiverCheck(fingerprint),
             if (!_receiver.downloading && _receiver.offer == null)
               OutlinedButton.icon(
                 onPressed: () => showReceiveCode(context, _receiver),
@@ -695,7 +718,9 @@ class _FilePageState extends State<FilePage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text('指纹 ${peer.fingerprint.substring(0, 8)}…'),
+                  subtitle: Text(
+                    '收件核对码 ${ReceiverCheck.code(peer.fingerprint)}',
+                  ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   enabled: canSend,
                   onTap: canSend ? () => _confirm(peer) : null,
@@ -712,7 +737,7 @@ class _FilePageState extends State<FilePage> {
               onPressed: _locked ? null : _transfer.scan,
               label: Text(peers.isEmpty ? '查找设备' : '重新查找'),
             ),
-          if (canScanReceiveCode)
+          if (canScanReceiveCode && !_preview)
             TextButton.icon(
               onPressed: canSend ? _scanCode : null,
               icon: const Icon(Icons.qr_code_scanner),
@@ -725,7 +750,7 @@ class _FilePageState extends State<FilePage> {
               children: [
                 Text(
                   '检查局域网访问权限，并确认对方开启了接收。访客网络可能禁止互访，请换用普通 Wi-Fi 或热点。'
-                  '${canScanReceiveCode ? "选好文件后，也可以扫描对方的收件码。" : ""}',
+                  '${canScanReceiveCode && !_preview ? "选好文件后，也可以扫描对方的收件码。" : ""}',
                 ),
               ],
             ),
@@ -825,6 +850,43 @@ class _Heading extends StatelessWidget {
             context,
           ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
         ),
+      ),
+    ],
+  );
+}
+
+/// Only the human-readable comparison is shortened. Connection and retry
+/// checks always use the complete pinned SHA-256 fingerprint.
+class ReceiverCheck extends StatelessWidget {
+  const ReceiverCheck(this.value, {super.key});
+  final String value;
+  static String code(String value) => [
+    for (int i = 0; i < 16; i += 4) value.substring(i, i + 4),
+  ].join(' ').toUpperCase();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 6),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          code(value),
+          textDirection: TextDirection.ltr,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.bold,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+      ),
+      ExpansionTile(
+        key: ValueKey(value),
+        dense: true,
+        tilePadding: EdgeInsets.zero,
+        title: const Text('查看完整指纹'),
+        children: [_Fingerprint(value)],
       ),
     ],
   );

@@ -1,6 +1,6 @@
 # EasyLink 客户端
 
-此目录包含 Flutter 工程。调试版可加载配套的 [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core/tree/fa187585854954c1658de552a2959120b733f88f)。未加载时仍可操作本地文件清单，不会显示虚构设备或发送成功提示。
+此目录包含 Flutter 工程。调试版可加载配套的 [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core/tree/aeaa30842f97706dac5579115399207baf0f0a26)。未加载时仍可操作本地文件清单，不会显示虚构设备或发送成功提示。
 
 ## 开发
 
@@ -13,7 +13,7 @@ flutter test
 flutter run --debug
 ```
 
-默认测试包含界面和文件清单。没有提供原生库路径时，跨语言传输测试会跳过。
+默认测试包含文件清单、系统分享、进度和重试、收件码校验、预览配对与权限、断连清理及共享时的收件界面。没有提供原生库路径时，跨语言传输测试会跳过。
 
 ## Linux 本机联调
 
@@ -25,6 +25,8 @@ flutter pub get
 flutter test --dart-define=EASYLINK_TEST_CORE="$(realpath ../../EasyLink-Core/target/debug/libeasylink_core.so)" --dart-define=EASYLINK_TEST_MULTICAST=true
 ```
 
-当环境不支持组播时，可去掉最后一个参数，仍会通过回环地址进行 HTTPS 收发。测试先验证错误指纹无法提交请求，随后拒收一批文件，再接收同一批文件。检查现有文件保留、中文文件名、空文件和 600,000 字节二进制文件的完整性。
+当环境不支持组播时，可去掉最后一个参数，仍会通过回环地址进行 HTTPS 收发。测试先验证过期收件码与错误指纹无法提交请求，随后拒收一批文件，再接收同一批文件。检查现有文件保留、中文文件名、空文件和 600,000 字节二进制文件的完整性。
+
+启用组播参数后额外检查客户端不会列出本机。在同一主机上检查两个独立进程同时收发可运行[双向测试](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/tools/duplex.py)。
 
 Linux 是开发测试环境。Windows、macOS、Android 和 iOS 的权限、签名和生命周期仍需分别验收。

@@ -92,6 +92,43 @@ jobs:
           cd app
           flutter build ios --simulator --debug --no-pub
           echo "BUNDLE=build/ios/iphonesimulator/Runner.app" >> "$GITHUB_ENV"
+      - name: Launch the Mac app and check for startup failures
+        if: matrix.platform == 'macos'
+        working-directory: EasyLink/app
+        run: |
+          set -eu
+          "$BUNDLE/Contents/MacOS/easylink" >"$RUNNER_TEMP/mac-start.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          sleep 12
+          kill -0 "$app_pid"
+          if grep -E 'Failed to create.*engine|Unhandled Exception:|Dart Error:' "$RUNNER_TEMP/mac-start.log"; then exit 1; fi
+          echo 'Mac process remained alive for 12 seconds.'
+      - name: Install and open the app in a disposable iPhone simulator
+        if: matrix.platform == 'ios-simulator'
+        timeout-minutes: 10
+        working-directory: EasyLink/app
+        run: |
+          set -eu
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          devices=json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for version in sorted(devices, reverse=True)
+                     if ".iOS-" in version for d in devices[version]
+                     if d["name"].startswith("iPhone") and d["state"]=="Shutdown"))')
+          app_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$BUNDLE/Info.plist")
+          test -n "$device" && test -n "$app_id"
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$BUNDLE"
+          launch=$(xcrun simctl launch "$device" "$app_id")
+          pid=${launch##* }
+          [[ "$pid" =~ ^[1-9][0-9]*$ ]]
+          sleep 12
+          kill -0 "$pid"
+          xcrun simctl terminate "$device" "$app_id"
+          xcrun simctl uninstall "$device" "$app_id"
+          echo 'iOS simulator install, launch, liveness and uninstall passed.'
       - name: Verify FFI symbols and package the build
         working-directory: EasyLink/app
         env:

@@ -100,7 +100,7 @@ jobs:
 
           这版支持传输进度、取消与重试、手机扫码发送、相册分享和电脑拖放。两端打开「音视频预览」，核对配对码后，可以在易连内测试手机摄像头或麦克风。请保持手机在前台。会议软件暂时不能直接选择易连作为系统输入。
 
-          Android 使用临时测试签名。遇到签名冲突，请先另存应用内文件，再卸载旧版。Windows 安装程序未做发布者签名。
+          签名方式见本次构建记录。默认预览版使用 Android 临时签名，Windows 安装程序默认未签名。若 Android 提示签名冲突，请核实来源并先另存应用内文件，再卸载旧版。
 
           [官网](https://easylinklabs.github.io/EasyLink-Web/) · [构建记录](https://github.com/$GH_REPO/actions/runs/$BUILD_ID)
           NOTES

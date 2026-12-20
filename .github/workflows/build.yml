@@ -31,12 +31,22 @@ jobs:
           - target: Android
             runner: ubuntu-24.04
             file: EasyLink-Android.apk
+            signing_flag: ENABLE_ANDROID_SIGNING
           - target: Windows
             runner: windows-2022
             file: EasyLink-Setup-x64.exe
+            signing_flag: ENABLE_WINDOWS_SIGNING
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      SIGN_AFTER_BUILD: ${{ github.repository == 'EasyLinkLabs/EasyLink' && github.ref == 'refs/heads/main' && vars[matrix.signing_flag] == 'true' }}
     steps:
+      - name: Reject ambiguous signing configuration
+        if: vars[matrix.signing_flag] != '' && vars[matrix.signing_flag] != 'true' && vars[matrix.signing_flag] != 'false'
+        shell: bash
+        run: |
+          echo "::error::Set ${{ matrix.signing_flag }} to true or false."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: EasyLink
@@ -95,8 +105,12 @@ jobs:
           "$tools/apksigner" verify --print-certs EasyLink-Android.apk
           unzip -Z1 EasyLink-Android.apk > "$RUNNER_TEMP/apk-files"
           grep -Fx 'assets/flutter_assets/assets/brand/easylink.png' "$RUNNER_TEMP/apk-files"
+          if grep -E '^lib/(armeabi(-v7a)?|x86)/' "$RUNNER_TEMP/apk-files"; then
+            echo "::error::Unexpected 32-bit native libraries in 64-bit APK"
+            exit 1
+          fi
           for abi in arm64-v8a x86_64; do
-            for lib in libflutter.so libapp.so libeasylink_core.so; do
+            for lib in libflutter.so libapp.so libeasylink_core.so libjingle_peerconnection_so.so; do
               grep -Fx "lib/$abi/$lib" "$RUNNER_TEMP/apk-files"
             done
           done
@@ -133,15 +147,144 @@ jobs:
           foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_windows.dll','data/app.so') {
             if (!(Test-Path "$test/$item" -PathType Leaf)) { throw "Missing installed $item" }
           }
-      - name: SHA-256
+      # Only the final files use the public names consumed by release.yml.
+      - name: Stage tested installer for isolated signing
+        if: env.SIGN_AFTER_BUILD == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-${{ matrix.target }}
+          path: EasyLink/dist/${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 2
+      - name: Preview SHA-256
+        if: env.SIGN_AFTER_BUILD != 'true'
         shell: bash
         working-directory: EasyLink/dist
         run: |
-          echo '### ${{ matrix.target }} preview' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${{ matrix.target }}" == Android ]]; then
+            echo '### Android · 预览临时签名' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '### Windows · 预览安装程序未签名' >> "$GITHUB_STEP_SUMMARY"
+          fi
           sha256sum "${{ matrix.file }}" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.SIGN_AFTER_BUILD != 'true'
         with:
           path: EasyLink/dist/${{ matrix.file }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+  # Sign only a tested package from this run. These fresh runners never check
+  # out the source tree, build plugins or execute the downloaded installer.
+  sign-android:
+    needs: package
+    if: github.repository == 'EasyLinkLabs/EasyLink' && github.ref == 'refs/heads/main' && vars.ENABLE_ANDROID_SIGNING == 'true'
+    environment: android-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: staging-Android
+          path: staging
+          digest-mismatch: error
+      - name: Replace preview signature and verify the expected Android certificate
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" || ! "$EXPECTED" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::Incomplete Android signing configuration"
+            exit 1
+          fi
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/easylink.XXXXXXXX")
+          trap 'rm -- "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unset KEYSTORE_BASE64
+          file=EasyLink-Android.apk
+          if ! "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false \
+              --out "$file" "staging/$file" >/dev/null 2>&1; then
+            echo "::error::APK signing failed"
+            exit 1
+          fi
+          unset STORE_PASSWORD KEY_ALIAS KEY_PASSWORD
+          report=$("$tools/apksigner" verify --print-certs "$file")
+          digest=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' <<< "$report")
+          if [[ "${digest,,}" != "${EXPECTED,,}" ]]; then
+            echo "::error::Unexpected Android signing certificate or multiple signers"
+            exit 1
+          fi
+          echo '### Android · 固定签名已核验' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$file" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: EasyLink-Android.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+  sign-windows:
+    needs: package
+    if: github.repository == 'EasyLinkLabs/EasyLink' && github.ref == 'refs/heads/main' && vars.ENABLE_WINDOWS_SIGNING == 'true'
+    environment: windows-signing
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: staging-Windows
+          path: staging
+          digest-mismatch: error
+      - name: Sign installer and verify Windows publisher trust
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+          EXPECTED: ${{ secrets.WINDOWS_CERT_SHA256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!$env:PFX_BASE64 -or !$env:PFX_PASSWORD -or $env:EXPECTED -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Incomplete Windows signing configuration'
+          }
+          $output = Join-Path $PWD 'EasyLink-Setup-x64.exe'
+          Copy-Item -LiteralPath 'staging/EasyLink-Setup-x64.exe' -Destination $output
+          $cert = $null
+          $bytes = $null
+          try {
+            $bytes = [Convert]::FromBase64String($env:PFX_BASE64)
+            $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+              $bytes, $env:PFX_PASSWORD, [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::UserKeySet)
+            $sha = [System.Security.Cryptography.HashAlgorithmName]::SHA256
+            if (!$cert.HasPrivateKey -or $cert.GetCertHashString($sha) -ne $env:EXPECTED) {
+              throw 'Certificate mismatch'
+            }
+            $null = Set-AuthenticodeSignature -FilePath $output -Certificate $cert -HashAlgorithm SHA256 -IncludeChain NotRoot
+          } catch {
+            throw 'Unable to sign installer with the expected Windows certificate'
+          } finally {
+            if ($null -ne $cert) { $cert.Dispose() }
+            if ($null -ne $bytes) { [Array]::Clear($bytes, 0, $bytes.Length) }
+            $env:PFX_PASSWORD = $null
+            $env:PFX_BASE64 = $null
+          }
+          $verified = Get-AuthenticodeSignature -LiteralPath $output
+          if ($verified.Status -ne 'Valid' -or $verified.SignerCertificate.GetCertHashString($sha) -ne $env:EXPECTED) {
+            throw 'Installer signature is invalid or does not match the expected certificate'
+          }
+          '### Windows · 安装程序发布者签名已核验' >> $env:GITHUB_STEP_SUMMARY
+          (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: EasyLink-Setup-x64.exe
           archive: false
           if-no-files-found: error
           retention-days: 30

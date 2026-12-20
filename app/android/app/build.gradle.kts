@@ -30,10 +30,16 @@ android {
         versionName = flutter.versionName
     }
 
+    // WebRTC also ships 32-bit libraries. Keep APK ABI declarations aligned
+    // with Flutter and EasyLink-Core without overriding --target-platform.
+    packaging {
+        jniLibs.excludes += setOf("lib/armeabi-v7a/**", "lib/x86/**")
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // The isolated Android signer replaces this preview signature when
+            // enabled. Gradle never receives a publication key or password.
             signingConfig = signingConfigs.getByName("debug")
         }
     }

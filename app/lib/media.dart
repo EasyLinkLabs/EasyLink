@@ -13,20 +13,18 @@ import 'pairing.dart' show scanQrText;
 bool get supportsMediaPreview =>
     Platform.isAndroid || Platform.isWindows || Platform.isMacOS;
 
-Future<void> showMediaPreview(
-  BuildContext context, {
-  required String alias,
-}) async {
-  if (!supportsMediaPreview) return;
-  await Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) => MediaPreviewPage(alias: alias, phone: Platform.isAndroid),
-    ),
-  );
-}
-
 class MediaPreviewPage extends StatefulWidget {
-  const MediaPreviewPage({super.key, required this.alias, required this.phone});
+  const MediaPreviewPage({
+    super.key,
+    required this.alias,
+    required this.phone,
+    this.files,
+    this.hasRequest = false,
+    this.onClose,
+  });
+  final Widget? files;
+  final bool hasRequest;
+  final VoidCallback? onClose;
   final String alias;
   final bool phone;
 
@@ -165,89 +163,95 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     final session = _session;
     final sharing = session != null && !session.ended;
     final phone = widget.phone;
-    return PopScope<void>(
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _session?.end();
+    return PreviewWorkspace(
+      files: widget.files,
+      hasRequest: widget.hasRequest,
+      onClose: () {
+        _session?.end();
+        final close = widget.onClose;
+        if (close != null) {
+          close();
+        } else {
+          Navigator.of(context).pop();
+        }
       },
-      child: Scaffold(
-        appBar: AppBar(title: const Text('音视频预览')),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 660),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                children: [
+      liveLabel: session != null && session.active
+          ? '${phone ? "正在共享" : "正在预览"} · ${session.remoteAlias} · ${session.sources}${session.microphone && session.muted ? "（已静音）" : ""}'
+          : null,
+      phone: phone,
+      preview: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 660),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              children: [
+                Text('本机 · ${widget.alias}', style: theme.textTheme.labelLarge),
+                const SizedBox(height: 8),
+                if (session == null)
+                  ..._pairing()
+                else if (session.ended) ...[
                   Text(
-                    '本机 · ${widget.alias}',
-                    style: theme.textTheme.labelLarge,
+                    session.reason ?? '已断开',
+                    style: theme.textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 8),
-                  if (session == null)
-                    ..._pairing()
-                  else if (session.ended) ...[
-                    Text(
-                      session.reason ?? '已断开',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 20),
-                    if (phone && session.showSettings)
-                      OutlinedButton.icon(
-                        onPressed: _openSettings,
-                        icon: const Icon(Icons.settings_outlined),
-                        label: const Text('去设置'),
-                      ),
-                    FilledButton(onPressed: _reset, child: const Text('重新配对')),
-                  ] else ...[
-                    Text(
-                      phone
-                          ? '目标电脑 · ${session.remoteAlias}'
-                          : '安卓手机 · ${session.remoteAlias}',
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 18),
-                    if (session.active ||
-                        session.phase == PreviewPhase.connecting)
-                      ..._preview(session)
-                    else
-                      ..._confirm(session),
-                  ],
                   const SizedBox(height: 20),
+                  if (phone && session.showSettings)
+                    OutlinedButton.icon(
+                      onPressed: _openSettings,
+                      icon: const Icon(Icons.settings_outlined),
+                      label: const Text('去设置'),
+                    ),
+                  FilledButton(onPressed: _reset, child: const Text('重新配对')),
+                ] else ...[
                   Text(
-                    '测试功能 · 仅在易连内预览，会议软件暂时无法选择为系统摄像头或麦克风。',
-                    style: theme.textTheme.bodySmall,
+                    phone
+                        ? '目标电脑 · ${session.remoteAlias}'
+                        : '安卓手机 · ${session.remoteAlias}',
+                    style: theme.textTheme.titleLarge,
                   ),
+                  const SizedBox(height: 18),
+                  if (session.active ||
+                      session.phase == PreviewPhase.connecting)
+                    ..._preview(session)
+                  else
+                    ..._confirm(session),
                 ],
-              ),
+                const SizedBox(height: 20),
+                Text(
+                  '测试功能 · 仅在易连内预览，会议软件暂时无法选择为系统摄像头或麦克风。',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ),
           ),
         ),
-        bottomNavigationBar: sharing || _busy
-            ? SafeArea(
-                minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: theme.colorScheme.error,
-                    foregroundColor: theme.colorScheme.onError,
-                  ),
-                  onPressed: sharing ? () => session.end() : _reset,
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: Text(
-                    !sharing
-                        ? '取消配对'
-                        : session.phase == PreviewPhase.review
-                        ? '拒绝连接'
-                        : session.active ||
-                              session.phase == PreviewPhase.connecting
-                        ? phone
-                              ? '停止共享'
-                              : '停止预览'
-                        : '断开连接',
-                  ),
-                ),
-              )
-            : null,
       ),
+      controls: sharing || _busy
+          ? SafeArea(
+              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: theme.colorScheme.error,
+                  foregroundColor: theme.colorScheme.onError,
+                ),
+                onPressed: sharing ? () => session.end() : _reset,
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: Text(
+                  !sharing
+                      ? '取消配对'
+                      : session.phase == PreviewPhase.review
+                      ? '拒绝连接'
+                      : session.active ||
+                            session.phase == PreviewPhase.connecting
+                      ? phone
+                            ? '停止共享'
+                            : '停止预览'
+                      : '断开连接',
+                ),
+              ),
+            )
+          : null,
     );
   }
 
@@ -477,8 +481,122 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           ],
         ),
         const SizedBox(height: 12),
-        const Text('切到后台或离开此页会停止共享。已关闭的设备需要重新配对才能开启。'),
+        const Text('点右上方「传文件」可同时收发。退出预览或切到后台会停止共享。已关闭的设备需要重新配对才能开启。'),
       ],
     ];
+  }
+}
+
+/// The session remains owned by the same foreground page. Only its body
+/// switches. The stop control always remains outside the scrollable content.
+class PreviewWorkspace extends StatefulWidget {
+  const PreviewWorkspace({
+    super.key,
+    required this.phone,
+    required this.hasRequest,
+    required this.onClose,
+    required this.preview,
+    this.liveLabel,
+    this.files,
+    this.controls,
+  });
+
+  final bool phone;
+  final bool hasRequest;
+  final VoidCallback onClose;
+  final String? liveLabel;
+  final Widget preview;
+  final Widget? files;
+  final Widget? controls;
+
+  @override
+  State<PreviewWorkspace> createState() => _PreviewWorkspaceState();
+}
+
+class _PreviewWorkspaceState extends State<PreviewWorkspace> {
+  bool _files = false;
+  bool get canSwitch => widget.files != null && widget.liveLabel != null;
+
+  @override
+  void didUpdateWidget(covariant PreviewWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!canSwitch) _files = false;
+  }
+
+  void _back() {
+    if (_files) {
+      setState(() => _files = false);
+    } else {
+      widget.onClose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final notice = _files
+        ? widget.liveLabel
+        : widget.hasRequest
+        ? canSwitch
+              ? '有新收件请求，点右上方处理。'
+              : '有新收件请求，请返回文件页处理。'
+        : null;
+    return PopScope<void>(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _back();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: BackButton(onPressed: _back),
+          title: Text(_files ? '文件互传' : '音视频预览'),
+          actions: [
+            if (canSwitch)
+              TextButton(
+                onPressed: () => setState(() => _files = !_files),
+                child: Text(
+                  _files
+                      ? '回到预览'
+                      : widget.hasRequest
+                      ? '收文件'
+                      : '传文件',
+                ),
+              ),
+          ],
+        ),
+        body: Column(
+          children: [
+            if (notice != null)
+              Material(
+                color: theme.colorScheme.primaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 9,
+                    horizontal: 16,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _files ? Icons.sensors : Icons.file_download_outlined,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(notice, style: theme.textTheme.labelLarge),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_files && widget.phone)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text('可接收或发送已选文件。打开系统选择器时，手机切到后台会停止共享。'),
+              ),
+            Expanded(child: _files ? widget.files! : widget.preview),
+          ],
+        ),
+        bottomNavigationBar: widget.controls,
+      ),
+    );
   }
 }
