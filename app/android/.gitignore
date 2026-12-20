@@ -13,5 +13,6 @@ key.properties
 **/*.keystore
 **/*.jks
 
-# Local debug build of EasyLink-Core
+# Local builds of EasyLink-Core
 /app/src/debug/jniLibs/*/libeasylink_core.so
+/app/src/release/jniLibs/*/libeasylink_core.so

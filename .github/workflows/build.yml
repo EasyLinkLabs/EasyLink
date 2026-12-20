@@ -1,0 +1,140 @@
+name: Build APK and Windows EXE
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'tool/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CORE_REV: fa187585854954c1658de552a2959120b733f88f
+  FLUTTER_VERSION: 3.41.9
+  NDK_VERSION: 28.2.13676358
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: Android
+            runner: ubuntu-24.04
+            file: EasyLink-Android.apk
+          - target: Windows
+            runner: windows-2022
+            file: EasyLink-Setup-x64.exe
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: EasyLink
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: EasyLinkLabs/EasyLink-Core
+          ref: ${{ env.CORE_REV }}
+          path: EasyLink-Core
+          persist-credentials: false
+      - name: Prepare pinned LocalSend sources
+        shell: bash
+        run: sh EasyLink-Core/prepare.sh
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.target == 'Android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Resolve Flutter dependencies
+        working-directory: EasyLink/app
+        run: flutter pub get --enforce-lockfile
+      - name: Prepare Android native toolchain
+        if: matrix.target == 'Android'
+        run: |
+          if [[ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked --version 4.1.2
+      - name: Build Android preview APK
+        if: matrix.target == 'Android'
+        working-directory: EasyLink
+        run: |
+          python3 tool/build_core.py android --release
+          cd app
+          flutter build apk --release --no-pub --target-platform android-arm64,android-x64 --build-number="$GITHUB_RUN_NUMBER"
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk ../dist/EasyLink-Android.apk
+      - name: Verify Android signature and packaged libraries
+        if: matrix.target == 'Android'
+        working-directory: EasyLink/dist
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs EasyLink-Android.apk
+          unzip -Z1 EasyLink-Android.apk > "$RUNNER_TEMP/apk-files"
+          for abi in arm64-v8a x86_64; do
+            for lib in libflutter.so libapp.so libeasylink_core.so; do
+              grep -Fx "lib/$abi/$lib" "$RUNNER_TEMP/apk-files"
+            done
+          done
+      - name: Build Windows x64 release bundle
+        if: matrix.target == 'Windows'
+        working-directory: EasyLink
+        run: |
+          python tool/build_core.py windows --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cd app
+          flutter build windows --release --no-pub --build-number=$env:GITHUB_RUN_NUMBER
+      - name: Bundle Visual C++ runtime and compile installer
+        if: matrix.target == 'Windows'
+        working-directory: EasyLink
+        run: |
+          $bundle = 'app/build/windows/x64/runner/Release'
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$crt) { throw 'Missing Visual C++ app-local runtime' }
+          Copy-Item "$($crt.FullName)/*.dll" $bundle
+          foreach ($item in 'easylink.exe','easylink_core.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
+            if (!(Test-Path "$bundle/$item" -PathType Leaf)) { throw "Missing $item" }
+          }
+          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress }
+          & $iscc tool/installer.iss
+      - name: Test unattended Windows installation
+        if: matrix.target == 'Windows'
+        working-directory: EasyLink
+        run: |
+          $test = Join-Path $env:RUNNER_TEMP 'EasyLinkInstallTest'
+          $process = Start-Process -Wait -PassThru -FilePath 'dist/EasyLink-Setup-x64.exe' -ArgumentList "/VERYSILENT /NORESTART /DIR=`"$test`""
+          if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
+          foreach ($item in 'easylink.exe','easylink_core.dll','flutter_windows.dll','data/app.so') {
+            if (!(Test-Path "$test/$item" -PathType Leaf)) { throw "Missing installed $item" }
+          }
+      - name: SHA-256
+        shell: bash
+        working-directory: EasyLink/dist
+        run: |
+          echo '### ${{ matrix.target }} preview' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "${{ matrix.file }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: EasyLink/dist/${{ matrix.file }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

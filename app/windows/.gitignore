@@ -18,3 +18,4 @@ x86/
 
 # Local debug build of EasyLink-Core
 /native/easylink_core.dll
+/native/release/easylink_core.dll
