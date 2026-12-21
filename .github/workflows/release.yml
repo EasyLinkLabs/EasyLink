@@ -109,7 +109,13 @@ jobs:
           version=$(cut -d"'" -f6 <<< "$package")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           "$tools/apksigner" verify --print-certs EasyLink-Android.apk > certs.txt
-          fingerprint=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' certs.txt)
+          # Accept old and current SDK formats. The same certificate may appear
+          # under multiple signature schemes. Reject distinct signer digests.
+          fingerprint=$(awk '{
+            sub(/\r$/, "")
+            if ($0 ~ /^(Signer #[0-9]+|V[1-4]([.][0-9]+)? Signer( #[0-9]+)?:) certificate SHA-256 digest: [0-9A-Fa-f]+$/)
+              print tolower($NF)
+          }' certs.txt | sort -u)
           [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]]
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           echo "APK_FINGERPRINT=$fingerprint" >> "$GITHUB_ENV"
