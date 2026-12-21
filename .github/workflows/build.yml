@@ -218,7 +218,11 @@ jobs:
           fi
           unset STORE_PASSWORD KEY_ALIAS KEY_PASSWORD
           report=$("$tools/apksigner" verify --print-certs "$file")
-          digest=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' <<< "$report")
+          digest=$(awk '{
+            sub(/\r$/, "")
+            if ($0 ~ /^(Signer #[0-9]+|V[1-4]([.][0-9]+)? Signer( #[0-9]+)?:) certificate SHA-256 digest: [0-9A-Fa-f]+$/)
+              print tolower($NF)
+          }' <<< "$report" | sort -u)
           if [[ "${digest,,}" != "${EXPECTED,,}" ]]; then
             echo "::error::Unexpected Android signing certificate or multiple signers"
             exit 1
@@ -305,7 +309,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: EasyLinkLabs/EasyLink-Docs
-          ref: ad40e86964512e0ab47a8bc4af7fb4dd7855f805
+          ref: ef78a5b7a97543ecd4983a6f7d1cfc73d66d0152
           persist-credentials: false
       - name: Verify and stage this build's Android installer
         env:

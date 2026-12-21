@@ -40,6 +40,42 @@ Future<void> tap(WidgetTester tester, String text) async {
 
 void main() {
   testWidgets(
+    'history exposes the outcome separately from selectable filenames',
+    (tester) async {
+      final history = TransferHistory.memory([
+        entry(
+          peer: '书房电脑',
+          files: const [
+            HistoryFile(name: '照片.jpg', size: 100, path: '/downloads/照片.jpg'),
+          ],
+        ),
+        entry(
+          peer: '客厅电脑',
+          incoming: false,
+          result: HistoryResult.failed,
+          total: 1,
+          files: const [],
+        ),
+      ]);
+      addTearDown(history.dispose);
+      await tester.pumpWidget(page(history));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('已接收 · 来自 书房电脑'), findsOneWidget);
+      expect(
+        find.bySemanticsIdentifier('transfer-incoming-completed'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('未完成 · 发往 客厅电脑'), findsOneWidget);
+      expect(
+        find.bySemanticsIdentifier('transfer-outgoing-failed'),
+        findsOneWidget,
+      );
+      expect(find.text('照片.jpg'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'empty journal updates live, direction filters and partial batches',
     (tester) async {
       final history = TransferHistory.memory();

@@ -278,51 +278,60 @@ class _EntryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: incoming
-                            ? colors.primaryContainer
-                            : colors.tertiaryContainer,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(7),
-                        child: Icon(
-                          incoming
-                              ? Icons.south_west_rounded
-                              : Icons.north_east_rounded,
-                          size: 18,
+            // Keep the result and peer together when assistive technologies
+            // focus the file. A selectable filename creates its own node.
+            Semantics(
+              container: true,
+              identifier:
+                  'transfer-${incoming ? "incoming" : "outgoing"}-${entry.result.name}',
+              label: '${entry.resultLabel} · ${_direction(entry)}',
+              excludeSemantics: true,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
                           color: incoming
-                              ? colors.onPrimaryContainer
-                              : colors.onTertiaryContainer,
+                              ? colors.primaryContainer
+                              : colors.tertiaryContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(7),
+                          child: Icon(
+                            incoming
+                                ? Icons.south_west_rounded
+                                : Icons.north_east_rounded,
+                            size: 18,
+                            color: incoming
+                                ? colors.onPrimaryContainer
+                                : colors.onTertiaryContainer,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        _direction(entry),
-                        style: theme.textTheme.bodyMedium,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          _direction(entry),
+                          style: theme.textTheme.bodyMedium,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                Text(
-                  entry.resultLabel,
-                  style: theme.textTheme.labelLarge?.copyWith(color: tone),
-                ),
-              ],
+                    ],
+                  ),
+                  Text(
+                    entry.resultLabel,
+                    style: theme.textTheme.labelLarge?.copyWith(color: tone),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 10),
             SelectableText(entry.title, style: theme.textTheme.titleMedium),
