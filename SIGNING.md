@@ -68,10 +68,20 @@ Windows 运行器使用 PowerShell Authenticode 和 SHA-256 为最终的 `EasyLi
 
 #### Windows 11 摄像头组件
 
-- v0.4 的 `EasyLinkCameraSetup.exe`、`EasyLinkCameraSource.dll` 和 `EasyLinkCameraControl.exe` 均未单独签名。即便启用主安装程序签名，组件安装时 Windows 仍可能显示未知发布者或阻止执行。请勿关闭系统保护。正式分发前须分别签名并验证组件文件、组件安装包和主程序，再给最终安装包签名。组件安装包签名必须先于客户端固化其摘要。
+- v0.4 和 v0.5 的 `EasyLinkCameraSetup.exe`、`EasyLinkCameraSource.dll` 和 `EasyLinkCameraControl.exe` 均未单独签名。即便启用主安装程序签名，组件安装时 Windows 仍可能显示未知发布者或阻止执行。请勿关闭系统保护。正式分发前须分别签名并验证组件文件、组件安装包和主程序，再给最终安装包签名。组件安装包签名必须先于客户端固化其摘要。
 - 客户端只在用户点击并确认后，校验与主程序同目录的组件安装包 SHA-256，再请求管理员权限。该摘要能检测组件包单独被替换，不能证明主程序的发布者身份。请先独立核对[下载来源和主安装包](BUILDS.md)。
 - 组件安装器仅向固定的 `%ProgramFiles%\EasyLink\Camera` 写入程序及许可证。除标准卸载记录外，只注册 64 位 COM 类 `{EDB2BB1A-6B42-4EAB-9F85-2A89C8B2E38F}`，指向该目录内的媒体源 DLL。安装器不加载该 DLL、不启动控制程序，也不执行来自用户目录的注册脚本。已有其他注册、重定向路径或正在占用的程序需要先由维护者或用户处理。
 - 卸载时仅清理仍匹配的注册值，保留其他程序后来写入的内容。当前会话的设备由普通用户控制程序管理，不安装常驻系统服务。安装、升级和移除组件都会影响整台电脑。
+
+#### Windows 11 麦克风
+
+v0.5 仅在用户自行安装 [VB-Audio 官方标准版 VB-CABLE](https://vb-audio.com/Cable/) 后提供会议麦克风输出。VB-CABLE 是第三方非开源软件，受[厂商许可](https://vb-audio.com/Services/licensing.htm)约束。易连不打包、代签或安装该驱动。请独立核对下载来源和发布者，系统阻止安装时请保留安全设置。使用方法见[安装说明](BUILDS.md)。
+
+[开源 WaveRT 驱动](https://github.com/EasyLinkLabs/EasyLink-Drivers/tree/main/windows/audio)仍处于实验阶段，尚无 Microsoft 生产签名，不随安装包分发。现有 Windows 签名任务只处理易连主安装程序。即使该任务成功，内核驱动仍需独立完成以下流程。
+
+1. 组织注册 [Microsoft Windows Hardware Developer Program](https://learn.microsoft.com/windows-hardware/drivers/dashboard/hardware-program-register)，按[证书要求](https://learn.microsoft.com/windows-hardware/drivers/dashboard/code-signing-reqs)在硬件开发者账户中关联提交时有效的 EV 代码签名证书。
+2. 在目标 Windows 11 版本完成适用的 Windows Hardware Lab Kit（HLK）测试，按 Windows Hardware Compatibility Program（WHCP）要求，经 [Partner Center 提交测试结果和驱动包](https://learn.microsoft.com/windows-hardware/drivers/dashboard/hardware-submission-create)。微软将 [Attestation 签名](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-offerings)列为测试用途，本项目不将其作为正式分发依据。
+3. 取得并核验 Microsoft 返回的已签名驱动包，在系统默认安全设置下复测安装、更新、卸载、跨用户隔离和实际会议收音。构建机上的 WDK 编译和合成音频测试不能替代这些验证。
 
 ## 格式与核验
 

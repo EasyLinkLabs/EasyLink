@@ -45,7 +45,10 @@ Name: "zhCN"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#Bundle}\*"; Excludes: "*.pdb,*.exp,*.lib,EasyLinkCameraSetup.exe,EasyLinkCameraSource.dll,EasyLinkCameraControl.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Only the client and the explicitly staged camera package may ship as EXEs.
+; Do not pick up a driver, vendor installer or archive from the build tree.
+Source: "{#Bundle}\easylink.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Bundle}\*"; Excludes: "*.pdb,*.exp,*.lib,*.exe,*.sys,*.inf,*.cat,*.cab,*.msi,*.zip,*VBCABLE*,*VB-CABLE*,EasyLinkCameraSource.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The normal per-user installation only copies this package. The app launches
 ; it separately after explicit consent and verification of its pinned digest.
 Source: "{#CameraSetup}"; DestDir: "{app}"; Flags: ignoreversion

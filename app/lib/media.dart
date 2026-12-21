@@ -9,8 +9,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'camera_card.dart';
 import 'media_session.dart';
 import 'media_signal.dart';
+import 'microphone_card.dart';
 import 'pairing.dart' show scanQrText;
 import 'windows_camera.dart';
+import 'windows_microphone.dart';
 
 bool get supportsMediaPreview =>
     Platform.isAndroid || Platform.isWindows || Platform.isMacOS;
@@ -42,7 +44,12 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   bool _outputCamera = false;
   bool _fullHd = false;
   WindowsCamera? _windows;
+  WindowsMicrophone? _audio;
   bool _microphone = false;
+  bool _outputMicrophone = false;
+  bool _noise = true;
+  bool _echo = true;
+  bool _gain = true;
   String? _error;
   MediaHost? _host;
   PreviewSession? _session;
@@ -52,8 +59,10 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (!widget.phone && Platform.isWindows) {
-      _windows = WindowsCamera(_feed)..addListener(_cameraChanged);
+      _windows = WindowsCamera(_feed)..addListener(_outputChanged);
+      _audio = WindowsMicrophone(_audioFeed)..addListener(_outputChanged);
       unawaited(_windows!.check());
+      unawaited(_audio!.check());
     }
   }
 
@@ -79,7 +88,36 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     );
   }
 
-  void _cameraChanged() {
+  MicrophoneFeed? _audioFeed() {
+    final session = _session;
+    if (session == null ||
+        !session.canOutputMicrophone ||
+        session.monitor ||
+        session.monitorBusy) {
+      return null;
+    }
+    final engine = session.rtc!;
+    final track = engine.receivedAudio;
+    final id = track?.id;
+    final connection = engine.audioConnectionId;
+    if (track == null ||
+        !track.enabled ||
+        track.kind != 'audio' ||
+        id == null ||
+        id.isEmpty ||
+        connection == null ||
+        connection.isEmpty ||
+        connection == 'local') {
+      return null;
+    }
+    return (
+      source: (connection: connection, track: id, identity: track),
+      muted: session.muted,
+      muteEpoch: session.muteEpoch,
+    );
+  }
+
+  void _outputChanged() {
     if (mounted) setState(() {});
   }
 
@@ -97,6 +135,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   void _clean() {
     _attempt++;
     unawaited(_windows?.stop());
+    unawaited(_audio?.stop());
     _session?.dispose();
     _session = null;
     unawaited(_host?.close());
@@ -108,6 +147,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     WidgetsBinding.instance.removeObserver(this);
     _windows?.dispose();
     _windows = null;
+    _audio?.dispose();
+    _audio = null;
     _clean();
     super.dispose();
   }
@@ -121,6 +162,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       _outputCamera = false;
       _fullHd = false;
       _microphone = false;
+      _outputMicrophone = false;
+      _noise = _echo = _gain = true;
     });
   }
 
@@ -181,6 +224,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   }
 
   void _refresh() {
+    _audio?.reconcile();
     _windows?.reconcile();
     if (mounted) setState(() {});
   }
@@ -196,6 +240,19 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         const SnackBar(content: Text('请打开系统设置，在「应用」中选择 EasyLink，再进入「权限」。')),
       );
     }
+  }
+
+  String _liveLabel(PreviewSession session) {
+    return [
+      widget.phone ? '正在共享' : '正在预览',
+      session.remoteAlias,
+      session.sources,
+      if (session.microphone && session.muted) '已静音',
+      if (widget.phone && session.allowCamera) '已授权电脑摄像头',
+      if (widget.phone && session.allowMicrophone) '已授权电脑麦克风',
+      if (_windows?.phase == CameraPhase.live) '虚拟摄像头已开启',
+      if (_audio?.phase == MicrophonePhase.live) '虚拟麦克风已开启',
+    ].join(' · ');
   }
 
   @override
@@ -216,13 +273,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           Navigator.of(context).pop();
         }
       },
-      liveLabel: session != null && session.active
-          ? '${_windows?.phase == CameraPhase.live
-                ? "虚拟摄像头已开启"
-                : phone
-                ? "正在共享"
-                : "正在预览"} · ${session.remoteAlias} · ${session.sources}${session.microphone && session.muted ? "（已静音）" : ""}${phone && session.allowCamera ? " · 已授权电脑摄像头" : ""}'
-          : null,
+      liveLabel: session != null && session.active ? _liveLabel(session) : null,
       phone: phone,
       preview: SafeArea(
         child: Center(
@@ -264,7 +315,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                 ],
                 const SizedBox(height: 20),
                 Text(
-                  '系统麦克风暂未开放。手机切到后台或退出预览会停止共享。',
+                  '手机切到后台或退出预览会停止共享。重新连接需要再次确认。',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -291,8 +342,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                             session.phase == PreviewPhase.connecting
                       ? phone
                             ? '停止共享'
-                            : _windows?.active == true
-                            ? '关闭摄像头并停止预览'
+                            : _windows?.active == true || _audio?.active == true
+                            ? '关闭所有输出并停止预览'
                             : '停止预览'
                       : '断开连接',
                 ),
@@ -362,6 +413,10 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           const SizedBox(height: 20),
           CameraCard(camera: windows),
         ],
+        if (_audio case final audio?) ...[
+          const SizedBox(height: 12),
+          MicrophoneCard(microphone: audio),
+        ],
       ],
     ];
   }
@@ -430,8 +485,27 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           secondary: const Icon(Icons.mic_none_outlined),
           title: const Text('麦克风'),
           value: _microphone,
-          onChanged: (v) => setState(() => _microphone = v),
+          onChanged: (v) => setState(() {
+            _microphone = v;
+            if (!v) {
+              _outputMicrophone = false;
+              _noise = _echo = _gain = true;
+            }
+          }),
         ),
+        if (_microphone)
+          PhoneMicrophoneOptions(
+            grant: _outputMicrophone,
+            noise: _noise,
+            echo: _echo,
+            gain: _gain,
+            onGrant: (grant) => setState(() => _outputMicrophone = grant),
+            onProcessing: (noise, echo, gain) => setState(() {
+              _noise = noise;
+              _echo = echo;
+              _gain = gain;
+            }),
+          ),
         const SizedBox(height: 12),
         FilledButton(
           onPressed: !_camera && !_microphone
@@ -439,6 +513,10 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
               : () => s.request(
                   (camera: _camera, microphone: _microphone),
                   outputCamera: _outputCamera,
+                  outputMicrophone: _outputMicrophone,
+                  noiseSuppression: _noise,
+                  echoCancellation: _echo,
+                  autoGainControl: _gain,
                   fullHd: _fullHd,
                 ),
           child: const Text('提交预览请求'),
@@ -449,11 +527,14 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         Text('手机请求预览${s.sources}。声音默认不外放。'),
         if (s.allowCamera && _windows != null)
           const Text('手机也已授权用作电脑摄像头。允许预览不会自动开启虚拟摄像头。'),
+        if (s.allowMicrophone && _audio != null)
+          const Text('手机申请用作电脑麦克风。允许预览不会自动开启虚拟麦克风。'),
         const SizedBox(height: 14),
         FilledButton(onPressed: s.approve, child: const Text('配对码一致，允许预览')),
       ] else if (s.phase == PreviewPhase.ready && s.phone) ...[
         Text('电脑已同意。确认后将使用${s.sources}，并向这台电脑发送实时内容。切到后台会停止共享。'),
         if (s.allowCamera) const Text('你已允许电脑将画面提供给其他应用。共享后可以单独撤销授权。'),
+        if (s.allowMicrophone) const Text('你已允许电脑将声音提供给其他应用。撤销麦克风授权会停止手机采集声音。'),
         const SizedBox(height: 14),
         FilledButton(
           onPressed: s.startSharing,
@@ -490,6 +571,16 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           style: Theme.of(context).textTheme.titleMedium,
         ),
       if (s.camera && s.active && !engine.firstFrame) const Text('等待第一帧画面…'),
+      if (s.microphone && s.active && _audio != null) ...[
+        const SizedBox(height: 12),
+        MicrophoneCard(
+          microphone: _audio!,
+          allowed: s.allowMicrophone,
+          monitoring: s.monitor || s.monitorBusy,
+          muted: s.muted,
+          ready: _audioFeed() != null,
+        ),
+      ],
       if (s.camera && s.active && _windows != null) ...[
         const SizedBox(height: 12),
         CameraCard(
@@ -497,6 +588,20 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           allowed: s.allowCamera,
           ready: _feed() != null,
         ),
+      ],
+      if (phone && s.microphone && s.active) ...[
+        const SizedBox(height: 12),
+        FilledButton.tonalIcon(
+          onPressed: s.busy ? null : s.toggleMute,
+          icon: Icon(s.muted ? Icons.mic : Icons.mic_off),
+          label: Text(s.muted ? '取消静音' : '静音'),
+        ),
+        if (s.allowMicrophone)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.voice_over_off_outlined),
+            onPressed: s.revokeMicrophoneOutput,
+            label: const Text('撤销麦克风授权'),
+          ),
       ],
       if (phone && s.allowCamera && s.active)
         OutlinedButton.icon(
@@ -547,8 +652,20 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
             contentPadding: EdgeInsets.zero,
             value: s.monitor,
             title: const Text('在电脑上试听'),
-            subtitle: const Text('建议戴上耳机，避免产生回声。'),
-            onChanged: engine.canMonitor ? s.setMonitor : null,
+            subtitle: Text(
+              _audio?.reserved == true
+                  ? '虚拟麦克风正在使用。关闭输出后可戴耳机试听。'
+                  : '建议戴上耳机，避免产生回声。',
+            ),
+            onChanged:
+                engine.canMonitor && !s.monitorBusy && _audio?.reserved != true
+                ? s.setMonitor
+                : null,
+          ),
+        if (!phone && s.monitorError != null)
+          Text(
+            s.monitorError!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
       ],
       if (s.active && phone) ...[
@@ -578,12 +695,6 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                       : Icons.flashlight_on_outlined,
                 ),
                 label: Text(engine.torch ? '关闭补光灯' : '打开补光灯'),
-              ),
-            if (s.microphone)
-              OutlinedButton.icon(
-                onPressed: s.busy ? null : s.toggleMute,
-                icon: Icon(s.muted ? Icons.mic : Icons.mic_off),
-                label: Text(s.muted ? '取消静音' : '静音'),
               ),
             if (s.camera && s.microphone) ...[
               TextButton(

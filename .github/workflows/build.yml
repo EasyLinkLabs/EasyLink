@@ -17,7 +17,7 @@ concurrency:
 
 env:
   CORE_REV: 2575f76da82bf7572cf3fd15f20548b7a8177f63
-  DRIVERS_REV: ebf2655fb597c5ec04fabc13f033ca4d40678d6d
+  DRIVERS_REV: 880c4483eefbff8baa7328d15f138980fba9f9bf
   FLUTTER_VERSION: 3.41.9
   NDK_VERSION: 28.2.13676358
   CARGO_TERM_COLOR: always
@@ -135,7 +135,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
           if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress }
-          & $iscc "/DBuildVersion=0.4.0.$env:GITHUB_RUN_NUMBER" tool/camera.iss
+          $version = Get-Content -Raw app/pubspec.yaml
+          if ($version -notmatch '(?m)^version: (\d+\.\d+\.\d+)\+\d+\s*$') { throw 'Expected app version' }
+          $componentVersion = "$($Matches[1]).$env:GITHUB_RUN_NUMBER"
+          & $iscc "/DBuildVersion=$componentVersion" tool/camera.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tool/windows_plugin.py
       - name: Build Windows x64 release bundle
@@ -159,6 +162,17 @@ jobs:
           foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
             if (!(Test-Path "$bundle/$item" -PathType Leaf)) { throw "Missing $item" }
           }
+          # The distributed bridge uses WASAPI only. Never package a kernel
+          # driver, a vendor installer or a second executable from a plugin.
+          $forbidden = Get-ChildItem -LiteralPath $bundle -File -Recurse | Where-Object {
+            $_.Extension -in '.sys','.inf','.cat','.cab','.msi','.zip' -or
+            $_.Name -match 'VB-?CABLE' -or ($_.Extension -eq '.exe' -and $_.Name -ne 'easylink.exe')
+          }
+          if ($forbidden) { throw "Unexpected installer or driver: $forbidden" }
+          $plugin = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path "$bundle/flutter_webrtc_plugin.dll")))
+          foreach ($method in 'easylinkOutput','easylinkAudioStatus','easylinkIsolatedAudio','easylinkMonitorAudio') {
+            if (!$plugin.Contains($method)) { throw "Missing desktop bridge method $method" }
+          }
           $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
           & $iscc tool/installer.iss
       - name: Test unattended Windows installation
@@ -172,6 +186,12 @@ jobs:
             if (!(Test-Path "$test/$item" -PathType Leaf)) { throw "Missing installed $item" }
           }
           ./tool/test_camera_installer.ps1 -AppDir $test
+          $unexpected = Get-ChildItem -LiteralPath $test -File -Recurse | Where-Object {
+            $_.Extension -in '.sys','.inf','.cat','.cab','.msi','.zip' -or
+            $_.Name -match 'VB-?CABLE' -or
+            ($_.Extension -eq '.exe' -and $_.Name -notin 'easylink.exe','EasyLinkCameraSetup.exe','unins000.exe')
+          }
+          if ($unexpected) { throw 'The installed client must not include any audio driver or driver installer.' }
           New-Item -ItemType Directory '../Installed' | Out-Null
           Copy-Item "$test/easylink.exe","$test/EasyLinkCameraSetup.exe" '../Installed/'
       - name: Stage the same camera installer and its reference files for Server 2025

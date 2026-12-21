@@ -1,6 +1,6 @@
 # EasyLink 易连
 
-在同一个局域网里传文件、看安卓手机画面和试听麦克风。v0.4 新增 Windows 11 虚拟摄像头测试功能。手机和电脑各安装一次易连，无需账号。
+在同一个局域网里传文件、看安卓手机画面和试听麦克风。Windows 11 x64 可选用手机摄像头，v0.5 新增会议麦克风测试功能。手机和电脑各安装一次易连，无需账号。
 
 [**官网下载**](https://easylinklabs.github.io/EasyLink-Web/) · [安卓 APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 安装程序](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) · [安装和升级须知](BUILDS.md)
 
@@ -11,7 +11,7 @@
 | 安卓与 Windows 互传 | 两端都可以发和收，支持多选、安卓系统分享、桌面拖放、实时速度、预计剩余时间、重试和本机记录。跨机型表现仍在验证。 |
 | Mac 与 iPhone 传文件 | 已接入同一通信核心、Mac 拖放、iPhone 分享扩展及扫码流程。仅提供开发构建，暂未正式签名分发。 |
 | 电脑看手机画面、听手机声音 | 易连内试验功能。只用麦克风时可直接查找电脑，无需打开相机。 |
-| 在腾讯会议、Zoom 等应用里选择易连 | Windows 11 x64 可选安装 EasyLink Camera，会议应用的实机兼容性待验证。系统麦克风计划在 v0.5 接入。 |
+| 在腾讯会议、Zoom 等应用里选择易连 | Windows 11 x64 可选安装 EasyLink Camera，麦克风可配合自行安装的 VB-CABLE 标准版使用。具体会议应用的实机兼容性待验证。 |
 
 ## 第一次传文件
 
@@ -46,6 +46,18 @@
 4. 预览期间可在右上角切换到文件页收发，停止按钮一直保留。建议安卓端事先选好待发文件，打开系统选择器可能让应用退到后台，届时共享会自动停止。
 5. 结束时点「停止共享」。离开预览、安卓切到后台或连接丢失都会停止共享，不会自动恢复。
 
+## 用安卓手机当 Windows 11 麦克风
+
+电脑需要原生 x64 的 Windows 11。只在易连内试听，无需安装虚拟声卡。会议输入可以独立使用，无需打开摄像头或安装摄像头组件。
+
+1. 电脑打开「音视频预览 → 虚拟麦克风 → 查看安装步骤」。首次使用请按[厂商许可](https://vb-audio.com/Services/licensing.htm)，从 [VB-Audio 官网](https://vb-audio.com/Cable/)自行下载安装 Windows 标准版 VB-CABLE 并重启。这个第三方组件非开源，未随易连分发。
+2. Windows 默认输出、默认通信输出以及会议扬声器都保留耳机或音箱。回到易连点「重新检测」。易连会定向送入 CABLE Input，无需手动把电脑声音转过去。
+3. 按预览步骤配对。手机选择「麦克风」，勾选「允许用作电脑麦克风」，确认配对码并开始共享。可以同时选摄像头。声音处理默认请求降噪、回声消除和自动增益，可在共享前分别调整。
+4. 电脑端保持试听关闭，点「开启虚拟麦克风」。在会议应用的麦克风菜单选择 **CABLE Output (VB-Audio Virtual Cable)**。请勿选择 16 声道播放端。获得录音权限的其他应用也可能听到声音。
+5. 暂时不说话可点手机「静音」，点「取消静音」恢复。电脑点「关闭虚拟麦克风」可保留易连内试听。手机点「撤销麦克风授权」会停止麦克风采集，再次使用需重新配对。结束整场共享点「停止共享」。
+
+[安装与排查](BUILDS.md) · [支持的驱动版本及设备检查](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/windows/audio/README.md)
+
 ## 用安卓手机当 Windows 11 摄像头
 
 1. 电脑在「音视频预览」点「安装虚拟摄像头」。仅首次安装、更新和卸载需要管理员确认。测试组件未签名，遇到系统阻止请保留安全设置。只在易连里预览可以跳过这一步。
@@ -59,7 +71,7 @@
 
 - [构建原生库](NATIVE.md) · [运行客户端测试](app/README.md) · [自动发布](BUILDS.md) · [可选的独立签名任务](SIGNING.md)
 - [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) 复用 LocalSend 的 Rust 模块，实现局域网发现、HTTPS 收发、校验与安全落盘。Flutter 界面独立实现。[互操作记录](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/localsend-check.md)覆盖官方 LocalSend CLI 1.19.1 的 Linux 同机测试。
-- [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 包含 Windows 摄像头媒体源、视频接入与合成测试，以及其他平台和麦克风的实验代码。
+- [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 包含摄像头媒体源、Windows 视频与音频输出、合成测试和其他平台的实验代码。自研 WaveRT 内核驱动未通过生产签名，未随包发布。
 - [EasyLink-Web](https://github.com/EasyLinkLabs/EasyLink-Web) 由 GitHub Pages 托管，下载按钮直连最新成对发布的安装包。
 - [EasyLink-Docs](https://github.com/EasyLinkLabs/EasyLink-Docs) 维护开发计划、自动化验证和真机验收表。[初版 PDF](docs/EasyLink-plan.pdf) 保留原始目标。
 

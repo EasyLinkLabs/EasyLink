@@ -1,0 +1,216 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// A user grant never transfers to a different receiver, even with a reused ID.
+typedef MicrophoneSource = ({String connection, String track, Object identity});
+typedef MicrophoneFeed = ({MicrophoneSource source, bool muted, int muteEpoch});
+
+enum MicrophoneDevice {
+  ready,
+  missing,
+  incompatible,
+  ambiguous,
+  defaultOutput,
+  busy,
+  format,
+  changed,
+  unsupported,
+  unavailable;
+
+  static MicrophoneDevice parse(String? response) => switch (response) {
+    'ready' => ready,
+    'missing' => missing,
+    'incompatible' => incompatible,
+    'ambiguous' => ambiguous,
+    'default_output' => defaultOutput,
+    'busy' => busy,
+    'format' => format,
+    'changed' => changed,
+    'unsupported' => unsupported,
+    _ => unavailable,
+  };
+}
+
+class MicrophonePlatform {
+  const MicrophonePlatform();
+  static const _channel = MethodChannel('FlutterWebRTC.Method');
+
+  Future<MicrophoneDevice> status({bool last = false}) async {
+    final result = await _channel.invokeMethod<String>(
+      'easylinkAudioStatus',
+      last ? const {'last': true} : null,
+    );
+    return MicrophoneDevice.parse(result);
+  }
+
+  Future<bool> command(String action, MicrophoneFeed feed) async {
+    return await _channel.invokeMethod<bool>('easylinkOutput', {
+          'action': action,
+          'connection': feed.source.connection,
+          'track': feed.source.track,
+          'kind': 'audio',
+          'confirmed': action == 'start',
+          'muted': feed.muted,
+        }) ??
+        false;
+  }
+}
+
+enum MicrophonePhase { idle, checking, starting, live, stopping }
+
+/// Owned by the page, not by the card. Switching to the file pane or to a
+/// meeting window must not lose the consent checks and lease renewal.
+class WindowsMicrophone extends ChangeNotifier {
+  WindowsMicrophone(
+    this._feed, {
+    MicrophonePlatform platform = const MicrophonePlatform(),
+  }) : _platform = platform;
+
+  final MicrophoneFeed? Function() _feed;
+  final MicrophonePlatform _platform;
+  MicrophonePhase phase = MicrophonePhase.idle;
+  MicrophoneDevice device = MicrophoneDevice.unavailable;
+  String? message;
+  Timer? _timer;
+  MicrophoneFeed? _bound;
+  int _generation = 0;
+  int _inFlight = 0;
+  bool _disposed = false;
+
+  bool get idle => phase == MicrophonePhase.idle;
+  bool get active =>
+      phase == MicrophonePhase.starting || phase == MicrophonePhase.live;
+  bool get reserved => active || phase == MicrophonePhase.stopping;
+  bool get muted => _bound?.muted == true;
+
+  void _set(MicrophonePhase next) {
+    phase = next;
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<MicrophoneDevice> _probe({bool last = false}) async {
+    try {
+      return await _platform
+          .status(last: last)
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {
+      return MicrophoneDevice.unavailable;
+    }
+  }
+
+  Future<void> check() async {
+    if (!idle || _disposed) return;
+    _set(MicrophonePhase.checking);
+    message = null;
+    device = await _probe();
+    _set(MicrophonePhase.idle);
+  }
+
+  Future<bool> _command(String action, MicrophoneFeed feed) async {
+    try {
+      return await _platform
+          .command(action, feed)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Only a click in the authorized live session may invoke this method.
+  Future<void> start() async {
+    if (_disposed || !idle || device != MicrophoneDevice.ready) return;
+    final feed = _feed();
+    if (feed == null ||
+        feed.muted ||
+        feed.source.connection.isEmpty ||
+        feed.source.connection == 'local' ||
+        feed.source.track.isEmpty) {
+      return;
+    }
+    final generation = ++_generation;
+    _bound = feed;
+    message = null;
+    _set(MicrophonePhase.starting);
+    if (!active) return;
+    final ok = await _command('start', feed);
+    if (_disposed || generation != _generation) return;
+    if (!ok) return _finish(failed: true);
+    _timer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => _sync(tick: true),
+    );
+    _set(MicrophonePhase.live);
+    reconcile();
+  }
+
+  void reconcile() => _sync(tick: false);
+
+  void _sync({required bool tick}) {
+    if (_disposed || !active) return;
+    final next = _feed();
+    final previous = _bound;
+    if (next == null || previous == null || next.source != previous.source) {
+      unawaited(stop());
+      return;
+    }
+    // A control transition must never wait for a lease response. The plugin
+    // receives commands in FIFO order; stale completions cannot revive a feed.
+    final changed =
+        previous.muted != next.muted || previous.muteEpoch != next.muteEpoch;
+    if (!changed && (!tick || _inFlight > 0)) return;
+    _bound = next;
+    if (changed &&
+        !previous.muted &&
+        !next.muted &&
+        previous.muteEpoch != next.muteEpoch) {
+      // A coalesced mute/unmute must still flush old samples before resuming.
+      unawaited(
+        _renew((source: next.source, muted: true, muteEpoch: next.muteEpoch)),
+      );
+    }
+    unawaited(_renew(next));
+    if (changed && !_disposed) notifyListeners();
+  }
+
+  Future<void> _renew(MicrophoneFeed feed) async {
+    final generation = _generation;
+    _inFlight++;
+    final ok = await _command('renew', feed);
+    if (_disposed || generation != _generation) return;
+    _inFlight--;
+    if (!ok) await _finish(failed: true);
+  }
+
+  Future<void> stop() => _finish(failed: false);
+
+  Future<void> _finish({required bool failed}) async {
+    if (!active) return;
+    ++_generation;
+    _timer?.cancel();
+    _timer = null;
+    _inFlight = 0;
+    final bound = _bound!;
+    _bound = null;
+    _set(MicrophonePhase.stopping);
+    final failure = failed ? _probe(last: true) : null;
+    final stopped = await _command('stop', bound);
+    if (failure != null) {
+      device = await failure;
+      if (device == MicrophoneDevice.ready) {
+        message = '声音传输中断，请检查手机连接和麦克风后重新开启。';
+      }
+    } else if (!stopped) {
+      message = '已停止续传，请确认会议软件中的输入状态。';
+    }
+    _set(MicrophonePhase.idle);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(stop());
+    super.dispose();
+  }
+}

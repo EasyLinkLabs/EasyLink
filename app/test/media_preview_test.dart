@@ -45,7 +45,31 @@ void main() {
   test(
     'request only selected sensors, including microphone with no camera',
     () {
-      expect(captureConstraints(mic), {'audio': true, 'video': false});
+      expect(captureConstraints(mic), {
+        'audio': {
+          'mandatory': {
+            'googNoiseSuppression': true,
+            'googEchoCancellation': true,
+            'googAutoGainControl': true,
+          },
+        },
+        'video': false,
+      });
+      expect(
+        captureConstraints(
+          mic,
+          noiseSuppression: false,
+          echoCancellation: true,
+          autoGainControl: false,
+        )['audio'],
+        {
+          'mandatory': {
+            'googNoiseSuppression': false,
+            'googEchoCancellation': true,
+            'googAutoGainControl': false,
+          },
+        },
+      );
       expect(captureConstraints(mic, fullHd: true)['video'], false);
       expect(captureConstraints(camera, fullHd: true)['video'], {
         'width': 1920,
@@ -60,6 +84,53 @@ void main() {
         'frameRate': 30,
         'facingMode': 'user',
       });
+    },
+  );
+
+  test(
+    'legacy request or forged approval never grants microphone output',
+    () async {
+      for (final fields in <SignalMessage>[
+        {'outputMicrophone': true},
+        {'requestMicrophoneOutput': true},
+        {'requestMicrophoneOutput': 1, 'microphoneControls': 1},
+        {'requestMicrophoneOutput': true, 'microphoneControls': '1'},
+        {'requestMicrophoneOutput': true, 'microphoneControls': true},
+      ]) {
+        final desktop = _Endpoint(phone: false);
+        await desktop.receive({
+          'type': 'request',
+          'camera': false,
+          'microphone': true,
+          ...fields,
+        });
+        expect(desktop.session.allowMicrophone, isFalse);
+        desktop.session.approve();
+        expect(desktop.sent.single, {'type': 'approved'});
+      }
+      final phone = _Endpoint(phone: true);
+      phone.session.request(mic, outputMicrophone: true);
+      expect(phone.sent.single, {
+        'type': 'request',
+        'camera': false,
+        'microphone': true,
+        'requestMicrophoneOutput': true,
+        'microphoneControls': 1,
+      });
+      await phone.receive({'type': 'approved', 'outputMicrophone': true});
+      expect(phone.session.phase, PreviewPhase.ready);
+      expect(phone.session.allowMicrophone, isFalse);
+      final preview = _Endpoint(phone: true);
+      preview.session.request(mic);
+      await preview.receive({'type': 'approved', 'microphoneControls': 1});
+      expect(preview.session.allowMicrophone, isFalse);
+      final cameraOnly = _Endpoint(phone: true);
+      cameraOnly.session.request(camera, outputMicrophone: true);
+      expect(cameraOnly.session.allowMicrophone, isFalse);
+      expect(
+        cameraOnly.sent.single.containsKey('requestMicrophoneOutput'),
+        isFalse,
+      );
     },
   );
 
@@ -234,10 +305,7 @@ void main() {
     final pending = phone.session.startSharing();
     await tester.pump();
     expect(calls.last.method, 'getUserMedia');
-    expect(calls.last.arguments['constraints'], {
-      'audio': true,
-      'video': false,
-    });
+    expect(calls.last.arguments['constraints'], captureConstraints(mic));
     phone.session.end();
     grant.complete({
       'streamId': 'local',
@@ -351,6 +419,33 @@ void main() {
     expect(PreviewStats.read([], phone: false).level, isNull);
   });
 
+  test('RMS uses consecutive real energy stats from the same source', () {
+    PreviewStats read(
+      String id,
+      double energy,
+      double seconds, [
+      PreviewStats? old,
+    ]) => PreviewStats.read(
+      [
+        StatsReport(id, 'inbound-rtp', 0, {
+          'kind': 'audio',
+          'totalAudioEnergy': energy,
+          'totalSamplesDuration': seconds,
+        }),
+      ],
+      phone: false,
+      previous: old,
+    );
+    final first = read('rx', 0.5, 1);
+    expect(first.level, isNull);
+    expect(read('rx', 0.75, 2, first).level, 0.5);
+    expect(read('other', 0.75, 2, first).level, isNull);
+    expect(read('rx', 0.5, 2, first).level, 0);
+    expect(read('rx', 0.25, 2, first).level, isNull);
+    expect(read('rx', double.nan, 2, first).level, isNull);
+    expect(read('rx', 0.75, 1, first).level, isNull);
+  });
+
   testWidgets('opening preview needs no permissions or active connection', (
     tester,
   ) async {
@@ -367,7 +462,7 @@ void main() {
       expect(find.text(phone ? '查找电脑' : '允许手机配对'), findsOneWidget);
       expect(find.text('扫码连接'), phone ? findsOneWidget : findsNothing);
       expect(find.text('停止共享'), findsNothing);
-      expect(find.textContaining('系统麦克风暂未开放'), findsOneWidget);
+      expect(find.textContaining('手机切到后台或退出预览会停止共享'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
   });

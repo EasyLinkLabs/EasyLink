@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:math' show sqrt;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 // Only 1.8.0's native track exposes the owning connection. Never derive the
 // ID from a peer-supplied SDP attribute or the stream's ownerTag.
@@ -16,8 +19,21 @@ typedef MediaChoice = ({bool camera, bool microphone});
 Map<String, dynamic> captureConstraints(
   MediaChoice choice, {
   bool fullHd = false,
+  bool noiseSuppression = true,
+  bool echoCancellation = true,
+  bool autoGainControl = true,
 }) => {
-  'audio': choice.microphone,
+  // flutter_webrtc 1.8.0's Android MediaConstraintsUtils only parses
+  // mandatory/optional. Top-level Web constraints would be silently ignored.
+  'audio': choice.microphone
+      ? {
+          'mandatory': {
+            'googNoiseSuppression': noiseSuppression,
+            'googEchoCancellation': echoCancellation,
+            'googAutoGainControl': autoGainControl,
+          },
+        }
+      : false,
   'video': choice.camera
       ? {
           'facingMode': 'user',
@@ -80,7 +96,10 @@ String previewSdp(String sdp, MediaChoice choice, {required bool offer}) {
   return '${result.join('\r\n')}\r\n';
 }
 
-/// No estimates from time or file sizes. Missing native statistics remain null.
+typedef AudioEnergySample = ({String id, double energy, double seconds});
+
+/// Only use native levels or the RMS of consecutive WebRTC energy samples.
+/// Missing data, mixed tracks or a reset counter cannot invent a level.
 class PreviewStats {
   const PreviewStats({
     this.level,
@@ -88,15 +107,22 @@ class PreviewStats {
     this.fps,
     this.width,
     this.height,
+    this.audioSample,
   });
   final double? level;
   final int? frames;
   final int? fps;
   final int? width;
   final int? height;
+  final AudioEnergySample? audioSample;
 
-  static PreviewStats read(List<StatsReport> reports, {required bool phone}) {
+  static PreviewStats read(
+    List<StatsReport> reports, {
+    required bool phone,
+    PreviewStats? previous,
+  }) {
     double? level;
+    AudioEnergySample? audioSample;
     int? frames;
     int? fps;
     int? width;
@@ -113,9 +139,22 @@ class PreviewStats {
         return v != null && v.isFinite && v >= 0 ? v : null;
       }
 
-      if (kind == 'audio') {
+      if (kind == 'audio' && (!phone || r.type == 'media-source')) {
         final v = value('audioLevel');
-        if (v != null && v.isFinite) level = v.clamp(0, 1).toDouble();
+        if (v != null && v <= 1) level = v.toDouble();
+        final energy = value('totalAudioEnergy')?.toDouble();
+        final seconds = value('totalSamplesDuration')?.toDouble();
+        if (energy != null && seconds != null) {
+          audioSample = (id: r.id, energy: energy, seconds: seconds);
+          final old = previous?.audioSample;
+          if (old != null &&
+              old.id == r.id &&
+              seconds > old.seconds &&
+              energy >= old.energy) {
+            final power = (energy - old.energy) / (seconds - old.seconds);
+            if (power <= 1) level ??= sqrt(power);
+          }
+        }
       }
       if (kind == 'video' && r.type != 'media-source') {
         frames =
@@ -131,6 +170,7 @@ class PreviewStats {
     }
     return PreviewStats(
       level: level,
+      audioSample: audioSample,
       frames: frames,
       fps: fps,
       width: width,
@@ -161,11 +201,17 @@ class PreviewRtc {
     required this.onLive,
     required this.onLost,
     this.fullHd = false,
+    this.noiseSuppression = true,
+    this.echoCancellation = true,
+    this.autoGainControl = true,
   });
 
   final MediaChoice choice;
   final bool phone;
   final bool fullHd;
+  final bool noiseSuppression;
+  final bool echoCancellation;
+  final bool autoGainControl;
   final void Function() onChange;
   final void Function() onLive;
   final void Function() onLost;
@@ -177,6 +223,9 @@ class PreviewRtc {
   MediaStreamTrack? _incomingVideo;
   bool _videoStopped = false;
   bool _audioStopped = false;
+  bool _hasMonitorBridge = false;
+  bool _isolatedAudio = false;
+  static const _native = MethodChannel('FlutterWebRTC.Method');
   RTCVideoRenderer? renderer;
   PreviewStats stats = const PreviewStats();
   bool _closed = false;
@@ -189,11 +238,15 @@ class PreviewRtc {
   bool firstFrame = false;
 
   MediaStreamTrack? get receivedVideo => _closed ? null : _incomingVideo;
-  String? get connectionId {
-    final track = receivedVideo;
+  MediaStreamTrack? get receivedAudio => _closed ? null : _incomingAudio;
+  String? get connectionId => _connectionFor(receivedVideo, 'video');
+  String? get audioConnectionId => _connectionFor(receivedAudio, 'audio');
+  bool get isolatedAudio => !_closed && !_audioStopped && _isolatedAudio;
+
+  String? _connectionFor(MediaStreamTrack? track, String kind) {
     if (track is! MediaStreamTrackNative ||
         !track.enabled ||
-        track.kind != 'video' ||
+        track.kind != kind ||
         track.id.isEmpty ||
         track.peerConnectionId == 'local' ||
         track.peerConnectionId.isEmpty) {
@@ -219,6 +272,21 @@ class PreviewRtc {
   }
 
   Future<void> _prepare() async {
+    if (!phone &&
+        choice.microphone &&
+        defaultTargetPlatform == TargetPlatform.windows) {
+      try {
+        _hasMonitorBridge =
+            await _native
+                .invokeMethod<bool>('easylinkIsolatedAudio')
+                .timeout(const Duration(seconds: 2)) ==
+            true;
+      } catch (_) {
+        // Unpatched Windows versions must keep the remote track disabled.
+        _hasMonitorBridge = false;
+      }
+      _check();
+    }
     if (choice.camera) {
       final view = RTCVideoRenderer();
       await view.initialize();
@@ -287,10 +355,18 @@ class PreviewRtc {
       if (phone) return onLost();
       if (event.track.kind == 'audio' && choice.microphone) {
         if (_audioStopped || _incomingAudio != null) return onLost();
-        // Keep the speaker off before the answer goes to the phone.
-        event.track.enabled = false;
         _incomingAudio = event.track;
-        onChange();
+        event.track.onEnded = () {
+          if (!_closed && !_audioStopped) onLost();
+        };
+        if (_hasMonitorBridge) {
+          // The patched plugin silences playout in native OnTrack, before
+          // delivering the event. Confirm that policy on THIS track too.
+          unawaited(_confirmIsolation());
+        } else {
+          event.track.enabled = false;
+          onChange();
+        }
       } else if (event.track.kind == 'video' &&
           choice.camera &&
           event.streams.isNotEmpty) {
@@ -312,7 +388,11 @@ class PreviewRtc {
     try {
       final reports = await pc.getStats().timeout(const Duration(seconds: 2));
       if (!_closed) {
-        final sample = PreviewStats.read(reports, phone: phone);
+        final sample = PreviewStats.read(
+          reports,
+          phone: phone,
+          previous: stats,
+        );
         // A live TCP channel doesn't guarantee the camera is still sending.
         // Arm the stall timer only after this build supplies an RTP counter.
         if (firstFrame &&
@@ -359,8 +439,24 @@ class PreviewRtc {
   /// Called *only* from a foreground button on the phone, after both checks.
   Future<String> offer() async {
     if (!phone || _closed) throw StateError('Not a sender');
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        !WebRTC.initialized) {
+      // The Android audio device is process-wide. Leave AEC and NS to
+      // WebRTC so the user can change them per call, including after a
+      // camera-only session initialized the device.
+      await WebRTC.initialize(
+        options: {'androidUseHardwareAudioProcessing': false},
+      );
+      _check();
+    }
     final stream = await navigator.mediaDevices.getUserMedia(
-      captureConstraints(choice, fullHd: fullHd),
+      captureConstraints(
+        choice,
+        fullHd: fullHd,
+        noiseSuppression: noiseSuppression,
+        echoCancellation: echoCancellation,
+        autoGainControl: autoGainControl,
+      ),
     );
     // A permission prompt can outlive the page or the remote connection.
     if (_closed) {
@@ -427,8 +523,40 @@ class PreviewRtc {
     }
   }
 
-  bool get canMonitor => _incomingAudio != null;
-  void monitor(bool listen) => _incomingAudio?.enabled = listen;
+  Future<bool> _setWindowsMonitor(bool enabled) async {
+    final connection = audioConnectionId;
+    if (connection == null) return false;
+    try {
+      return await _native
+              .invokeMethod<bool>('easylinkMonitorAudio', {
+                'connection': connection,
+                'track': receivedAudio!.id,
+                'enabled': enabled,
+              })
+              .timeout(const Duration(seconds: 2)) ==
+          true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _confirmIsolation() async {
+    final silenced = await _setWindowsMonitor(false);
+    if (_closed || _audioStopped) return;
+    if (!silenced) return onLost();
+    _isolatedAudio = true;
+    onChange();
+  }
+
+  bool get canMonitor =>
+      receivedAudio != null && (!_hasMonitorBridge || isolatedAudio);
+
+  Future<bool> monitor(bool listen) async {
+    if (!canMonitor) return false;
+    if (isolatedAudio) return _setWindowsMonitor(listen);
+    receivedAudio!.enabled = listen;
+    return true;
+  }
 
   Future<void> _checkTorch(MediaStreamTrack video) async {
     // Front cameras and some Android camera drivers do not expose a torch.
@@ -512,6 +640,7 @@ class PreviewRtc {
     _closed = true;
     _timer?.cancel();
     _releaseVideo();
+    if (_incomingAudio?.enabled == true) _incomingAudio!.enabled = false;
     _incomingAudio = null;
     final stream = _capture;
     if (stream != null) unawaited(_stopCapture(stream));
