@@ -33,6 +33,9 @@ void main() {
     expect(dry, isNot(contains('Start-Process')));
     expect(dry, isNot(contains('RunAs')));
     expect(dry, isNot(contains('OPEN')));
+    expect(dry, contains('ReadBytes(1324680)'));
+    expect(dry, contains('ReadBytes(4)'));
+    expect(dry, contains(r"$reply -cne 'TEST'"));
   });
 
   test(
@@ -40,8 +43,8 @@ void main() {
     () {
       final command = cableCommand(launch: true);
       final check = command.indexOf('Get-AuthenticodeSignature');
-      final verified = command.indexOf("WriteLine('VERIFIED')");
-      final consent = command.indexOf("ReadLine() -cne 'OPEN'");
+      final verified = command.indexOf("Report 'VERIFIED'");
+      final consent = command.indexOf(r"$reply -cne 'OPEN'");
       final launch = command.indexOf('Start-Process');
       expect(check, greaterThan(0));
       expect(verified, greaterThan(check));

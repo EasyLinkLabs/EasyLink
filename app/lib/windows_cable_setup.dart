@@ -128,8 +128,16 @@ class WindowsCableSetup {
       [
         '-NoProfile',
         '-NonInteractive',
-        '-Command',
-        cableCommand(launch: launch),
+        '-OutputFormat',
+        'Text',
+        '-EncodedCommand',
+        // Windows PowerShell takes a UTF-16LE script in this mode. Keep the
+        // executable command separate from the binary input pipe.
+        base64Encode(
+          cableCommand(
+            launch: launch,
+          ).codeUnits.expand((unit) => [unit & 255, unit >> 8]).toList(),
+        ),
       ],
       workingDirectory: p.dirname(shell),
       environment: {
@@ -148,6 +156,15 @@ class WindowsCableSetup {
         .transform(const LineSplitter())
         .listen(
           (line) {
+            if (!launch &&
+                const {
+                  'START',
+                  'RECEIVED',
+                  'EXTRACTED',
+                  'VERIFIED',
+                }.contains(line)) {
+              debugPrint('Vendor check: $line');
+            }
             if (line == 'VERIFIED' && !ready.isCompleted) ready.complete();
           },
           onError: (Object _) {},
@@ -160,7 +177,9 @@ class WindowsCableSetup {
     try {
       if (_cancelled) return CableResult.cancelled;
       _verification = process;
-      process.stdin.writeln(base64Encode(bytes));
+      // Read an exact binary length. Neither side must wait for a newline or
+      // EOF before the user can cancel or approve the next stage.
+      process.stdin.add(bytes);
       await ready.future.timeout(const Duration(seconds: 75));
       if (_cancelled) return CableResult.cancelled;
       if (launch) {
@@ -169,10 +188,15 @@ class WindowsCableSetup {
         if (_cancelled) return CableResult.cancelled;
         // A cancelled verification, closed client, or closed stdin cannot
         // authorize elevation. Only the verified vendor EXE ever requests it.
-        process.stdin.writeln('OPEN');
+        process.stdin.add(ascii.encode('OPEN'));
         approved = true;
+      } else {
+        process.stdin.add(ascii.encode('TEST'));
       }
-      final code = await process.exitCode;
+      unawaited(process.stdin.close().catchError((Object _) {}));
+      final code = launch
+          ? await process.exitCode
+          : await process.exitCode.timeout(const Duration(seconds: 10));
       if (code == 1223) return CableResult.cancelled;
       return code == 0 ? CableResult.closed : CableResult.launchFailed;
     } on FormatException {
@@ -201,10 +225,15 @@ Future<CableResult> verifyVendorCableDownload() =>
 // across signature verification, UAC, and the lifetime of the installer.
 @visibleForTesting
 String cableCommand({required bool launch}) =>
-    _verify + (launch ? _open : '') + _finish;
+    _verify + (launch ? _open : _dry) + _finish;
 
 const _verify = r'''
 $ErrorActionPreference = 'Stop'
+function Report([string] $name) {
+    [Console]::WriteLine($name)
+    [Console]::Out.Flush()
+}
+Report 'START'
 $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 Add-Type -AssemblyName System.IO.Compression
 $root = [IO.DirectoryInfo]::new($env:EASYLINK_CABLE_DIR)
@@ -215,7 +244,10 @@ $sha = [Security.Cryptography.SHA256]::Create()
 function Hash($value) {
     return [BitConverter]::ToString($sha.ComputeHash($value)).Replace('-','')
 }
-$bytes = [Convert]::FromBase64String([Console]::ReadLine())
+$reader = [IO.BinaryReader]::new([Console]::OpenStandardInput())
+$bytes = $reader.ReadBytes(1324680)
+if ($bytes.Length -ne 1324680) {exit 2}
+Report 'RECEIVED'
 if ((Hash $bytes) -ne $env:EASYLINK_CABLE_ZIP) {exit 2}
 $zip = [IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($bytes))
 $locks = @()
@@ -244,14 +276,20 @@ try {
         $src = $entry.Open()
         try { if ((Hash $src) -ne (Hash $lock)) {exit 2} } finally { $src.Dispose() }
     }
+    Report 'EXTRACTED'
     $sig = Get-AuthenticodeSignature -LiteralPath $exe
     if ($sig.Status -ne 'Valid' -or
         (Hash $sig.SignerCertificate.RawData) -ne $env:EASYLINK_CABLE_CERT) {exit 2}
-    [Console]::WriteLine('VERIFIED')
+    Report 'VERIFIED'
+    $reply = [Text.Encoding]::ASCII.GetString($reader.ReadBytes(4))
+''';
+
+const _dry = r'''
+    if ($reply -cne 'TEST') {exit 2}
 ''';
 
 const _open = r'''
-    if ([Console]::ReadLine() -cne 'OPEN') {exit 2}
+    if ($reply -cne 'OPEN') {exit 2}
     if ($root.GetFileSystemInfos().Count -ne $locks.Count) {exit 2}
     try {
         Start-Process -FilePath $exe -WorkingDirectory $root.FullName -Verb RunAs -Wait
