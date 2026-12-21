@@ -195,6 +195,15 @@ class SendBatch {
   final List<XFile> files;
   final DateTime? expiresAt;
   final _confirmed = <int>{};
+  // Discovery can refresh an address, never the approved identity.
+  Peer resolve(Iterable<Peer> nearby) {
+    if (expiresAt != null || peer.fingerprint.isEmpty) return peer;
+    return nearby.firstWhere(
+      (item) => item.fingerprint == peer.fingerprint,
+      orElse: () => peer,
+    );
+  }
+
   int get confirmed => _confirmed.length;
   bool get complete => confirmed == files.length;
   void acknowledge(int index) {
@@ -669,12 +678,20 @@ class Transfer extends ChangeNotifier {
     }
   }
 
+  String? preferredDirectory;
   Future<void> accept() async {
     final current = offer;
     if (current == null || _choosing) return;
     _choosing = true;
     try {
-      final directory = await _chooseDirectory();
+      final preferred = preferredDirectory;
+      if (preferred != null &&
+          await FileSystemEntity.type(preferred, followLinks: false) !=
+              FileSystemEntityType.directory) {
+        preferredDirectory = null;
+      }
+      if (_disposed || current != offer) return;
+      final directory = preferredDirectory ?? await _chooseDirectory();
       if (directory == null || current != offer || _disposed) return;
       _decide(current, directory);
     } on Exception {

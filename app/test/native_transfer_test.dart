@@ -27,7 +27,14 @@ void main() {
       final core = NativeCore.forTesting(DynamicLibrary.open(libraryPath));
       final root = await Directory.systemTemp.createTemp('easylink-test-');
       final target = await Directory(p.join(root.path, 'saved')).create();
-      final rx = Transfer(core: core, chooseDirectory: () async => target.path);
+      var choices = 0;
+      final rx = Transfer(
+        core: core,
+        chooseDirectory: () async {
+          choices++;
+          return target.path;
+        },
+      );
       final tx = Transfer(core: core);
       addTearDown(() async {
         tx.dispose();
@@ -90,7 +97,9 @@ void main() {
       await tx.send(retry.peer, retry.outstanding);
       await waitUntil(() => rx.offer != null || !tx.sending, tx);
       expect(rx.offer, isNotNull, reason: tx.status);
+      rx.preferredDirectory = target.path;
       await rx.accept();
+      expect(choices, 0);
       await waitUntil(() => !tx.sending, tx);
       expect(tx.status, contains('发送完成'), reason: rx.status);
       await waitUntil(() => rx.status!.contains('已收到 2'), rx);

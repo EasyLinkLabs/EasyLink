@@ -10,6 +10,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'device_profile.dart';
 import 'device_settings.dart';
 import 'history.dart';
+import 'folder_package.dart';
 import 'history_view.dart';
 import 'inbox.dart';
 import 'network_help.dart';
@@ -152,6 +153,60 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   bool _confirming = false;
   bool get _desktop => Platform.isWindows || Platform.isMacOS;
 
+  final _packages = <String, File>{};
+  bool _packing = false;
+  bool? _videoPreset;
+
+  Future<void> _folder() async {
+    if (_locked) return;
+    setState(() => _busy = true);
+    try {
+      final source = await getDirectoryPath(confirmButtonText: '打包此文件夹');
+      if (!mounted || source == null) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('打包为 ZIP 文件？'),
+          content: Text(
+            '$source\n\n将包含子文件夹和隐藏文件。请先检查有无隐私内容，并预留足够的临时空间。打包后仍需确认发送。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('开始打包'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || ok != true) return;
+      setState(() => _packing = true);
+      final zip = await packFolder(source);
+      if (!mounted) {
+        await discardPackage(zip);
+        return;
+      }
+      await _addFiles([XFile(zip.path)]);
+      if (mounted && _files.containsKey(zip.path)) {
+        _packages[zip.path] = zip;
+      } else {
+        await discardPackage(zip);
+      }
+    } catch (_) {
+      if (mounted) _notify('无法打包，请检查文件夹是否为空、是否含链接、权限和剩余空间。');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _packing = false;
+        });
+      }
+    }
+  }
+
   Future<void> _pick() async {
     if (_locked) return;
     setState(() => _busy = true);
@@ -237,6 +292,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   void _release(List<String> paths) {
     _share.release(paths);
     for (final path in paths) {
+      final zip = _packages.remove(path);
+      if (zip != null) unawaited(discardPackage(zip));
       final bookmark = _bookmarks.remove(path);
       if (bookmark != null) {
         unawaited(
@@ -266,7 +323,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    if (Platform.isIOS) WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addObserver(this);
     _transfer.addListener(_changed);
     unawaited(_initialize());
     _receiver.addListener(_changed);
@@ -305,7 +362,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    if (Platform.isIOS) WidgetsBinding.instance.removeObserver(this);
+    WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     _transfer.removeListener(_changed);
     _transfer.dispose();
@@ -463,9 +520,13 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       return MediaPreviewPage(
         alias: _transfer.alias,
         phone: Platform.isAndroid,
+        videoPreset: _videoPreset,
         files: _fileView(context),
         hasRequest: _receiver.offer != null,
-        onClose: () => setState(() => _preview = false),
+        onClose: () => setState(() {
+          _preview = false;
+          _videoPreset = null;
+        }),
       );
     }
     return _fileView(context);
@@ -530,6 +591,32 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     !_discovery &&
                     _transfer.status != _hiddenTx)
                   _status(_transfer),
+                if (!_preview &&
+                    supportsMediaPreview &&
+                    offer == null &&
+                    !selected)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 6,
+                      children: [
+                        for (final video in [true, false])
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              _select(Section.preview);
+                              if (_preview) _videoPreset = video;
+                            },
+                            icon: Icon(
+                              video
+                                  ? Icons.videocam_outlined
+                                  : Icons.mic_none_outlined,
+                            ),
+                            label: Text(video ? '手机摄像头' : '手机麦克风'),
+                          ),
+                      ],
+                    ),
+                  ),
                 if (wide)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -639,7 +726,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 TextButton.icon(
                   onPressed: _locked
                       ? null
-                      : () => _confirm(batch.peer, retry: batch.outstanding),
+                      : () => _confirm(
+                          batch.resolve(_transfer.peers),
+                          retry: batch.outstanding,
+                        ),
                   icon: const Icon(Icons.refresh),
                   label: Text('重传未确认的 ${batch.outstanding.length} 个文件'),
                 ),
@@ -775,27 +865,67 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   Widget _sendSurface() => Padding(
     padding: const EdgeInsets.only(bottom: 14),
-    child: SendSurface(
-      hover: _hover,
-      selected: _files.isNotEmpty,
-      description: _hover
-          ? '松开鼠标添加文件'
-          : _files.isNotEmpty
-          ? '已选 ${_files.length} 个文件 · ${sizeLabel(_total)}'
-          : !_transfer.available
-          ? '当前可在本机整理照片和文档。'
-          : _desktop
-          ? '拖入文件，或点下方按钮选择。'
-          : Platform.isIOS
-          ? '从「照片」或「文件」选取，再点附近的设备。'
-          : '先选文件，再点附近的设备。',
-      onPick: _locked ? null : _pick,
-      action: _busy
-          ? '正在读取…'
-          : _files.isEmpty
-          ? '选择文件'
-          : '继续添加',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SendSurface(
+          hover: _hover,
+          selected: _files.isNotEmpty,
+          description: _hover
+              ? '松开鼠标添加文件'
+              : _files.isNotEmpty
+              ? '已选 ${_files.length} 个文件 · ${sizeLabel(_total)}'
+              : !_transfer.available
+              ? '当前可在本机整理照片和文档。'
+              : _desktop
+              ? '拖入文件，或点下方按钮选择。'
+              : Platform.isIOS
+              ? '从「照片」或「文件」选取，再点附近的设备。'
+              : '先选文件，再点附近的设备。',
+          onPick: _locked ? null : _pick,
+          action: _busy
+              ? '正在读取…'
+              : _files.isEmpty
+              ? '选择文件'
+              : '继续添加',
+        ),
+        if (_desktop)
+          TextButton.icon(
+            onPressed: _locked ? null : _folder,
+            icon: const Icon(Icons.folder_zip_outlined),
+            label: Text(_packing ? '正在打包文件夹…' : '添加文件夹（ZIP）'),
+          ),
+      ],
     ),
+  );
+
+  Widget _saveLocation() => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text('本次运行的默认保存位置'),
+    subtitle: Text(
+      _receiver.preferredDirectory ?? '每次接收时选择',
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ),
+    enabled: !_accepting && !_receiver.downloading,
+    onTap: () async {
+      try {
+        final path = await getDirectoryPath(confirmButtonText: '保存到这里');
+        if (mounted && path != null) {
+          setState(() => _receiver.preferredDirectory = path);
+        }
+      } catch (_) {
+        if (mounted) _notify('无法选择文件夹，请检查权限。');
+      }
+    },
+    trailing: _receiver.preferredDirectory == null
+        ? const Icon(Icons.folder_open)
+        : IconButton(
+            tooltip: '恢复每次选择',
+            onPressed: () =>
+                setState(() => _receiver.preferredDirectory = null),
+            icon: const Icon(Icons.clear),
+          ),
   );
 
   Widget _receive() {
@@ -852,6 +982,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   },
           ),
 
+          if (_desktop) _saveLocation(),
           if (fingerprint != null) ...[
             const Divider(height: 20),
             Semantics(
@@ -911,6 +1042,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               p.fingerprint != _profile.fingerprint,
         )
         .toList();
+    final priority = peers
+        .where((peer) => _profile.isTrusted(peer.fingerprint))
+        .toList();
+    peers.removeWhere((peer) => _profile.isTrusted(peer.fingerprint));
+    peers.insertAll(0, priority);
     final canSend = _profile.ready && !_locked;
     final searching = _transfer.scanning;
     return _Panel(
@@ -1028,6 +1164,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             '${offer.alias} 想发送 ${offer.files.length} 个文件 · ${sizeLabel(total)}',
           ),
           const SizedBox(height: 8),
+          if (_desktop) _saveLocation(),
           if (fingerprint != null) ...[
             if (_profile.isTrusted(fingerprint))
               const Text('指纹与已信任的设备一致，请核对文件。')

@@ -26,9 +26,11 @@ class MediaPreviewPage extends StatefulWidget {
     required this.alias,
     required this.phone,
     this.files,
+    this.videoPreset,
     this.hasRequest = false,
     this.onClose,
   });
+  final bool? videoPreset;
   final Widget? files;
   final bool hasRequest;
   final VoidCallback? onClose;
@@ -45,7 +47,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   bool _busy = false;
   bool _camera = false;
   bool _outputCamera = false;
-  bool _fullHd = false;
+  int _height = 720;
   WindowsCamera? _windows;
   WindowsMicrophone? _audio;
   MacDevices? _mac;
@@ -75,6 +77,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   @override
   void initState() {
     super.initState();
+    _camera = widget.phone && widget.videoPreset == true;
+    _microphone = widget.phone && widget.videoPreset == false;
     WidgetsBinding.instance.addObserver(this);
     if (!widget.phone && defaultTargetPlatform == TargetPlatform.macOS) {
       // A meeting covering the app produces Flutter's 'hidden' event too.
@@ -211,7 +215,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       _busy = false;
       _camera = false;
       _outputCamera = false;
-      _fullHd = false;
+      _height = 720;
       _microphone = false;
       _outputMicrophone = false;
       _noise = _echo = _gain = true;
@@ -418,7 +422,11 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     final phone = widget.phone;
     return [
       Text(
-        phone ? '将手机连接到电脑' : '在电脑上预览安卓手机',
+        widget.videoPreset == null
+            ? (phone ? '将手机连接到电脑' : '在电脑上预览安卓手机')
+            : widget.videoPreset!
+            ? '手机摄像头'
+            : '手机麦克风',
         style: Theme.of(context).textTheme.headlineSmall,
       ),
       const SizedBox(height: 12),
@@ -531,7 +539,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
             _camera = v;
             if (!v) {
               _outputCamera = false;
-              _fullHd = false;
+              _height = 720;
             }
           }),
         ),
@@ -543,12 +551,19 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
             value: _outputCamera,
             onChanged: (v) => setState(() => _outputCamera = v == true),
           ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('尝试 1080p 预览'),
-            subtitle: const Text('默认 720p，网络不稳时自动降低画质。虚拟摄像头最高 720p。'),
-            value: _fullHd,
-            onChanged: (v) => setState(() => _fullHd = v == true),
+          DropdownButtonFormField<int>(
+            initialValue: _height,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: '预览画质',
+              helperText: '虚拟摄像头最高 720p',
+            ),
+            items: const [
+              DropdownMenuItem(value: 480, child: Text('480p · 网络较慢')),
+              DropdownMenuItem(value: 720, child: Text('720p · 推荐')),
+              DropdownMenuItem(value: 1080, child: Text('1080p · 高清')),
+            ],
+            onChanged: (v) => setState(() => _height = v ?? 720),
           ),
         ],
         SwitchListTile(
@@ -588,7 +603,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                   noiseSuppression: _noise,
                   echoCancellation: _echo,
                   autoGainControl: _gain,
-                  fullHd: _fullHd,
+                  fullHd: _height == 1080,
+                  lowBandwidth: _height == 480,
                 ),
           child: const Text('提交预览请求'),
         ),
@@ -718,6 +734,14 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           ),
         ),
         const SizedBox(height: 8),
+        if (stats.rttMs != null)
+          Text(
+            '网络往返 ${stats.rttMs} 毫秒 · ${stats.rttMs! >= 200
+                ? '延迟较高'
+                : stats.rttMs! >= 100
+                ? '延迟稍高'
+                : '连接良好'}',
+          ),
         if (stats.frames != null)
           Text(
             '${phone ? '已编码' : '已解码'} ${stats.frames} 帧${stats.width != null && stats.height != null ? ' · ${stats.width} × ${stats.height}' : ''}${stats.fps != null ? ' · ${stats.fps} fps' : ''}',

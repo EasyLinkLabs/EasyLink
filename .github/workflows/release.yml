@@ -136,7 +136,7 @@ jobs:
           **Windows 11 x64 可选摄像头**　如需试用，在电脑上点击「安装虚拟摄像头」。组件未签名，需要管理员确认。传文件和预览无需安装。配对时在手机上允许用作电脑摄像头，电脑上点击「开启虚拟摄像头」，再到会议软件选择 EasyLink Camera。仅输出视频，麦克风仍为应用内预览。会议软件兼容性尚待实测。
 
           若系统阻止安装，请保留安全设置，继续使用应用内预览。停止输出并退出使用它的会议应用后，可单独卸载组件。[安装、核验与卸载](https://github.com/$GH_REPO/blob/$BUILD_SHA/BUILDS.md)"
-          elif [[ "$APP_VERSION" == 0.5.* || "$APP_VERSION" == 0.6.* ]]; then
+          elif [[ "$APP_VERSION" == 0.5.* || "$APP_VERSION" == 0.6.* || "$APP_VERSION" == 0.7.* ]]; then
             camera="$camera
 
           **Windows 11 x64 会议麦克风**　仅需试听时，在电脑打开「在电脑上试听」，无需安装驱动。如需会议收音，请自行从 [VB-Audio 官网](https://vb-audio.com/Cable/) 安装标准版 VB-CABLE 并重启。这是第三方非开源软件，按厂商许可使用。安装包不含 VB-CABLE 或自研 WaveRT 实验驱动。
@@ -147,10 +147,15 @@ jobs:
 
           **可选摄像头**　电脑点击「安装虚拟摄像头」，手机单独授权后，在电脑开启并在会议软件选择 EasyLink Camera。组件未签名，需要管理员确认。若系统拦截，请保留安全设置。会议软件兼容性仍需实测。[安装、核验与卸载](https://github.com/$GH_REPO/blob/$BUILD_SHA/BUILDS.md)"
           fi
-          if [[ "$APP_VERSION" == 0.6.* ]]; then
+          if [[ "$APP_VERSION" == 0.6.* || "$APP_VERSION" == 0.7.* ]]; then
             camera="$camera
 
-          **Apple 平台**　iPhone 和 Mac 的文件收发、安卓手机在 Mac 上的音视频接入仍是开发构建。苹果设备暂未开放安装包下载。iPhone 与 Mac 可按[连续互通相机说明](https://support.apple.com/zh-cn/102546)使用系统提供的摄像头和麦克风。"
+          **Apple 平台**　iPhone 和 Mac 的文件收发、安卓手机在 Mac 上的音视频接入仍是开发构建。[官网苹果专区](https://easylinklabs.github.io/EasyLink-Web/#apple)单独提供临时签名的 Mac 应用和未签名的 iOS IPA。iPhone 与 Mac 可按[连续互通相机说明](https://support.apple.com/zh-cn/102546)使用系统提供的摄像头和麦克风。"
+          fi
+          if [[ "$APP_VERSION" == 0.7.* ]]; then
+            camera="**本轮更新**　Windows 可选择文件夹打包为 ZIP，并为本次运行指定收件位置。已信任设备优先显示。安卓增加摄像头和麦克风快捷入口，支持 480p、720p 和 1080p 预览选项。断线后可重传未确认的文件，单个文件仍从头发送。
+
+          $camera"
           fi
           cat > notes.md <<NOTES
           EasyLink v$APP_VERSION 测试版。手机和电脑连到同一个可信局域网，接收端开启接收，发送端选择文件和设备。找不到对方时可试用扫码连接。

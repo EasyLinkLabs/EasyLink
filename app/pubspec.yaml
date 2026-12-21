@@ -1,12 +1,13 @@
 name: easylink
 description: "EasyLink 易连 · 局域网文件互传与音视频预览"
 publish_to: 'none'
-version: 0.6.0+1
+version: 0.7.0+1
 
 environment:
   sdk: ^3.11.5
 
 dependencies:
+  archive: ^4.0.7
   crypto: ^3.0.7
   desktop_drop: ^0.8.4
   ffi: ^2.2.0

@@ -20,6 +20,7 @@ typedef MediaChoice = ({bool camera, bool microphone});
 Map<String, dynamic> captureConstraints(
   MediaChoice choice, {
   bool fullHd = false,
+  bool lowBandwidth = false,
   bool noiseSuppression = true,
   bool echoCancellation = true,
   bool autoGainControl = true,
@@ -38,8 +39,16 @@ Map<String, dynamic> captureConstraints(
   'video': choice.camera
       ? {
           'facingMode': 'user',
-          'width': fullHd ? 1920 : 1280,
-          'height': fullHd ? 1080 : 720,
+          'width': fullHd
+              ? 1920
+              : lowBandwidth
+              ? 854
+              : 1280,
+          'height': fullHd
+              ? 1080
+              : lowBandwidth
+              ? 480
+              : 720,
           'frameRate': 30,
         }
       : false,
@@ -104,6 +113,7 @@ typedef AudioEnergySample = ({String id, double energy, double seconds});
 class PreviewStats {
   const PreviewStats({
     this.level,
+    this.rttMs,
     this.frames,
     this.fps,
     this.width,
@@ -111,6 +121,7 @@ class PreviewStats {
     this.audioSample,
   });
   final double? level;
+  final int? rttMs;
   final int? frames;
   final int? fps;
   final int? width;
@@ -123,12 +134,24 @@ class PreviewStats {
     PreviewStats? previous,
   }) {
     double? level;
+    int? rttMs;
     AudioEnergySample? audioSample;
     int? frames;
     int? fps;
     int? width;
     int? height;
     for (final r in reports) {
+      if (r.type == 'candidate-pair' &&
+          r.values['state'] == 'succeeded' &&
+          '${r.values['nominated']}' == 'true') {
+        final seconds = double.tryParse('${r.values['currentRoundTripTime']}');
+        if (seconds != null &&
+            seconds.isFinite &&
+            seconds >= 0 &&
+            seconds <= 120) {
+          rttMs = (seconds * 1000).round();
+        }
+      }
       if (phone
           ? r.type != 'media-source' && r.type != 'outbound-rtp'
           : r.type != 'inbound-rtp') {
@@ -171,6 +194,7 @@ class PreviewStats {
     }
     return PreviewStats(
       level: level,
+      rttMs: rttMs,
       audioSample: audioSample,
       frames: frames,
       fps: fps,
@@ -194,6 +218,29 @@ Future<void> _stopCapture(MediaStream stream) async {
   await _release(stream.dispose);
 }
 
+/// An upper bound only. WebRTC retains congestion control below this ceiling.
+/// Statistics arrive at 500 ms intervals. Recover more slowly than we back off.
+class VideoBudget {
+  VideoBudget(this.ceiling) : current = ceiling;
+  final int ceiling;
+  int current;
+  int _slow = 0;
+  int _fast = 0;
+
+  int? observe(int? ms) {
+    _slow = ms != null && ms >= 200 ? _slow + 1 : 0;
+    _fast = ms != null && ms <= 80 ? _fast + 1 : 0;
+    final next = _slow >= 4
+        ? (current * 2 ~/ 3).clamp(400000, ceiling)
+        : _fast >= 12
+        ? (current + 400000).clamp(400000, ceiling)
+        : current;
+    if (next == current) return null;
+    _slow = _fast = 0;
+    return current = next;
+  }
+}
+
 class PreviewRtc {
   PreviewRtc({
     required this.choice,
@@ -202,6 +249,7 @@ class PreviewRtc {
     required this.onLive,
     required this.onLost,
     this.fullHd = false,
+    this.lowBandwidth = false,
     this.noiseSuppression = true,
     this.echoCancellation = true,
     this.autoGainControl = true,
@@ -210,6 +258,7 @@ class PreviewRtc {
   final MediaChoice choice;
   final bool phone;
   final bool fullHd;
+  final bool lowBandwidth;
   final bool noiseSuppression;
   final bool echoCancellation;
   final bool autoGainControl;
@@ -217,6 +266,14 @@ class PreviewRtc {
   final void Function() onLive;
   final void Function() onLost;
 
+  late final _budget = VideoBudget(
+    lowBandwidth
+        ? 1200000
+        : fullHd
+        ? 5000000
+        : 2500000,
+  );
+  bool _adapt = false;
   RTCPeerConnection? _pc;
   MediaStream? _capture;
   final _senders = <String, RTCRtpSender>{};
@@ -408,6 +465,21 @@ class PreviewRtc {
         }
         stats = sample;
         onChange();
+        final sender = _senders['video'];
+        if (!_closed && !_videoStopped && _adapt && sender != null) {
+          final cap = _budget.observe(sample.rttMs);
+          if (cap != null) {
+            try {
+              final params = sender.parameters;
+              params.encodings!.single.maxBitrate = cap;
+              _adapt = await sender
+                  .setParameters(params)
+                  .timeout(const Duration(seconds: 2));
+            } catch (_) {
+              _adapt = false;
+            }
+          }
+        }
       }
     } catch (_) {
       // Some native WebRTC versions do not expose every statistic.
@@ -456,6 +528,7 @@ class PreviewRtc {
       captureConstraints(
         choice,
         fullHd: fullHd,
+        lowBandwidth: lowBandwidth,
         noiseSuppression: noiseSuppression,
         echoCancellation: echoCancellation,
         autoGainControl: autoGainControl,
@@ -519,7 +592,9 @@ class PreviewRtc {
       try {
         final parameters = video.parameters
           ..degradationPreference = RTCDegradationPreference.MAINTAIN_FRAMERATE;
-        await video.setParameters(parameters);
+        final single = parameters.encodings?.length == 1;
+        if (single) parameters.encodings!.single.maxBitrate = _budget.current;
+        _adapt = await video.setParameters(parameters) && single;
       } catch (_) {
         // Older encoders may only support the default congestion controller.
       }

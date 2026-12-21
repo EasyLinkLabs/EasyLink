@@ -67,6 +67,7 @@ class PreviewSession extends ChangeNotifier {
   bool _echoCancellation = true;
   bool _autoGainControl = true;
   bool _allowCamera = false;
+  bool _lowBandwidth = false;
   bool _fullHd = false;
   bool _mirror = false;
   String? reason;
@@ -214,6 +215,7 @@ class PreviewSession extends ChangeNotifier {
     bool outputCamera = false,
     bool outputMicrophone = false,
     bool fullHd = false,
+    bool lowBandwidth = false,
     bool noiseSuppression = true,
     bool echoCancellation = true,
     bool autoGainControl = true,
@@ -230,6 +232,7 @@ class PreviewSession extends ChangeNotifier {
     _noiseSuppression = noiseSuppression;
     _echoCancellation = echoCancellation;
     _autoGainControl = autoGainControl;
+    _lowBandwidth = camera && lowBandwidth && !fullHd;
     _fullHd = camera && fullHd;
     phase = PreviewPhase.waiting;
     _changed();
@@ -269,6 +272,7 @@ class PreviewSession extends ChangeNotifier {
       phone: phone,
       choice: (camera: camera, microphone: microphone),
       fullHd: fullHd,
+      lowBandwidth: _lowBandwidth,
       noiseSuppression: noiseSuppression,
       echoCancellation: echoCancellation,
       autoGainControl: autoGainControl,
