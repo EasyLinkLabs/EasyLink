@@ -1,0 +1,76 @@
+name: Apple HTTPS transfer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'integration/apple/**'
+      - '.github/workflows/apple-transfer.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-transfer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  duplex:
+    runs-on: macos-15
+    timeout-minutes: 65
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: EasyLink
+          persist-credentials: false
+      - name: Use the release workflow's pinned core and Flutter SDK
+        id: pins
+        run: |
+          ruby -ryaml -e '
+            env = YAML.load_file("EasyLink/.github/workflows/build.yml").fetch("env")
+            rev = env.fetch("CORE_REV")
+            sdk = env.fetch("FLUTTER_VERSION")
+            abort "Invalid CORE_REV" unless /\A[0-9a-f]{40}\z/.match?(rev)
+            abort "Invalid FLUTTER_VERSION" unless /\A\d+\.\d+\.\d+\z/.match?(sdk)
+            puts "core=#{rev}", "flutter=#{sdk}"
+          ' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: EasyLinkLabs/EasyLink-Core
+          ref: ${{ steps.pins.outputs.core }}
+          path: EasyLink-Core
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: ${{ steps.pins.outputs.flutter }}
+          cache: true
+      - name: Prepare production dependencies and the isolated test entry point
+        run: |
+          xcodebuild -version
+          sh EasyLink-Core/prepare.sh
+          cd EasyLink/app
+          flutter config --no-enable-swift-package-manager
+          flutter pub get --enforce-lockfile
+          cp ../integration/apple/transfer.dart tool/apple_transfer.dart
+          dart analyze tool/apple_transfer.dart
+      - name: Build the Mac app with its own Rust dynamic library
+        working-directory: EasyLink
+        run: |
+          python3 tool/build_core.py macos
+          cd app
+          flutter build macos --debug --no-pub --target=tool/apple_transfer.dart
+          test -s build/macos/Build/Products/Debug/easylink.app/Contents/Frameworks/libeasylink_core.dylib
+      - name: Build the simulator app with the linked Rust static library
+        working-directory: EasyLink
+        run: |
+          rustup target add aarch64-apple-ios-sim x86_64-apple-ios
+          python3 tool/build_core.py ios-simulator
+          cd app
+          flutter build ios --simulator --debug --no-pub --target=tool/apple_transfer.dart
+      - name: Verify both HTTPS directions and the iPhone Documents inbox
+        timeout-minutes: 12
+        run: python3 -u EasyLink/integration/apple/run.py
