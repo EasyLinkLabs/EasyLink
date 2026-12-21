@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
     private var pendingExport: Export? = null
 
     private var shares: ShareBridge? = null
+    private var vault: DeviceVault? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +41,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        vault = DeviceVault(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         shares = ShareBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         settingsChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger, "io.easylinklabs.easylink/settings"
@@ -197,6 +199,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         multicastRequested = false
         updateLock()
+        vault?.close()
+        vault = null
         shares?.close()
         shares = null
         settingsChannel?.setMethodCallHandler(null)

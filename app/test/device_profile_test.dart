@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:easylink/device_profile.dart';
 import 'package:easylink/native_job.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _library = String.fromEnvironment('EASYLINK_TEST_CORE');
@@ -30,6 +31,7 @@ Future<Event> _resolve(Event? stored) async => stored == null
     : {'type': 'fileIdentityChecked', 'fingerprint': _own};
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory support;
   late Map<String, String> vault;
 
@@ -56,6 +58,47 @@ void main() {
 
   Future<bool> trust(DeviceProfile profile, String fingerprint) =>
       profile.trust(fingerprint: fingerprint, alias: '同名电脑', icon: 'laptop');
+
+  test('Android vault read-back, identity restore and failed unlock', () async {
+    const channel = MethodChannel('io.easylinklabs.easylink/deviceVault');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    bool locked = false;
+    int identityWrites = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (locked) throw PlatformException(code: 'unavailable');
+      final key = call.arguments['key'] as String;
+      if (call.method == 'read') return vault[key];
+      expect(call.method, 'write');
+      if (key.endsWith('.identity.v1')) identityWrites++;
+      vault[key] = call.arguments['value'] as String;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    Future<DeviceProfile> start() async {
+      final result = DeviceProfile.forTesting(
+        directory: () async => support,
+        android: channel,
+        storage: const FlutterSecureStorage(),
+        resolve: _resolve,
+      );
+      await result.initialize();
+      addTearDown(result.dispose);
+      return result;
+    }
+
+    final first = await start();
+    expect(first.persistent, isTrue);
+    expect(await trust(first, _peer), isTrue);
+    final next = await start();
+    expect(next.fingerprint, first.fingerprint);
+    expect(next.isTrusted(_peer), isTrue);
+    locked = true;
+    final fallback = await start();
+    expect(fallback.persistent, isFalse);
+    expect(fallback.isTrusted(_peer), isFalse);
+    expect(identityWrites, 1);
+  });
 
   test(
     'a vault reporting success without persisting cannot enable trust',

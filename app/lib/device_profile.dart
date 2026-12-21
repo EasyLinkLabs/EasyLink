@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -23,10 +24,6 @@ class TrustedDevice {
 const _service = 'io.easylinklabs.easylink.files';
 const _identityKey = '$_service.identity.v1';
 const _vault = FlutterSecureStorage(
-  aOptions: AndroidOptions(
-    storageNamespace: 'EasyLinkFiles',
-    resetOnError: false,
-  ),
   iOptions: IOSOptions(
     accountName: _service,
     accessibility: KeychainAccessibility.unlocked_this_device,
@@ -46,6 +43,9 @@ const _vault = FlutterSecureStorage(
 class DeviceProfile extends ChangeNotifier {
   DeviceProfile()
     : _storage = _vault,
+      _android = Platform.isAndroid
+          ? const MethodChannel('io.easylinklabs.easylink/deviceVault')
+          : null,
       _directory = getApplicationSupportDirectory,
       _resolve = _resolveNative,
       _supported =
@@ -60,12 +60,15 @@ class DeviceProfile extends ChangeNotifier {
     required Future<Directory> Function() directory,
     Future<Event> Function(Event?)? resolve,
     NativeCore? core,
+    MethodChannel? android,
   }) : _storage = storage,
+       _android = android,
        _directory = directory,
        _resolve = resolve ?? ((stored) => _resolveNative(stored, core)),
        _supported = true;
 
   final FlutterSecureStorage _storage;
+  final MethodChannel? _android;
   final Future<Directory> Function() _directory;
   final Future<Event> Function(Event?) _resolve;
   final bool _supported;
@@ -99,6 +102,11 @@ class DeviceProfile extends ChangeNotifier {
   String get icon => _icon;
   bool get ready => _ready;
   bool get persistent => _identity != null;
+
+  // Local, non-sensitive UI diagnostics only. Never log storage values or
+  // platform exceptions, which could include credentials or filesystem paths.
+  String _stage = 'unavailable';
+  String get storageState => persistent ? 'ready' : _stage;
   String? get fingerprint => _identity?['fingerprint'] as String?;
 
   /// Contains a private key. Only attach to local native listen/send requests.
@@ -171,20 +179,31 @@ class DeviceProfile extends ChangeNotifier {
     }
   }
 
-  static const _limit = Duration(seconds: 6);
-  Future<String?> _read(String key) => _storage.read(key: key).timeout(_limit);
+  // Keystore initialization can be slow on first boot or under load.
+  static const _limit = Duration(seconds: 20);
+  Future<String?> _read(String key) =>
+      (_android?.invokeMethod<String>('read', {'key': key}) ??
+              _storage.read(key: key))
+          .timeout(_limit);
 
   Future<void> _save(String key, String value) async {
-    await _storage.write(key: key, value: value).timeout(_limit);
+    await (_android?.invokeMethod<void>('write', {
+              'key': key,
+              'value': value,
+            }) ??
+            _storage.write(key: key, value: value))
+        .timeout(_limit);
     // Some unsigned builds accept writes but silently lose them.
     if (await _read(key) != value) throw StateError('无法确认安全存储写入');
   }
 
   Future<void> _loadSecure() async {
     try {
+      _stage = 'read';
       final raw = await _read(_identityKey);
       if (_disposed) return;
       final stored = raw == null ? null : jsonDecode(raw) as Event;
+      _stage = stored == null ? 'generate' : 'validate';
       final result = await _resolve(stored);
       // The native core checks the stored certificate, its fingerprint and
       // private-key match. The validation response contains only the pin.
@@ -207,11 +226,17 @@ class DeviceProfile extends ChangeNotifier {
       if (stored == null) {
         // A missing read need not mean an absent item. Recheck after key
         // generation in case the vault was locked or another instance wrote.
-        if (await _storage.containsKey(key: _identityKey).timeout(_limit)) {
+        _stage = 'check';
+        final exists = _android != null
+            ? await _read(_identityKey) != null
+            : await _storage.containsKey(key: _identityKey).timeout(_limit);
+        if (exists) {
           return;
         }
+        _stage = 'commit';
         await _save(_identityKey, jsonEncode(identity));
       }
+      _stage = 'devices';
       final devices = await _loadDevices(pin);
       if (_disposed) return;
       _identity = identity;

@@ -820,7 +820,14 @@ class _FilePageState extends State<FilePage> {
 
           if (fingerprint != null) ...[
             const Divider(height: 20),
-            const Text('收件核对码 · 让发送方核对这四组字符'),
+            Semantics(
+              identifier: 'receiver-profile-${_profile.storageState}',
+              child: Text(
+                _profile.persistent
+                    ? '收件核对码 · 让发送方核对这四组字符'
+                    : '临时核对码 · 本机无法保存身份，重新开启接收时请再次核对。',
+              ),
+            ),
             ReceiverCheck(fingerprint),
             if (!_receiver.downloading && _receiver.offer == null)
               OutlinedButton.icon(
