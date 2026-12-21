@@ -11,7 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 // Tested against pubspec.yaml. Apple developer previews have a separate counter.
-const currentVersion = '0.8.1';
+const currentVersion = '0.8.2';
 const currentApplePreview = 1;
 const _repository = 'EasyLinkLabs/EasyLink';
 const _api = 'https://api.github.com/repos/$_repository/releases';
