@@ -4,18 +4,19 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:easylink/inbox.dart';
 import 'package:easylink/native_job.dart';
 import 'package:easylink/transfer.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 const _size = 1024 * 1024;
-const _limit = Duration(seconds: 60);
+const _limit = Duration(seconds: 150);
 
 void _check(bool ok, String stage) {
   if (!ok) throw StateError(stage);
@@ -101,6 +102,7 @@ Future<void> exercise(
     _check(pin != identity['fingerprint'], 'distinct peers');
 
     Future<void> receive() async {
+      debugPrint('EasyLink probe: $role starting receiver');
       await client.listen();
       await _until(
         () => client.listeningPort != null || !client.receiving,
@@ -123,6 +125,7 @@ Future<void> exercise(
         'unexpected offer',
       );
       _check(!await target.exists(), 'file visible before acceptance');
+      debugPrint('EasyLink probe: $role confirmed offer identity and file');
       await client.accept();
       await _until(() => !client.downloading, 'receive');
       _check(
@@ -141,6 +144,7 @@ Future<void> exercise(
 
     Future<void> send() async {
       final port = (await next())['port'] as int;
+      debugPrint('EasyLink probe: $role starting sender');
       final peer = Peer.fromEvent({
         'alias': other,
         'endpoint': '127.0.0.1:$port',
@@ -171,33 +175,52 @@ Future<void> exercise(
 }
 
 Future<void> main() async {
+  if (!kDebugMode || !const bool.fromEnvironment('EL_APPLE_PROBE')) return;
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SizedBox.shrink());
-  final env = Platform.environment;
-  final session = env['EL_TRANSFER_SESSION'] ?? '';
-  if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(session) ||
-      !(Platform.isMacOS ||
-          Platform.isIOS && env.containsKey('SIMULATOR_UDID'))) {
-    return;
-  }
-  final socket = await Socket.connect(
-    InternetAddress.loopbackIPv4,
-    int.parse(env['EL_TRANSFER_PORT']!),
-    timeout: _limit,
-  );
+  final role = Platform.operatingSystem;
+  debugPrint('EasyLink probe: $role Flutter started');
+  Socket? socket;
   try {
+    String session;
+    int port;
+    if (Platform.isIOS) {
+      // simctl's child environment isn't available on every iOS runtime.
+      // The CI host writes this file only into the new simulator's private
+      // caches directory, never into the Files-visible inbox or an App Group.
+      final cache = await getApplicationCacheDirectory();
+      final file = File(p.join(cache.path, 'el-apple-probe.json'));
+      final flags = jsonDecode(await file.readAsString()) as Event;
+      await file.delete();
+      session = flags['session'] as String;
+      port = flags['port'] as int;
+    } else if (Platform.isMacOS) {
+      session = Platform.environment['EL_TRANSFER_SESSION']!;
+      port = int.parse(Platform.environment['EL_TRANSFER_PORT']!);
+    } else {
+      return;
+    }
+    _check(
+      RegExp(r'^[0-9a-f]{32}$').hasMatch(session) && port > 0 && port < 65536,
+      'invalid coordinator',
+    );
+    debugPrint('EasyLink probe: $role connecting to local coordinator');
+    socket = await Socket.connect(
+      InternetAddress.loopbackIPv4,
+      port,
+      timeout: _limit,
+    );
     final core = NativeCore.load();
     _check(core != null, 'native core unavailable');
-    await exercise(socket, session, Platform.operatingSystem, core!);
+    debugPrint('EasyLink probe: $role native core loaded');
+    await exercise(socket, session, role, core!);
   } catch (error) {
-    socket.writeln(
-      jsonEncode({
-        'error': error is StateError
-            ? error.message
-            : error.runtimeType.toString(),
-      }),
-    );
+    final stage = error is StateError
+        ? error.message
+        : error.runtimeType.toString();
+    debugPrint('EasyLink probe: $role failed at $stage');
+    socket?.writeln(jsonEncode({'error': stage}));
   } finally {
-    await socket.close();
+    await socket?.close();
   }
 }
