@@ -34,24 +34,34 @@ SetupIconFile=..\app\windows\runner\resources\app_icon.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=no
+UsePreviousLanguage=no
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 #if HasChinese
 Name: "zhCN"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#else
+Name: "zhCN"; MessagesFile: "compiler:Default.isl,windows_zh_CN.isl"
 #endif
+
+[Messages]
+en.ReadyLabel1=Install [name] for all users. This will not start a video feed.
+zhCN.ReadyLabel1=为所有用户安装 [name]。安装后不会自动开启摄像头。
+en.FinishedLabelNoIcons=[name] is installed. Return to EasyLink, allow camera use on your phone when pairing and start the virtual camera on your PC.
+zhCN.FinishedLabelNoIcons=[name] 已安装。请返回易连，配对时在手机上勾选「允许用作电脑摄像头」，再在电脑上开启虚拟摄像头。
+en.ConfirmUninstall=Remove %1 for all users? EasyLink and your files will be kept.
+zhCN.ConfirmUninstall=确定为所有用户卸载 %1 吗？易连主程序和文件会保留。
 
 [CustomMessages]
 Unsupported=EasyLink Camera requires Windows 11 x64.
 Location=EasyLink Camera requires its fixed, non-redirected Program Files location.
 Conflict=An existing registration or folder is not managed by EasyLink Camera. Nothing was changed.
 Busy=Stop EasyLink Camera and close video applications before continuing.
-#if HasChinese
 zhCN.Unsupported=EasyLink Camera 仅支持 Windows 11 x64。
 zhCN.Location=请使用原安装包和默认安装位置。组件不支持更改目录或使用目录链接。
 zhCN.Conflict=已有其他程序使用此注册或安装目录，未做修改。请联系管理员检查。
 zhCN.Busy=请先关闭虚拟摄像头，并退出正在使用它的会议应用。
-#endif
 
 [Files]
 Source: "{#Camera}\build\Release\EasyLinkCameraSource.dll"; DestDir: "{app}"; Flags: ignoreversion

@@ -2,6 +2,16 @@
 
 [官网一键下载](https://easylinklabs.github.io/EasyLink-Web/) · [版本记录](https://github.com/EasyLinkLabs/EasyLink/releases)
 
+## 安装与更新
+
+两台设备各安装一次。官网会按本机系统推荐下载，给另一台设备下载时可手动选择平台。用「新手指南与自检」检查网络，按步骤试发文件。传文件无需管理员权限和音视频组件。
+
+从 v0.8 起，在「本机设置 → 版本与更新」可以手动检查，也可开启「启动时检查更新」。默认关闭。检查访问 GitHub 的公开发布接口，GitHub 会收到正常的网络请求和 IP 地址。易连不会附带你设置的设备名称、指纹、文件或传输记录。自动检查失败不会打断使用。「稍后再看」仅关闭本次提示，「跳过此版本」保存在本机，仍可手动检查。
+
+- Android 与 Windows 使用主发布通道，苹果开发版单独比较版本。升级不会自动执行安装程序。下载前先确认有足够空间，保存后结束正在进行的传输，再手动安装。
+- 安卓在本机临时目录核对 GitHub 提供的 SHA-256、长度，再检查包名、版本名称、递增构建号和当前签名。通过后系统才会询问保存位置。签名不一致时停止升级。请按下方备份说明处理，切勿直接卸载。
+- Windows 当前通过官网手动下载。启用发布者指纹的版本会在保存前检查 SHA-256、Windows 签名有效性和证书指纹。苹果开发版仅提供更新提醒和官网说明。签名状态见[签名配置](SIGNING.md)。
+
 ## 获取测试包
 
 在官网点击对应设备的下载按钮，或直接从下表下载。无需账号。
@@ -68,16 +78,16 @@ Get-FileHash -Algorithm SHA256 .\EasyLink-Android.apk
 - 在临时目录静默安装主程序，检查应用、通信核心、Flutter 文件以及组件安装包的摘要，确认此时没有安装系统组件。主仓库 main 分支使用一次性 Windows Server 2025 托管运行器额外执行 [组件测试](tool/test_camera_installer.ps1)，检查固定路径、COM 注册、覆盖更新、拒绝冲突与独立卸载。测试不启动摄像头，不代表 Windows 11 真机或会议通话验收通过。
 - 发布前在独立的 Android 15 x86_64 模拟器中安装本次构建的 APK。测试任务校验附件来源、SHA-256 和 APK 签名，检查预览入口无需授权，再由 Linux 测试发送端通过 ADB 转发的本地连接发送 1 MiB 合成文件。安卓确认接收，从收件箱另存到系统文件夹，核对导出内容。强制退出并重启后，再检查记录是否保留、接收默认关闭、设备指纹是否一致。该测试的临时环境与签名任务互相隔离。
 - [构建工作流](.github/workflows/build.yml) 完成后会触发[发布工作流](.github/workflows/release.yml)。仅接受本仓库 main 分支由推送或手动运行产生的成功构建。发布任务不执行产物，只下载同一构建中的两个固定名称文件，核对 SHA-256 和包内容。发布前检查 APK 包名、构建号与签名，读取实际版本号及公开证书指纹，结合对应的签名任务结果生成发布说明。证书指纹用于核对签名身份，附件摘要用于核对下载内容。
-- 验证通过后，先上传 APK、EXE 和校验清单到草稿，再一并公开为最新版本。例如 v0.3.0 的标签仍为 build-N，N 为构建工作流的运行编号，同时作为 Android 版本代码和 Windows 程序版本的第 4 段。测试阶段也使用公开的 Latest 发布，以便官网固定直链始终指向可下载的成对文件。请勿手动把缺少上述文件的版本设为 Latest。
-- 需要补发时，在 Actions 里选择 Publish EasyLink installers，输入仍有产物的成功构建的运行 ID（构建记录 URL 的末尾数字）。已公开的相同或更高构建编号不会被覆盖。若需要重新打包，请发起一次新构建。Actions 原始产物保留 30 天，Release 附件独立保存。
-- [Windows 生命周期测试](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/windows.yml)额外检查真实窗口、同版本覆盖安装与卸载。[Android 模拟器测试](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/android.yml)在独立临时主机使用公开 APK。真机间的文件收发、硬件与系统权限仍需单独验收。
+- 验证通过后，先上传 APK、EXE 和校验清单到草稿，再一并公开为最新版本。从 v0.8.0 起使用版本标签（如 `v0.8.0`）。发布标题保留 build-N，N 为构建工作流的运行编号，同时作为 Android 版本代码和 Windows 程序版本的第 4 段。旧版仍使用 build-N 标签。测试阶段也使用公开的 Latest 发布，以便官网固定直链始终指向可下载的成对文件。请勿手动把缺少上述文件的版本设为 Latest。
+- 需要补发时，在 Actions 里选择 Publish EasyLink installers，输入仍有产物的成功构建的运行 ID（构建记录 URL 的末尾数字）。已经公开的版本不会被覆盖。发布后如需修正，先同步递增 `app/pubspec.yaml` 和 `app/lib/update_service.dart` 中的三段版本号，再发起新构建。再次发布相同版本的苹果开发包时，还需递增 `currentApplePreview` 和开发版标签末尾的序号。Actions 原始产物保留 30 天，Release 附件独立保存。
+- [Windows 生命周期测试](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/windows.yml)额外检查真实窗口、从 v0.7 升级、同版本覆盖安装与卸载。[Android 模拟器测试](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/android.yml)在独立临时主机使用公开 APK。真机间的文件收发、硬件与系统权限仍需单独验收。
 
 ### 发布草稿创建失败时
 
 如果 `Publish EasyLink installers` 已核对产物，在创建草稿时收到 HTTP 403，先确认工作流保留 `contents: write` 且组织允许发布。检查构建期间是否有其他工作流变更。不要把旧构建附到新的 main 提交上，也不要移动已有标签。
 
 1. 在构建记录中核对仓库、分支 main、成功状态、运行编号 N 和完整提交 SHA。若相同或更高编号已公开，停止补发。
-2. 有发布权限的维护者可以为该 SHA 建立 `build-N` 标签，使用相同的 SHA 作为目标创建空的发布草稿。已有同名标签或草稿时先核对目标。若不一致，停止并排查。此时保留上一个 Latest。
+2. 有发布权限的维护者可以为该 SHA 建立匹配应用版本的标签（如 `v0.8.0`），使用相同的 SHA 作为目标创建空的发布草稿。已有同名标签或草稿时先核对目标。若不一致，停止并排查。此时保留上一个 Latest。
 3. 重新运行失败的发布任务。它会重新验证本次构建、检查草稿目标、上传并核对三份附件，全部完成后再公开。最后从官网两处按钮下载，核对版本与 SHA-256。无需向工作流添加个人令牌。
 
 ## 签名和 Apple 构建
@@ -86,6 +96,6 @@ Get-FileHash -Algorithm SHA256 .\EasyLink-Android.apk
 
 [Apple 构建](.github/workflows/apple.yml)与官网两个安装包相互独立。macOS 临时签名应用、iPhone 未签名应用和模拟器应用仅用于开发验证，保留 14 天。iPhone 真机需要匹配的开发团队、共享容器和描述文件。分发 Mac 应用还需 Developer ID 和公证。详见 [Apple 构建步骤](NATIVE.md)。
 
-v0.6 增加了苹果平台的开发测试。iPhone 端支持在易连内选择照片、接收后预览、另存和分享，Mac 端可在 Finder 定位收件。Mac 系统设备需要签名扩展和独立的音频组件。Actions 的临时签名包不包含可启用的系统扩展和音频驱动，[官网苹果专区](https://easylinklabs.github.io/EasyLink-Web/#apple)提供 Mac 临时签名 ZIP 和需开发者签名的 iOS IPA。
+v0.6 增加了苹果平台的开发测试。iPhone 端支持在易连内选择照片、接收后预览、另存和分享，Mac 端可在 Finder 定位收件。Mac 系统设备需要签名扩展和独立的音频组件。Actions 的临时签名包不包含可启用的系统扩展和音频驱动，[官网苹果专区](https://easylinklabs.github.io/EasyLink-Web/#apple)提供 Mac 临时签名 DMG、ZIP 和需开发者签名的 iOS IPA。
 
 [苹果设备使用指南](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/apple.md) · [Apple 双向传输检查](.github/workflows/apple-transfer.yml) · [开发者签名与公证](SIGNING.md)

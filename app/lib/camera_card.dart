@@ -16,14 +16,27 @@ class CameraCard extends StatelessWidget {
   final bool ready;
 
   Future<void> _setup(BuildContext context, bool install) async {
+    final repair =
+        install &&
+        (camera.status?.installed == true ||
+            camera.status?.canUninstall == true);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(install ? '安装虚拟摄像头？' : '卸载组件？'),
+        scrollable: true,
+        title: Text(
+          !install
+              ? '卸载组件？'
+              : repair
+              ? '更新或修复摄像头？'
+              : '安装虚拟摄像头？',
+        ),
         content: Text(
           install
-              ? 'Windows 会请求管理员权限，为这台电脑安装 EasyLink Camera。组件只在你开启时提供画面。当前测试组件尚未签名，请核对来源。不安装也能传文件和预览。'
-              : '将从这台电脑移除 EasyLink Camera。其他用户也会受影响。请先退出正在使用它的会议应用。',
+              ? '${repair ? '请先关闭虚拟摄像头和会议软件。' : '只传文件或看预览可以取消。'}'
+                    'Windows 会请求管理员权限，为这台电脑上的所有用户安装 EasyLink Camera。\n\n'
+                    '组件未签名。请核对来源，若系统拦截请取消，不要关闭安全保护。安装后仍需手机授权和电脑手动开启。'
+              : '请先让其他用户停止使用摄像头并退出会议软件。Windows 会请求管理员权限，从整台电脑移除 EasyLink Camera。传文件和预览不受影响。',
         ),
         actions: [
           TextButton(
@@ -32,7 +45,13 @@ class CameraCard extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(install ? '继续安装' : '确认卸载'),
+            child: Text(
+              !install
+                  ? '确认卸载'
+                  : repair
+                  ? '继续修复'
+                  : '继续安装',
+            ),
           ),
         ],
       ),
@@ -48,6 +67,8 @@ class CameraCard extends StatelessWidget {
     final status = camera.status;
     final installed = status?.installed == true;
     final live = camera.phase == CameraPhase.live;
+    // A managed uninstall record can survive a missing or unusable DLL.
+    final incomplete = !installed && status?.canUninstall == true;
     final description = switch (camera.phase) {
       CameraPhase.checking => '正在检查摄像头组件…',
       CameraPhase.setup => '请完成 Windows 管理员授权和组件操作。',
@@ -57,13 +78,16 @@ class CameraCard extends StatelessWidget {
       CameraPhase.idle when status == null => '暂时无法读取组件状态。',
       CameraPhase.idle when !status!.supported =>
         '此功能需要 Windows 11 x64 和媒体功能包。仍可在易连内预览。',
-      CameraPhase.idle when !installed =>
-        status!.canInstall
-            ? '想在会议中用手机摄像头？首次使用需管理员安装组件，之后每次通话单独开启。'
-            : '未找到可信的组件安装包。请从官网下载并安装完整的 Windows 版易连。',
-      CameraPhase.idle when allowed == null => '组件已安装。配对时请在手机上勾选「允许用作电脑摄像头」。',
       CameraPhase.idle when allowed == false =>
         '仅在易连中预览。如需用于会议，请重新配对并在手机上勾选「允许用作电脑摄像头」。',
+      CameraPhase.idle when incomplete && status!.canInstall =>
+        '检测到已安装的组件暂不可用。先退出会议软件，再点「更新或修复」。若仍有问题，可卸载组件后重装。',
+      CameraPhase.idle when !installed =>
+        status!.canInstall
+            ? '只传文件或看预览可跳过。要在会议中使用手机画面，需先由管理员安装一次摄像头组件。'
+            : '未找到可信的组件安装包。请从官网下载并安装完整的 Windows 版易连。',
+      CameraPhase.idle when allowed == null =>
+        '组件已安装，无需重复安装。配对时请在手机上勾选「允许用作电脑摄像头」。',
       CameraPhase.idle when !ready => '手机已授权。收到实时画面后可以开启。',
       CameraPhase.idle => '开启后，有相机权限的其他应用可使用这路画面。输出为 720p，不含声音。',
     };
@@ -108,12 +132,13 @@ class CameraCard extends StatelessWidget {
               ),
             ] else if (camera.idle) ...[
               if (status?.supported == true &&
+                  allowed != false &&
                   !installed &&
                   status!.canInstall) ...[
                 const SizedBox(height: 12),
                 FilledButton.tonal(
                   onPressed: () => _setup(context, true),
-                  child: const Text('安装虚拟摄像头'),
+                  child: Text(incomplete ? '更新或修复' : '安装虚拟摄像头'),
                 ),
               ] else if (status?.supported == true &&
                   installed &&
@@ -126,7 +151,8 @@ class CameraCard extends StatelessWidget {
                   label: const Text('开启虚拟摄像头'),
                 ),
               ],
-              if (allowed == null || camera.message != null || !installed)
+              if (allowed != false &&
+                  (allowed == null || camera.message != null || !installed))
                 Wrap(
                   spacing: 4,
                   children: [

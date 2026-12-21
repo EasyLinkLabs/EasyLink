@@ -86,28 +86,40 @@ Future<void> _open(BuildContext context, String link) async {
   );
 }
 
-Future<void> _instructions(BuildContext context) {
-  return showDialog<void>(
+Future<void> _instructions(
+  BuildContext context,
+  WindowsMicrophone microphone,
+) async {
+  final installed = microphone.device != MicrophoneDevice.missing;
+  final check = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
       scrollable: true,
-      title: const Text('首次设置电脑麦克风'),
+      title: Text(installed ? '检查会议麦克风' : '首次设置电脑麦克风'),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '只在易连内试听可以跳过。会议输入需要单独安装第三方 VB-CABLE 标准版。它由 VB-Audio 提供，按厂商许可使用，支持捐赠。',
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            '1. 从 VB-Audio 官网下载 Windows 标准版，解压全部文件。核对来源后，以管理员身份运行 VBCABLE_Setup_x64.exe，点 Install Driver 并按提示重启电脑。',
-          ),
+          if (installed)
+            const Text(
+              '1. 已有 VB-CABLE 时无需重复安装。在「更多声音设置」中确认 CABLE Input 和 CABLE Output 都已启用。',
+            )
+          else ...[
+            const Text(
+              '仅试听可跳过。会议收音需要单独安装第三方非开源软件 VB-CABLE 标准版，按 VB-Audio 的许可使用。',
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              '1. 从官网下载 Windows 标准版并完整解压。核对发布者后，以管理员身份运行 VBCABLE_Setup_x64.exe，点 Install Driver 后重启。若系统拦截请取消。',
+            ),
+          ],
           const SizedBox(height: 12),
           const Text(
             '2. 打开 Windows 声音设置，确保默认输出和默认通信输出是耳机或扬声器。请勿把电脑声音送到 CABLE Input。',
           ),
           const SizedBox(height: 12),
-          const Text('3. 回到易连点「重新检测」。手机允许、电脑开启后，在会议软件的麦克风列表选择 CABLE Output。'),
+          const Text(
+            '3. 点「重新检测」。配对时手机勾选「允许用作电脑麦克风」，电脑关闭试听后点「开启虚拟麦克风」。会议麦克风选 CABLE Output，扬声器选耳机。',
+          ),
           const SizedBox(height: 12),
           const Text('不再使用时，请退出音频应用，通过 VB-CABLE 安装程序移除驱动。卸载易连会保留它。'),
           const SizedBox(height: 8),
@@ -124,13 +136,18 @@ Future<void> _instructions(BuildContext context) {
         ],
       ),
       actions: [
-        FilledButton(
+        TextButton(
           onPressed: () => Navigator.of(dialog).pop(),
           child: const Text('知道了'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialog).pop(true),
+          child: const Text('重新检测'),
         ),
       ],
     ),
   );
+  if (check == true && context.mounted) await microphone.check();
 }
 
 class MicrophoneCard extends StatelessWidget {
@@ -255,7 +272,14 @@ class MicrophoneCard extends StatelessWidget {
                 Wrap(
                   spacing: 4,
                   children: [
-                    if (state.device == MicrophoneDevice.defaultOutput)
+                    if (switch (state.device) {
+                      MicrophoneDevice.defaultOutput ||
+                      MicrophoneDevice.incompatible ||
+                      MicrophoneDevice.ambiguous ||
+                      MicrophoneDevice.format ||
+                      MicrophoneDevice.unavailable => true,
+                      _ => false,
+                    })
                       TextButton(
                         onPressed: () => _open(context, 'ms-settings:sound'),
                         child: const Text('打开声音设置'),
@@ -264,7 +288,7 @@ class MicrophoneCard extends StatelessWidget {
                         (state.device != MicrophoneDevice.ready ||
                             allowed == null))
                       TextButton(
-                        onPressed: () => _instructions(context),
+                        onPressed: () => _instructions(context, state),
                         child: const Text('查看安装步骤'),
                       ),
                     TextButton(

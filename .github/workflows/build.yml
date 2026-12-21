@@ -110,6 +110,7 @@ jobs:
           flutter build apk --release --no-pub --target-platform android-arm64,android-x64 --build-number="$GITHUB_RUN_NUMBER"
           mkdir -p ../dist
           cp build/app/outputs/flutter-apk/app-release.apk ../dist/EasyLink-Android.apk
+          (cd android && ./gradlew :app:testReleaseUnitTest -Ptarget-platform=android-arm64,android-x64)
       - name: Verify Android signature and packaged libraries
         if: matrix.target == 'Android'
         working-directory: EasyLink/dist
@@ -149,12 +150,15 @@ jobs:
       - name: Build Windows x64 release bundle
         if: matrix.target == 'Windows'
         working-directory: EasyLink
+        env:
+          PUBLISHER_PIN: ${{ vars.WINDOWS_PUBLISHER_SHA256 }}
         run: |
+          if ($env:PUBLISHER_PIN -and $env:PUBLISHER_PIN -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid publisher SHA-256 pin' }
           python tool/build_core.py windows --release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:EASYLINK_CAMERA_SETUP_SHA256 = (Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/EasyLinkCameraSetup.exe').Hash
           cd app
-          flutter build windows --release --no-pub --build-number=$env:GITHUB_RUN_NUMBER
+          flutter build windows --release --no-pub --build-number=$env:GITHUB_RUN_NUMBER "--dart-define=EASYLINK_PUBLISHER_SHA256=$env:PUBLISHER_PIN"
       - name: Bundle Visual C++ runtime and compile installer
         if: matrix.target == 'Windows'
         working-directory: EasyLink

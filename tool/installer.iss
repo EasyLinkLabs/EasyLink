@@ -25,6 +25,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\EasyLink
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
 DisableProgramGroupPage=yes
 Uninstallable=yes
 UninstallDisplayIcon={app}\easylink.exe
@@ -34,12 +36,30 @@ SetupIconFile=..\app\windows\runner\resources\app_icon.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=no
+UsePreviousLanguage=no
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 #if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
 Name: "zhCN"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#else
+Name: "zhCN"; MessagesFile: "compiler:Default.isl,windows_zh_CN.isl"
 #endif
+
+[Messages]
+en.ConfirmUninstall=Remove %1 for this user?%n%nEasyLink Camera and VB-CABLE are managed separately and will not be removed.
+zhCN.ConfirmUninstall=确定为当前用户卸载 %1 吗？%n%n如已安装 EasyLink Camera 或 VB-CABLE，需单独卸载这些组件。
+
+[CustomMessages]
+en.FirstInstall=Install EasyLink %1 for this user.
+zhCN.FirstInstall=为当前用户安装 EasyLink %1。
+en.ExistingInstall=EasyLink %1 is installed. Finish transfers and exit EasyLink before installing %2. Your settings will be kept.
+zhCN.ExistingInstall=已安装 EasyLink %1。请先完成传输并退出易连，再安装 %2。原有设置会保留。
+en.TransferOnly=File transfer and preview are ready after setup. No camera or audio driver will be installed.
+zhCN.TransferOnly=装好即可传文件和预览。此处不会安装摄像头组件或音频驱动。
+en.MeetingHelp=For meetings on Windows 11 x64, open the audio/video preview page in EasyLink to set up the camera or microphone separately.
+zhCN.MeetingHelp=想在会议中使用手机？在 Windows 11 x64 上打开易连的「音视频预览」，按需设置摄像头和麦克风。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -59,3 +79,18 @@ Name: "{userdesktop}\EasyLink"; Filename: "{app}\easylink.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\easylink.exe"; Description: "{cm:LaunchProgram,EasyLink}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo,
+  MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  Previous: String;
+begin
+  if GetVersionNumbersString(ExpandConstant('{app}\easylink.exe'), Previous) then
+    Result := FmtMessage(CustomMessage('ExistingInstall'), [Previous, '{#BuildVersion}'])
+  else
+    Result := FmtMessage(CustomMessage('FirstInstall'), ['{#BuildVersion}']);
+  Result := Result + NewLine + NewLine + CustomMessage('TransferOnly') +
+    NewLine + CustomMessage('MeetingHelp') + NewLine + NewLine + MemoDirInfo;
+  if MemoTasksInfo <> '' then Result := Result + NewLine + NewLine + MemoTasksInfo;
+end;

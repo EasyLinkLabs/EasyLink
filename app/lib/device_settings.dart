@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'device_profile.dart';
+import 'updates.dart';
 import 'workspace.dart';
 
 String shortCode(String value) => [
@@ -30,9 +31,11 @@ class DeviceSettings extends StatefulWidget {
     super.key,
     required this.profile,
     required this.editable,
+    this.onGettingStarted,
   });
   final DeviceProfile profile;
   final bool editable;
+  final VoidCallback? onGettingStarted;
   @override
   State<DeviceSettings> createState() => _DeviceSettingsState();
 }
@@ -166,6 +169,17 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                       onPressed: _saving ? null : _save,
                       child: const Text('保存设置'),
                     ),
+                  const Divider(height: 40),
+                  if (widget.onGettingStarted != null)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      enabled: !_saving,
+                      leading: const Icon(Icons.help_outline_rounded),
+                      title: const Text('新手指南与自检'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: widget.onGettingStarted,
+                    ),
+                  const UpdateSettings(),
                   const Divider(height: 40),
                   Text('文件传输身份', style: title),
                   const SizedBox(height: 8),

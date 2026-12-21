@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'device_profile.dart';
 import 'device_settings.dart';
+import 'getting_started.dart';
 import 'history.dart';
 import 'folder_package.dart';
 import 'history_view.dart';
@@ -19,6 +20,7 @@ import 'media.dart';
 import 'pairing.dart';
 import 'shared_files.dart';
 import 'transfer.dart';
+import 'updates.dart';
 
 export 'transfer.dart' show sizeLabel;
 
@@ -51,11 +53,13 @@ class FilePage extends StatefulWidget {
     this.sender,
     this.receiver,
     this.profile,
+    this.guidePreference = const GuidePreference(),
   });
   // The page owns and disposes its controllers, including test fixtures.
   final Transfer? sender;
   final Transfer? receiver;
   final DeviceProfile? profile;
+  final GuidePreference guidePreference;
   final FilePicker pickFiles;
 
   @override
@@ -76,6 +80,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Section _section = Section.files;
   bool _discovery = false;
   bool _hasScanned = false;
+  bool _showHint = false;
   String? _hiddenTx;
   String? _hiddenRx;
 
@@ -95,6 +100,28 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (_transfer.available && !_transfer.sending && !_hasScanned) _search();
   }
 
+  Future<void> _loadHint() async {
+    final show = await widget.guidePreference.showHint();
+    if (mounted && show) setState(() => _showHint = true);
+  }
+
+  void _dismissHint() {
+    setState(() => _showHint = false);
+    unawaited(widget.guidePreference.dismiss());
+  }
+
+  void _guide() {
+    if (_showHint) _dismissHint();
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => GettingStarted(
+          coreAvailable: _transfer.available && _receiver.available,
+        ),
+      ),
+    );
+  }
+
   void _search() {
     if (!_transfer.available || _transfer.sending || _transfer.scanning) return;
     _hasScanned = true;
@@ -111,6 +138,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         builder: (_) => DeviceSettings(
           profile: _profile,
           editable: !_receiver.receiving && !_locked && !_accepting,
+          onGettingStarted: _guide,
         ),
       ),
     );
@@ -326,6 +354,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _transfer.addListener(_changed);
     unawaited(_initialize());
+    unawaited(_loadHint());
     _receiver.addListener(_changed);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -582,6 +611,17 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   const SizedBox(height: 18),
                 ],
                 if (offer != null) _incoming(offer),
+                if (!_preview &&
+                    offer == null &&
+                    !selected &&
+                    !_receiver.receiving) ...[
+                  if (_showHint)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: GuideHint(onOpen: _guide, onDismiss: _dismissHint),
+                    ),
+                  const UpdateNotice(),
+                ],
                 if (_receiver.status != null &&
                     offer == null &&
                     _receiver.status != _hiddenRx &&

@@ -66,6 +66,8 @@ python3 -I tool/android_signing.py upload /private/keys/release
 
 Windows 运行器使用 PowerShell Authenticode 和 SHA-256 为最终的 `EasyLink-Setup-x64.exe` 签名，检查签名状态为 Valid 且签名证书指纹匹配。证书链须受运行器信任。此配置不向受信任根写入证书，不为安装后的程序文件和驱动另行签名，不处理仅限硬件或云端使用的不可导出私钥。未使用时间戳服务，证书过期后签名验证可能失败。发布者签名也不保证消除 SmartScreen 提示。
 
+客户端内保存 Windows 更新包还需把同一张发布者证书的公开 SHA-256 指纹填入仓库变量 `WINDOWS_PUBLISHER_SHA256`（64 位小写十六进制）。构建时该公开值会写入客户端。不要在仓库变量中存放私钥、口令或 PFX。客户端仅在下载内容、系统 Authenticode 信任状态和指定发布者证书都符合时询问保存位置，不会自动运行安装程序。未设指纹时引导到官网。更换证书时旧客户端会拒绝新证书，需通过独立可信渠道核对并手动升级。
+
 #### Windows 11 摄像头组件
 
 - v0.4 和 v0.5 的 `EasyLinkCameraSetup.exe`、`EasyLinkCameraSource.dll` 和 `EasyLinkCameraControl.exe` 均未单独签名。即便启用主安装程序签名，组件安装时 Windows 仍可能显示未知发布者或阻止执行。请勿关闭系统保护。正式分发前须分别签名并验证组件文件、组件安装包和主程序，再给最终安装包签名。组件安装包签名必须先于客户端固化其摘要。
@@ -89,9 +91,9 @@ v0.5 仅在用户自行安装 [VB-Audio 官方标准版 VB-CABLE](https://vb-aud
 - 两个指纹都使用对应公开证书 DER 的 SHA-256 摘要，填写 64 个十六进制字符，去除空格与冒号。不要填写私钥库文件或安装包的摘要。
 - 独立检查发布包时，可运行 `apksigner verify --print-certs EasyLink-Android.apk` 或 PowerShell 的 `Get-AuthenticodeSignature .\EasyLink-Setup-x64.exe`。请与维护者保管的可信证书信息对照，勿使用短期保留的 `staging-*` 中间产物分发。
 
-## v0.6 的 Mac 签名、摄像头和麦克风
+## Apple 签名与分发
 
-[Apple 编译工作流](.github/workflows/apple.yml) 没有发布签名权限。它只打包临时签名的 Mac 应用、未签名的 iPhone 真机应用和模拟器应用。只有准备好 Apple Developer 团队、证书、描述文件、公证和真实系统验收环境后，才能分发对应平台的安装包。
+[Apple 编译工作流](.github/workflows/apple.yml) 没有发布签名权限。它打包临时签名的 Mac 应用（DMG 与 ZIP）、未签名的 iPhone 真机应用和模拟器应用。预览 DMG 只有应用及「应用程序」快捷方式，不含系统扩展、麦克风安装包或公证票据。只有准备好 Apple Developer 团队、证书、描述文件、公证和真实系统验收环境后，才能分发对应平台的安装包。
 
 ### 维护者在 Mac 上构建
 
@@ -120,6 +122,7 @@ bash tool/mac_package.sh \
 
 ```sh
 set -e
+repo="$(pwd -P)"
 cd "$OUTPUT"
 xcrun notarytool submit EasyLink-Mac-notary.zip --keychain-profile "$NOTARY_PROFILE" --wait
 xcrun notarytool submit EasyLinkMicrophone.pkg --keychain-profile "$NOTARY_PROFILE" --wait
@@ -132,7 +135,32 @@ pkgutil --check-signature EasyLinkMicrophone.pkg
 spctl --assess --type execute --verbose=4 EasyLink.app
 spctl --assess --type install --verbose=4 EasyLinkMicrophone.pkg
 ditto -c -k --keepParent EasyLink.app EasyLink-Mac.zip
-shasum -a 256 EasyLink-Mac.zip EasyLinkMicrophone.pkg
+bash "$repo/tool/mac_dmg.sh" distribution EasyLink.app EasyLink-Mac.dmg
+xcrun notarytool submit EasyLink-Mac.dmg --keychain-profile "$NOTARY_PROFILE" --wait
+xcrun stapler staple EasyLink-Mac.dmg
+xcrun stapler validate EasyLink-Mac.dmg
+codesign --verify --strict EasyLink-Mac.dmg
+spctl --assess --type open --context context:primary-signature --verbose=4 EasyLink-Mac.dmg
+shasum -a 256 EasyLink-Mac.dmg EasyLink-Mac.zip EasyLinkMicrophone.pkg
 ```
 
-请保留新生成的附票 ZIP。公证前的 ZIP 仅用于提交。最终验收需在干净的 Mac 上依次检查 Gatekeeper、拒绝授权、更新、激活、移除、重启、断网、跨用户隔离及会议应用实际收音和画面。任何失败都应保留保护设置，停止分发。开发构建的自动检查不等于已取得 Apple 签名或公证。
+[DMG 工具](tool/mac_dmg.sh)的 distribution 模式只接受已通过 Gatekeeper 并附有公证票据的 Developer ID 应用。请在仓库根目录开始执行上述命令，保持 TEAM_ID 和 APPLICATION_IDENTITY 已导出。脚本用同一团队的 Developer ID Application 签署磁盘映像，只读挂载并重新核验应用。它不会上传文件。单独提交 DMG 并附票后，文件摘要会改变，请以最后一行的结果为准。保留已附票应用生成的 ZIP，公证前的 ZIP 仅用于提交。
+
+最终验收需在干净的 Mac 上依次检查 Gatekeeper、拒绝授权、更新、激活、移除、重启、断网、跨用户隔离及会议应用实际收音和画面。任何失败都应保留保护设置，停止分发。开发构建的自动检查不等于已取得 Apple 签名或公证。
+
+### iPhone 与 TestFlight
+
+公开的 `EasyLink-iOS-unsigned.ipa` 不能直接安装，也不能上传到 TestFlight。需要 Apple Developer Program 成员资格、App Store Connect 中的应用记录，以及一台装好受支持 Xcode 的 Mac。操作前确认应用的版本与构建号，重复提交同一版本时递增 `app/pubspec.yaml` 中加号后的构建号，并保留归档和调试符号。
+
+1. 在同一开发团队注册 `io.easylinklabs.easylink` 与 `io.easylinklabs.easylink.share`。为 Runner 和 EasyLinkShare 同时启用 App Groups 并选中 `group.io.easylinklabs.easylink`。两个目标各自使用独立钥匙串组。当前导出工具按 App ID 前缀与团队 ID 相同的配置校验。
+2. 按 [iOS 构建步骤](NATIVE.md)准备真机 Release 依赖和核心。在 Xcode 打开 `app/ios/Runner.xcworkspace`，两个目标均选择同一个 Team 和自动管理签名。在本机预备好开发、Apple Distribution 身份与匹配的描述文件。先在真机验证扫码、收发、从「照片」或「文件」分享到易连，以及主程序能读取分享列表。
+3. 选择 Runner 和通用 iOS 真机目标，执行 Product → Archive。在 Organizer 中找到归档并用 Show in Finder 获取路径。回到仓库根目录，设置 `ARCHIVE` 为本次生成的 .xcarchive 路径，`TEAM_ID` 为团队 ID，`OUTPUT` 为仓库外已存在的私有目录。目标 IPA 文件必须尚不存在。
+
+```sh
+python3 -B tool/apple_testflight.py export "$ARCHIVE" "$TEAM_ID" "$OUTPUT/EasyLink-TestFlight.ipa"
+shasum -a 256 "$OUTPUT/EasyLink-TestFlight.ipa"
+```
+
+[导出工具](tool/apple_testflight.py)只在本机调用 Xcode 的 `app-store-connect` 导出，保留归档中的版本号。它复核归档和导出包内的签名、双目标标识、版本号、团队、共享容器与钥匙串组，并核对导出包的调试权限及主应用的 TestFlight 权限。工具不会申请新权限、上传应用或发放测试邀请。缺少签名配置时请在 Xcode 中修正并重新归档。
+
+确认隐私申报、出口合规及真机验收后，由有发布权限的人员使用 Transporter 上传已核验的 IPA。等 App Store Connect 完成处理，再在 TestFlight 选择测试组。外部测试可能需要 Beta App Review。仅在邀请已经生效后才向用户提供安装入口。

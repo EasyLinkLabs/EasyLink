@@ -84,9 +84,22 @@ $alternate = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString('N'))
 Invoke-CameraPackage $package "/DIR=`"$alternate`"" -Reject
 if (Test-Path -LiteralPath $alternate) { throw 'Custom install path was not rejected.' }
 Assert-NoComponent
-Invoke-CameraPackage $package
+Invoke-CameraPackage $package '/LANG=zhCN'
 Assert-Installed
-Invoke-CameraPackage $package
+# A meeting app may still be reading the DLL. Refuse an in-place update
+# until the handle is released, without loading or activating the component.
+$reader = [IO.File]::Open($dll, 'Open', 'Read', 'Read')
+try {
+    Invoke-CameraPackage $package -Reject
+} finally {
+    $reader.Dispose()
+}
+Assert-Installed
+Invoke-CameraPackage $package '/LANG=en'
+Assert-Installed
+# Exercise the same repair path offered for a registered but missing host.
+Remove-Item -LiteralPath (Join-Path $destination $controlName)
+Invoke-CameraPackage $package '/LANG=zhCN'
 Assert-Installed
 # Simulate a different COM registration in the disposable VM. Restore only
 # this test's own value and never load the DLL or activate any camera.
@@ -104,4 +117,4 @@ Assert-Installed
 Invoke-CameraPackage $uninstaller
 Assert-NoComponent
 Assert-SameFile $package $component
-Write-Output 'Camera install, update, path and CLSID guards, and independent uninstall passed.'
+Write-Output 'Camera install, busy check, update, repair, path and CLSID guards, and independent uninstall passed.'

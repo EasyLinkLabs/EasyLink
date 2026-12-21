@@ -7,6 +7,7 @@ on:
       - 'app/**'
       - 'tool/build_core.py'
       - 'tool/mac_*'
+      - 'tool/apple_*'
       - '.github/workflows/apple.yml'
       - '.github/workflows/build.yml'
 
@@ -83,6 +84,7 @@ jobs:
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           bash -n tool/mac_package.sh
+          bash -n tool/mac_dmg.sh
           python3 -B tool/mac_profile_test.py
           python3 tool/mac_plugins.py
           python3 tool/build_core.py macos --release
@@ -93,10 +95,12 @@ jobs:
         if: matrix.platform == 'ios'
         working-directory: EasyLink
         run: |
+          python3 -B tool/apple_testflight_test.py
           rustup target add aarch64-apple-ios
           python3 tool/build_core.py ios --release
           cd app
           flutter build ios --release --no-pub --no-codesign
+          python3 -B ../tool/apple_testflight.py check build/ios/iphoneos/Runner.app
           echo "BUNDLE=build/ios/iphoneos/Runner.app" >> "$GITHUB_ENV"
       - name: Build iOS simulator app
         if: matrix.platform == 'ios-simulator'
@@ -186,6 +190,12 @@ jobs:
           done
           ditto -c -k --keepParent "$BUNDLE" "$ARTIFACT.zip"
           shasum -a 256 "$ARTIFACT.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Build and verify the read-only Mac preview disk image
+        if: matrix.platform == 'macos'
+        working-directory: EasyLink/app
+        run: |
+          bash ../tool/mac_dmg.sh preview "$BUNDLE" EasyLink-macOS.dmg
+          shasum -a 256 EasyLink-macOS.dmg >> "$GITHUB_STEP_SUMMARY"
       - name: Test Mac native calls in a second build without enabling devices
         if: matrix.platform == 'macos'
         working-directory: EasyLink/app
@@ -201,6 +211,15 @@ jobs:
           if child.returncode != 86:
               raise SystemExit(f'Unexpected Mac probe status {child.returncode}')
           PY
+      - name: Preserve the verified disk image
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: EasyLink-macOS
+          path: EasyLink/app/EasyLink-macOS.dmg
+          if-no-files-found: error
+          archive: false
+          retention-days: 14
       - name: Preserve resolved Mac plugin versions
         if: matrix.platform == 'macos'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

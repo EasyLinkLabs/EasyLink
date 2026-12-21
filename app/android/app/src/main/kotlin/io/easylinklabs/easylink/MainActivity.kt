@@ -13,7 +13,10 @@ import java.io.File
 import kotlin.concurrent.thread
 
 private const val EXPORT_REQUEST = 0x454C
-private data class Export(val source: File, val reply: MethodChannel.Result)
+private const val APK_REQUEST = 0x454D
+private class Export(val source: File, val reply: MethodChannel.Result, val apkVersion: String? = null) {
+    val requestCode = if (apkVersion == null) EXPORT_REQUEST else APK_REQUEST
+}
 
 class MainActivity : FlutterActivity() {
     private var multicastRequested = false
@@ -21,6 +24,7 @@ class MainActivity : FlutterActivity() {
     private var lock: WifiManager.MulticastLock? = null
     private var channel: MethodChannel? = null
     private var filesChannel: MethodChannel? = null
+    private var updatesChannel: MethodChannel? = null
     private var settingsChannel: MethodChannel? = null
     private var pendingExport: Export? = null
 
@@ -56,6 +60,14 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) {
                     reply.error("unavailable", "Unable to open app settings", null)
                 }
+            }
+        }
+        updatesChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "easylink/updates"
+        ).also { bridge ->
+            bridge.setMethodCallHandler { call, reply ->
+                if (call.method != "verifyAndSaveApk") reply.notImplemented()
+                else verifyAndSaveApk(call.arguments as? Map<*, *>, reply)
             }
         }
         filesChannel = MethodChannel(
@@ -117,37 +129,71 @@ class MainActivity : FlutterActivity() {
     private fun exportFile(name: String?, reply: MethodChannel.Result) {
         if (pendingExport != null) return reply.error("busy", "Export in progress", null)
         val source = resolveSource(name, reply) ?: return
+        val job = Export(source, reply)
+        pendingExport = job
+        openPicker(job)
+    }
+
+    private fun verifyAndSaveApk(args: Map<*, *>?, reply: MethodChannel.Result) {
+        if (pendingExport != null) return reply.error("busy", "Export in progress", null)
+        val source = args?.get("path") as? String ?: return reply.success("invalid")
+        val version = args["version"] as? String ?: return reply.success("invalid")
+        val job = Export(File(source), reply, version)
+        pendingExport = job
+        thread(name = "EasyLink-verify") {
+            val rejection = verifyApk(applicationContext, job.source, version)
+            runOnUiThread {
+                if (pendingExport !== job) return@runOnUiThread
+                if (rejection != null || !foreground || isFinishing) {
+                    pendingExport = null
+                    reply.success(rejection ?: "cancelled")
+                } else openPicker(job)
+            }
+        }
+    }
+
+    private fun openPicker(job: Export) {
         try {
             val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = receivedMime(source)
-                putExtra(Intent.EXTRA_TITLE, source.name)
+                if (job.apkVersion == null) {
+                    type = receivedMime(job.source)
+                    putExtra(Intent.EXTRA_TITLE, job.source.name)
+                } else {
+                    type = "application/vnd.android.package-archive"
+                    putExtra(Intent.EXTRA_TITLE, "EasyLink-${job.apkVersion}.apk")
+                }
             }
-            pendingExport = Export(source, reply)
-            startActivityForResult(picker, EXPORT_REQUEST)
+            startActivityForResult(picker, job.requestCode)
         } catch (_: Exception) {
             pendingExport = null
-            reply.error("picker_unavailable", "Unable to open document picker", null)
+            job.reply.error("picker_unavailable", "Unable to open document picker", null)
         }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != EXPORT_REQUEST) {
+        if (requestCode != EXPORT_REQUEST && requestCode != APK_REQUEST) {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }
-        val job = pendingExport ?: return
+        val job = pendingExport?.takeIf { it.requestCode == requestCode } ?: return
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null || uri.scheme != "content" ||
             uri.authority?.substringAfterLast('@') == "$packageName.inbox") {
             pendingExport = null
-            if (resultCode == RESULT_CANCELED) job.reply.success(false)
-            else job.reply.error("destination", "Invalid destination", null)
+            if (resultCode == RESULT_CANCELED) {
+                if (job.apkVersion == null) job.reply.success(false) else job.reply.success("cancelled")
+            } else job.reply.error("destination", "Invalid destination", null)
             return
         }
         thread(name = "EasyLink-export") {
-            val copied = try {
-                receivedFile(applicationContext, job.source.name).inputStream().use { input ->
+            // The picker can remain open for a long time. Revalidate the source
+            // immediately before copying to the user-selected document.
+            val rejection = job.apkVersion?.let { verifyApk(applicationContext, job.source, it) }
+            val copied = rejection == null && try {
+                val source = if (job.apkVersion == null) receivedFile(applicationContext, job.source.name)
+                    else checkedUpdateFile(cacheDir, job.source)
+                source.inputStream().use { input ->
                     checkNotNull(contentResolver.openOutputStream(uri)).use { output ->
                         input.copyTo(output, 64 * 1024)
                     }
@@ -159,8 +205,12 @@ class MainActivity : FlutterActivity() {
             runOnUiThread {
                 if (pendingExport === job) {
                     pendingExport = null
-                    if (copied) job.reply.success(true)
-                    else job.reply.error("copy_failed", "Could not save file", null)
+                    when {
+                        rejection != null -> job.reply.success(rejection)
+                        !copied -> job.reply.error("copy_failed", "Could not save file", null)
+                        job.apkVersion != null -> job.reply.success("saved")
+                        else -> job.reply.success(true)
+                    }
                 }
             }
         }
@@ -207,6 +257,8 @@ class MainActivity : FlutterActivity() {
         settingsChannel = null
         channel?.setMethodCallHandler(null)
         channel = null
+        updatesChannel?.setMethodCallHandler(null)
+        updatesChannel = null
         filesChannel?.setMethodCallHandler(null)
         filesChannel = null
         pendingExport?.reply?.error("detached", "Activity closed", null)

@@ -103,6 +103,18 @@ open app/ios/Runner.xcworkspace
 
 #### Apple 构建产物
 
+从仓库根目录可用下面的命令分别复查已构建的 Mac Release 应用和 iPhone 真机应用。Mac 输出路径必须尚不存在。iPhone 检查只读取真机包内主应用与分享扩展的标识、平台、版本和可执行文件，无需密钥。
+
+```sh
+mkdir -p dist
+bash tool/mac_dmg.sh preview app/build/macos/Build/Products/Release/easylink.app dist/EasyLink-macOS.dmg
+python3 -B tool/apple_testflight.py check app/build/ios/iphoneos/Runner.app
+```
+
+Mac 预览版 DMG 与 ZIP 来自同一临时签名的应用。DMG 含 `EasyLink.app` 和指向 `/Applications` 的快捷方式。脚本核验映像和签名，只读挂载后对比主程序、核心库、签名资源和应用信息。系统阻止打开时请保留保护设置。Developer ID 签名、DMG 公证与 TestFlight 本地导出见[平台分发步骤](SIGNING.md)。
+
+[苹果开发版发布工作流](.github/workflows/apple-preview.yml)只接受本仓库 main 分支成功的 Apple 构建，以及指向同一提交的开发预发布草稿。维护者为对应版本准备草稿（例如 `apple-v0.8.0-dev.1`），在 main 手动运行并填写构建 ID 和标签。工作流核对来源和摘要，将 iPhone 真机包重排为未签名 IPA，复核上传后的三份下载文件和 `SHA256SUMS.txt`，再公开为预发布。它不会替换 Android 和 Windows 用户使用的 Latest。
+
 [Apple build checks](.github/workflows/apple.yml) 独立验证 macOS、iOS 真机和模拟器。工作流检查原生入口、iOS 分享扩展及 macOS 库架构，启动临时签名 Mac 应用，在模拟器上检查安装、进程存活与卸载，将各自的 `.app` 打包为 ZIP 并输出 SHA-256。构建通过后仍需在签名真机上测试文件选择、扫码、应用间分享、接收和系统授权。模拟器不能代替相机与实际网络测试。
 
 [Apple HTTPS transfer](.github/workflows/apple-transfer.yml) 在单台 Mac 上创建两个独立的客户端进程。Mac 与 iPhone 模拟器分别用自己的 Flutter 运行器和 Rust 核心，在回环地址双向传输合成文件。测试入口只在工作流的临时目录中替换，协调程序只传递测试元数据，核对双端摘要及模拟器收件箱内容。它跳过真实设备发现和交互式文件选择，不能代替局域网、系统分享菜单和真实相机验证。
