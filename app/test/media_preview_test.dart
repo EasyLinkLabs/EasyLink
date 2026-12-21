@@ -46,6 +46,13 @@ void main() {
     'request only selected sensors, including microphone with no camera',
     () {
       expect(captureConstraints(mic), {'audio': true, 'video': false});
+      expect(captureConstraints(mic, fullHd: true)['video'], false);
+      expect(captureConstraints(camera, fullHd: true)['video'], {
+        'width': 1920,
+        'height': 1080,
+        'frameRate': 30,
+        'facingMode': 'user',
+      });
       expect(captureConstraints(camera)['audio'], false);
       expect(captureConstraints(both)['video'], {
         'width': 1280,
@@ -53,6 +60,68 @@ void main() {
         'frameRate': 30,
         'facingMode': 'user',
       });
+    },
+  );
+
+  test(
+    'output needs camera and an explicit boolean grant on request',
+    () async {
+      for (final granted in [
+        null,
+        false,
+        1,
+        'true',
+        [true],
+        true,
+      ]) {
+        final desktop = _Endpoint(phone: false);
+        await desktop.receive({
+          'type': 'request',
+          'camera': true,
+          'microphone': true,
+          'outputCamera': ?granted,
+          'outputMicrophone': true,
+        });
+        final s = desktop.session;
+        expect(s.allowCamera, granted == true);
+        expect(s.canOutputCamera, isFalse);
+        s.approve();
+        expect(s.canOutputCamera, isFalse);
+        expect(desktop.sent.single, {'type': 'approved'});
+        await desktop.receive({'type': 'heartbeat', 'outputCamera': true});
+        expect(s.allowCamera, granted == true);
+        s.end();
+        expect(s.allowCamera, isFalse);
+      }
+      final phone = _Endpoint(phone: true);
+      phone.session.request(mic, outputCamera: true, fullHd: true);
+      expect(phone.sent.single, {
+        'type': 'request',
+        'camera': false,
+        'microphone': true,
+      });
+      final desktop = _Endpoint(phone: false);
+      await desktop.receive({...phone.sent.single, 'outputCamera': true});
+      expect(desktop.session.allowCamera, isFalse);
+      expect(desktop.session.fullHd, isFalse);
+    },
+  );
+
+  test(
+    'legacy desktop still previews, cannot silently ignore revocation',
+    () async {
+      for (final authorized in [false, true]) {
+        final phone = _Endpoint(phone: true);
+        final s = phone.session;
+        s.request(camera, outputCamera: authorized);
+        await phone.receive({'type': 'approved', 'outputCamera': true});
+        expect(s.allowCamera, authorized);
+        expect(s.phase, PreviewPhase.ready);
+        expect(s.canMirror, isFalse);
+        await s.revokeCameraOutput();
+        expect(s.allowCamera, isFalse);
+        expect(s.ended, authorized);
+      }
     },
   );
 
@@ -225,6 +294,24 @@ void main() {
     expect(previewSdp(answer, mic, offer: false), answer);
   });
 
+  test('rotation is applied at sender, other RTP extensions are retained', () {
+    for (final offer in [true, false]) {
+      final sdp =
+          'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'
+          'a=${offer ? "sendonly" : "recvonly"}\r\n'
+          'a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid\r\n'
+          'a=candidate:123 1 udp 21139 192.168.0.10 58001 typ host\r\n';
+      expect(
+        previewSdp(
+          '${sdp}a=extmap:3 urn:3gpp:video-orientation\r\n',
+          camera,
+          offer: offer,
+        ),
+        sdp,
+      );
+    }
+  });
+
   test('statistics use local or remote WebRTC reports, no synthetic data', () {
     final reports = [
       StatsReport('audio', 'inbound-rtp', 0, {
@@ -239,16 +326,28 @@ void main() {
         'kind': 'video',
         'framesDecoded': 82,
         'framesPerSecond': 29,
+        'frameWidth': 720,
+        'frameHeight': 1280,
       }),
       StatsReport('sent', 'outbound-rtp', 0, {
         'kind': 'video',
         'framesEncoded': 110,
+        'frameWidth': '960',
+        'frameHeight': '540',
+      }),
+      StatsReport('sensor', 'media-source', 0, {
+        'kind': 'video',
+        'framesPerSecond': 30,
+        'width': 1920,
+        'height': 1080,
       }),
     ];
     final rx = PreviewStats.read(reports, phone: false);
     expect((rx.level, rx.frames, rx.fps), (0.25, 82, 29));
+    expect((rx.width, rx.height), (720, 1280));
     final tx = PreviewStats.read(reports, phone: true);
     expect((tx.level, tx.frames, tx.fps), (0.42, 110, null));
+    expect((tx.width, tx.height), (960, 540));
     expect(PreviewStats.read([], phone: false).level, isNull);
   });
 
@@ -268,7 +367,7 @@ void main() {
       expect(find.text(phone ? '查找电脑' : '允许手机配对'), findsOneWidget);
       expect(find.text('扫码连接'), phone ? findsOneWidget : findsNothing);
       expect(find.text('停止共享'), findsNothing);
-      expect(find.textContaining('会议软件暂时无法'), findsOneWidget);
+      expect(find.textContaining('系统麦克风暂未开放'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
   });

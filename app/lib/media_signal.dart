@@ -399,7 +399,16 @@ class MediaSignal {
     throw const SocketException('配对失败，请重新连接');
   }
 
-  Future<void> send(Event message) => _write(_socket, message);
+  // IOSink cannot accept another add() while its flush() is in progress.
+  // Preserve wire order even for a revoke during a heartbeat or SDP write.
+  Future<void> _writing = Future.value();
+
+  Future<void> send(Event message) {
+    return _writing = _writing.then((_) {
+      if (_closed) throw const SocketException('配对已断开');
+      return _write(_socket, message);
+    });
+  }
 
   Future<void> close() async {
     if (_closed) return;

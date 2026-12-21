@@ -128,14 +128,22 @@ jobs:
           android="临时测试签名，跨版本可能无法覆盖安装"
           windows="未签名，请核对来源和校验值"
           if [[ "$ANDROID_SIGNING" == success ]]; then android="已核验固定签名"; fi
-          if [[ "$WINDOWS_SIGNING" == success ]]; then windows="安装程序已核验发布者签名"; fi
+          if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
+          camera="安卓手机与电脑可在易连内预览摄像头和麦克风。请保持手机在前台。"
+          if [[ "$APP_VERSION" == 0.4.* ]]; then
+            camera="$camera
+
+          **Windows 11 x64 可选摄像头**　如需试用，在电脑上点击「安装虚拟摄像头」。组件未签名，需要管理员确认。传文件和预览无需安装。配对时在手机上允许用作电脑摄像头，电脑上点击「开启虚拟摄像头」，再到会议软件选择 EasyLink Camera。仅输出视频，麦克风仍为应用内预览。会议软件兼容性尚待实测。
+
+          若系统阻止安装，请保留安全设置，继续使用应用内预览。停止输出并退出使用它的会议应用后，可单独卸载组件。[安装、核验与卸载](https://github.com/$GH_REPO/blob/$BUILD_SHA/BUILDS.md)"
+          fi
           cat > notes.md <<NOTES
           EasyLink v$APP_VERSION 测试版。手机和电脑连到同一个可信局域网，接收端开启接收，发送端选择文件和设备。找不到对方时可试用扫码连接。
 
           - [Android 7.0+ 下载 APK](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Android.apk) · ARM64 / x86_64 · $android
           - [Windows x64 下载安装程序](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Setup-x64.exe) · $windows
 
-          安卓手机与电脑可在易连内预览摄像头和麦克风。请保持手机在前台。会议软件暂时不能直接选择易连作为系统输入。
+          $camera
 
           **Android 升级提醒**　签名冲突时请先把应用内的文件另存到其他位置，确认能打开再卸载旧版。若仍有文件仅保存在应用里，请勿卸载或清除数据。
 

@@ -1,6 +1,6 @@
 # EasyLink 易连
 
-在同一个局域网里传文件，也可以在电脑上预览安卓手机的摄像头画面、试听麦克风。两端各装一次，打开就能用，无需注册账号。
+在同一个局域网里传文件、看安卓手机画面和试听麦克风。v0.4 新增 Windows 11 虚拟摄像头测试功能。手机和电脑各安装一次易连，无需账号。
 
 [**官网下载**](https://easylinklabs.github.io/EasyLink-Web/) · [安卓 APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 安装程序](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) · [安装和升级须知](BUILDS.md)
 
@@ -11,7 +11,7 @@
 | 安卓与 Windows 互传 | 两端都可以发和收，支持多选、安卓系统分享、桌面拖放、实时速度、预计剩余时间、重试和本机记录。跨机型表现仍在验证。 |
 | Mac 与 iPhone 传文件 | 已接入同一通信核心、Mac 拖放、iPhone 分享扩展及扫码流程。仅提供开发构建，暂未正式签名分发。 |
 | 电脑看手机画面、听手机声音 | 易连内试验功能。只用麦克风时可直接查找电脑，无需打开相机。 |
-| 在腾讯会议、Zoom 等应用里选择易连 | [虚拟摄像头和麦克风](https://github.com/EasyLinkLabs/EasyLink-Drivers)仍在单独验证。公开下载包不安装驱动，会议软件暂时无法直接选择。 |
+| 在腾讯会议、Zoom 等应用里选择易连 | Windows 11 x64 可选安装 EasyLink Camera，会议应用的实机兼容性待验证。系统麦克风计划在 v0.5 接入。 |
 
 ## 第一次传文件
 
@@ -46,11 +46,20 @@
 4. 预览期间可在右上角切换到文件页收发，停止按钮一直保留。建议安卓端事先选好待发文件，打开系统选择器可能让应用退到后台，届时共享会自动停止。
 5. 结束时点「停止共享」。离开预览、安卓切到后台或连接丢失都会停止共享，不会自动恢复。
 
+## 用安卓手机当 Windows 11 摄像头
+
+1. 电脑在「音视频预览」点「安装虚拟摄像头」。仅首次安装、更新和卸载需要管理员确认。测试组件未签名，遇到系统阻止请保留安全设置。只在易连里预览可以跳过这一步。
+2. 按上面的步骤配对。手机打开「摄像头」，勾选「允许用作电脑摄像头」。电脑允许预览，手机点「配对码一致，开始共享」。
+3. 看到实时画面后，在电脑点「开启虚拟摄像头」。在会议软件的摄像头列表里选 **EasyLink Camera**。若列表未刷新，重新打开会议软件。电脑可以切换窗口，手机请保持易连在前台。
+4. 前后镜头、镜像和设备支持的补光灯在手机上控制。默认请求 720p、30 帧，实际画质会随设备和网络变化。1080p 仅为可选预览目标，虚拟摄像头输出固定为 1280 × 720，竖屏画面两侧留黑。
+5. 电脑点「关闭虚拟摄像头」可保留预览。手机可点「撤销摄像头授权」阻止再次开启，或点「停止共享」全部结束。撤销后需要重新配对。开启时其他获准使用相机的应用也能访问画面。
+6. 移除时先关闭会议软件，断开配对并回到「音视频预览」点「卸载组件」。组件安装在整台电脑上，卸载易连主程序会保留它。[安装、更新和移除说明](BUILDS.md)
+
 ## 开发与验证
 
 - [构建原生库](NATIVE.md) · [运行客户端测试](app/README.md) · [自动发布](BUILDS.md) · [可选的独立签名任务](SIGNING.md)
 - [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) 复用 LocalSend 的 Rust 模块，实现局域网发现、HTTPS 收发、校验与安全落盘。Flutter 界面独立实现。[互操作记录](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/localsend-check.md)覆盖官方 LocalSend CLI 1.19.1 的 Linux 同机测试。
-- [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 包含 Windows 与 macOS 的虚拟设备、实验客户端以及合成数据测试。公开客户端仅将音视频送到易连内预览。
+- [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 包含 Windows 摄像头媒体源、视频接入与合成测试，以及其他平台和麦克风的实验代码。
 - [EasyLink-Web](https://github.com/EasyLinkLabs/EasyLink-Web) 由 GitHub Pages 托管，下载按钮直连最新成对发布的安装包。
 - [EasyLink-Docs](https://github.com/EasyLinkLabs/EasyLink-Docs) 维护开发计划、自动化验证和真机验收表。[初版 PDF](docs/EasyLink-plan.pdf) 保留原始目标。
 

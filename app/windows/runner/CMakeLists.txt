@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "camera_channel.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "utils.cpp"
@@ -30,10 +31,23 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTT
 # Disable Windows macros that collide with C++ standard library functions.
 target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 
+# Set before configuring Flutter, after the optional installer is finalized.
+# Never read an expected digest from a file shipped alongside the installer.
+set(camera_digest "$ENV{EASYLINK_CAMERA_SETUP_SHA256}")
+if(NOT "${camera_digest}" STREQUAL "")
+  string(LENGTH "${camera_digest}" digest_length)
+  if(NOT digest_length EQUAL 64 OR NOT "${camera_digest}" MATCHES "^[0-9A-Fa-f]+$")
+    message(FATAL_ERROR "EASYLINK_CAMERA_SETUP_SHA256 must be 64 hex digits")
+  endif()
+  string(TOLOWER "${camera_digest}" camera_digest)
+endif()
+target_compile_definitions(${BINARY_NAME} PRIVATE
+  "EASYLINK_CAMERA_SETUP_SHA256=\"${camera_digest}\"")
+
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE dwmapi bcrypt shell32 advapi32 ole32 uuid)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

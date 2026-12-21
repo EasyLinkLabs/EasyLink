@@ -32,6 +32,16 @@ flutter run --debug -d windows
 
 CMake 的 Debug 安装步骤把 `app/windows/native/easylink_core.dll` 复制到可执行文件旁。若系统询问是否允许入站连接，只选择受信任的专用网络。
 
+### Windows 11 x64 摄像头构建
+
+上面的普通调试构建适合开发文件和预览功能。完整测试包使用 [build.yml](.github/workflows/build.yml) 中的 `DRIVERS_REV`，将 [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 检出到上述两个仓库的同级目录。需要 Visual Studio 2022、Windows 11 SDK 22621 或更新版本、Python 3.12+、CMake 和 Inno Setup 6。使用干净的打包工作区，按工作流顺序执行。
+
+1. 在 `app` 中执行 `flutter pub get --enforce-lockfile`，回到客户端仓库根目录。
+2. 构建并测试 `../EasyLink-Drivers/windows/camera`，输出到其 `build/Release`。用 `ISCC.exe /DBuildVersion=0.4.0.1 tool/camera.iss` 生成独立组件安装包。
+3. 执行 `python tool/windows_plugin.py`。脚本下载并校验固定的 flutter_webrtc 1.8.0，生成仅支持视频输出的 Windows 插件到 `dist/flutter_webrtc`，通过临时 `app/pubspec_overrides.yaml` 离线解析并检查只有此项依赖变化。不要提交打包工作区的锁文件或将其用于其他平台。
+4. 执行 `python tool/build_core.py windows --release`。PowerShell 中设置 `$env:EASYLINK_CAMERA_SETUP_SHA256 = (Get-FileHash dist/EasyLinkCameraSetup.exe -Algorithm SHA256).Hash`，在同一个终端进入 `app` 执行 `flutter build windows --release --no-pub --build-number=1`。
+5. 按工作流复制 VC++ 运行库并从客户端仓库根目录运行 `ISCC.exe tool/installer.iss`。不要重新生成已内嵌摘要的组件。打包不会启用系统摄像头。
+
 ### macOS 与 iOS 共用准备
 
 需要 Mac、完整的 Xcode 及其命令行工具、CocoaPods 和最新 Rust stable。先在客户端仓库根目录执行以下命令。使用 CocoaPods 解析 Apple 插件，包括 flutter_webrtc 所依赖的 WebRTC-SDK。iPhone 的相机使用说明仅用于扫码，不提供媒体采集功能。

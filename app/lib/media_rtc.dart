@@ -1,6 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+// Only 1.8.0's native track exposes the owning connection. Never derive the
+// ID from a peer-supplied SDP attribute or the stream's ownerTag.
+// ignore: implementation_imports
+import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart'
+    show MediaStreamTrackNative;
 
 import 'pairing_code.dart' show isLanAddress;
 
@@ -8,10 +13,18 @@ import 'pairing_code.dart' show isLanAddress;
 /// no renegotiation, remote request for a device, public STUN or TURN server.
 typedef MediaChoice = ({bool camera, bool microphone});
 
-Map<String, dynamic> captureConstraints(MediaChoice choice) => {
+Map<String, dynamic> captureConstraints(
+  MediaChoice choice, {
+  bool fullHd = false,
+}) => {
   'audio': choice.microphone,
   'video': choice.camera
-      ? {'facingMode': 'user', 'width': 1280, 'height': 720, 'frameRate': 30}
+      ? {
+          'facingMode': 'user',
+          'width': fullHd ? 1920 : 1280,
+          'height': fullHd ? 1080 : 720,
+          'frameRate': 30,
+        }
       : false,
 };
 
@@ -29,6 +42,13 @@ String previewSdp(String sdp, MediaChoice choice, {required bool offer}) {
     if (line.isEmpty) continue;
     if (line.contains('\r') || line.contains('\x00')) {
       throw const FormatException();
+    }
+    // The Windows texture renderer doesn't apply CVO rotation metadata.
+    // Without that extension WebRTC rotates the pixels on the sending side,
+    // so preview and camera output see the same upright frames.
+    if (line.startsWith('a=extmap:') &&
+        line.contains('urn:3gpp:video-orientation')) {
+      continue;
     }
     if (line.startsWith('m=')) {
       if (expectDirection ||
@@ -62,15 +82,25 @@ String previewSdp(String sdp, MediaChoice choice, {required bool offer}) {
 
 /// No estimates from time or file sizes. Missing native statistics remain null.
 class PreviewStats {
-  const PreviewStats({this.level, this.frames, this.fps});
+  const PreviewStats({
+    this.level,
+    this.frames,
+    this.fps,
+    this.width,
+    this.height,
+  });
   final double? level;
   final int? frames;
   final int? fps;
+  final int? width;
+  final int? height;
 
   static PreviewStats read(List<StatsReport> reports, {required bool phone}) {
     double? level;
     int? frames;
     int? fps;
+    int? width;
+    int? height;
     for (final r in reports) {
       if (phone
           ? r.type != 'media-source' && r.type != 'outbound-rtp'
@@ -78,18 +108,34 @@ class PreviewStats {
         continue;
       }
       final kind = r.values['kind'] ?? r.values['mediaType'];
-      num? value(String key) => num.tryParse('${r.values[key]}');
+      num? value(String key) {
+        final v = num.tryParse('${r.values[key]}');
+        return v != null && v.isFinite && v >= 0 ? v : null;
+      }
+
       if (kind == 'audio') {
         final v = value('audioLevel');
         if (v != null && v.isFinite) level = v.clamp(0, 1).toDouble();
       }
-      if (kind == 'video') {
+      if (kind == 'video' && r.type != 'media-source') {
         frames =
             value(phone ? 'framesEncoded' : 'framesDecoded')?.toInt() ?? frames;
         fps = value('framesPerSecond')?.round() ?? fps;
+        final w = value('frameWidth')?.toInt();
+        final h = value('frameHeight')?.toInt();
+        if (w != null && h != null && w > 0 && h > 0) {
+          width = w;
+          height = h;
+        }
       }
     }
-    return PreviewStats(level: level, frames: frames, fps: fps);
+    return PreviewStats(
+      level: level,
+      frames: frames,
+      fps: fps,
+      width: width,
+      height: height,
+    );
   }
 }
 
@@ -114,10 +160,12 @@ class PreviewRtc {
     required this.onChange,
     required this.onLive,
     required this.onLost,
+    this.fullHd = false,
   });
 
   final MediaChoice choice;
   final bool phone;
+  final bool fullHd;
   final void Function() onChange;
   final void Function() onLive;
   final void Function() onLost;
@@ -126,13 +174,33 @@ class PreviewRtc {
   MediaStream? _capture;
   final _senders = <String, RTCRtpSender>{};
   MediaStreamTrack? _incomingAudio;
+  MediaStreamTrack? _incomingVideo;
+  bool _videoStopped = false;
+  bool _audioStopped = false;
   RTCVideoRenderer? renderer;
   PreviewStats stats = const PreviewStats();
   bool _closed = false;
   bool _sampling = false;
   Timer? _timer;
+  Timer? _videoTimeout;
   bool front = true;
+  bool hasTorch = false;
+  bool torch = false;
   bool firstFrame = false;
+
+  MediaStreamTrack? get receivedVideo => _closed ? null : _incomingVideo;
+  String? get connectionId {
+    final track = receivedVideo;
+    if (track is! MediaStreamTrackNative ||
+        !track.enabled ||
+        track.kind != 'video' ||
+        track.id.isEmpty ||
+        track.peerConnectionId == 'local' ||
+        track.peerConnectionId.isEmpty) {
+      return null;
+    }
+    return track.peerConnectionId;
+  }
 
   void _check() {
     if (_closed) throw StateError('Preview ended');
@@ -146,7 +214,7 @@ class PreviewRtc {
       await view.setSrcObject(stream: stream, trackId: track.id);
       if (!_closed) onChange();
     } catch (_) {
-      if (!_closed) onLost();
+      if (!_closed && !_videoStopped) onLost();
     }
   }
 
@@ -159,9 +227,13 @@ class PreviewRtc {
         return;
       }
       renderer = view;
+      view.onResize = () {
+        if (!_closed && !_videoStopped) onChange();
+      };
       view.onFirstFrameRendered = () {
-        if (_closed) return;
+        if (_closed || _videoStopped) return;
         firstFrame = true;
+        _videoTimeout?.cancel();
         onChange();
       };
     }
@@ -174,11 +246,24 @@ class PreviewRtc {
       return;
     }
     _pc = pc;
+    pc.onIceConnectionState = (state) {
+      if (_closed) return;
+      if (state == RTCIceConnectionState.RTCIceConnectionStateDisconnected ||
+          state == RTCIceConnectionState.RTCIceConnectionStateClosed ||
+          state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+        onLost();
+      }
+    };
     pc.onConnectionState = (state) {
       if (_closed) return;
       switch (state) {
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+          if (_timer != null) return;
+          if (choice.camera && !_videoStopped && !firstFrame) {
+            _videoTimeout = Timer(const Duration(seconds: 12), onLost);
+          }
           onLive();
+          if (_closed) return;
           _timer ??= Timer.periodic(
             const Duration(milliseconds: 500),
             (_) => _sample(pc),
@@ -191,10 +276,17 @@ class PreviewRtc {
           break;
       }
     };
+    pc.onRemoveTrack = (_, track) {
+      if (!_closed &&
+          (track.id == _incomingVideo?.id || track.id == _incomingAudio?.id)) {
+        onLost();
+      }
+    };
     pc.onTrack = (event) {
       if (_closed) return;
       if (phone) return onLost();
       if (event.track.kind == 'audio' && choice.microphone) {
+        if (_audioStopped || _incomingAudio != null) return onLost();
         // Keep the speaker off before the answer goes to the phone.
         event.track.enabled = false;
         _incomingAudio = event.track;
@@ -202,6 +294,11 @@ class PreviewRtc {
       } else if (event.track.kind == 'video' &&
           choice.camera &&
           event.streams.isNotEmpty) {
+        if (_videoStopped || _incomingVideo != null) return onLost();
+        _incomingVideo = event.track;
+        event.track.onEnded = () {
+          if (!_closed && !_videoStopped) onLost();
+        };
         unawaited(_display(event.streams.first, event.track));
       } else {
         onLost();
@@ -215,7 +312,18 @@ class PreviewRtc {
     try {
       final reports = await pc.getStats().timeout(const Duration(seconds: 2));
       if (!_closed) {
-        stats = PreviewStats.read(reports, phone: phone);
+        final sample = PreviewStats.read(reports, phone: phone);
+        // A live TCP channel doesn't guarantee the camera is still sending.
+        // Arm the stall timer only after this build supplies an RTP counter.
+        if (firstFrame &&
+            !_videoStopped &&
+            sample.frames != null &&
+            (sample.frames != stats.frames ||
+                _videoTimeout?.isActive != true)) {
+          _videoTimeout?.cancel();
+          _videoTimeout = Timer(const Duration(seconds: 6), onLost);
+        }
+        stats = sample;
         onChange();
       }
     } catch (_) {
@@ -252,7 +360,7 @@ class PreviewRtc {
   Future<String> offer() async {
     if (!phone || _closed) throw StateError('Not a sender');
     final stream = await navigator.mediaDevices.getUserMedia(
-      captureConstraints(choice),
+      captureConstraints(choice, fullHd: fullHd),
     );
     // A permission prompt can outlive the page or the remote connection.
     if (_closed) {
@@ -266,7 +374,12 @@ class PreviewRtc {
     }
     await _prepare();
     _check();
-    if (choice.camera) await _display(stream, stream.getVideoTracks().single);
+    if (choice.camera) {
+      final video = stream.getVideoTracks().single;
+      await _display(stream, video);
+      _check();
+      await _checkTorch(video);
+    }
     for (final track in stream.getTracks()) {
       _check();
       track.onEnded = () {
@@ -279,6 +392,7 @@ class PreviewRtc {
           streams: [stream],
         ),
       );
+      _check();
       _senders[track.kind!] = transceiver.sender;
     }
     _check();
@@ -299,13 +413,51 @@ class PreviewRtc {
     _check();
     final sdp = previewSdp(answer, choice, offer: false);
     await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+    // Android picks the closest available capture format. WebRTC can still
+    // scale the encoded frames down as bandwidth or CPU availability drops.
+    final video = _senders['video'];
+    if (!_closed && video != null) {
+      try {
+        final parameters = video.parameters
+          ..degradationPreference = RTCDegradationPreference.MAINTAIN_FRAMERATE;
+        await video.setParameters(parameters);
+      } catch (_) {
+        // Older encoders may only support the default congestion controller.
+      }
+    }
   }
 
   bool get canMonitor => _incomingAudio != null;
   void monitor(bool listen) => _incomingAudio?.enabled = listen;
 
+  Future<void> _checkTorch(MediaStreamTrack video) async {
+    // Front cameras and some Android camera drivers do not expose a torch.
+    try {
+      final supported = await video.hasTorch().timeout(
+        const Duration(seconds: 2),
+      );
+      if (!_closed && !_videoStopped) hasTorch = supported;
+    } catch (_) {
+      hasTorch = false;
+    }
+  }
+
+  Future<void> toggleTorch() async {
+    if (_closed || !phone || _videoStopped || !hasTorch) return;
+    final next = !torch;
+    await _capture!.getVideoTracks().single.setTorch(next);
+    if (!_closed && !_videoStopped) torch = next;
+  }
+
   Future<void> switchCamera() async {
-    front = await Helper.switchCamera(_capture!.getVideoTracks().single);
+    _check();
+    final video = _capture!.getVideoTracks().single;
+    if (torch) await toggleTorch();
+    _check();
+    hasTorch = false;
+    front = await Helper.switchCamera(video);
+    _check();
+    await _checkTorch(video);
   }
 
   Future<void> mute(bool muted) async {
@@ -319,18 +471,50 @@ class PreviewRtc {
     final track = _capture!.getTracks().singleWhere((t) => t.kind == kind);
     track.enabled = false;
     final sender = _senders.remove(kind)!;
-    await sender.replaceTrack(null);
-    await track.stop();
+    if (kind == 'video') _releaseVideo();
+    await Future.wait([
+      sender.replaceTrack(null),
+      track.stop(),
+    ], eagerError: true);
+  }
+
+  void stopReceiving(String kind) {
+    if (_closed || phone) return;
+    if (kind == 'video') {
+      _incomingVideo?.enabled = false;
+      _releaseVideo();
+    } else {
+      _audioStopped = true;
+      _incomingAudio?.enabled = false;
+      _incomingAudio = null;
+    }
+  }
+
+  void _releaseVideo() {
+    if (_videoStopped) return;
+    _videoStopped = true;
+    _videoTimeout?.cancel();
+    if (torch && _capture != null) {
+      final track = _capture!.getVideoTracks().single;
+      unawaited(_release(() => track.setTorch(false)));
+    }
+    torch = false;
+    hasTorch = false;
+    firstFrame = false;
+    _incomingVideo = null;
+    final view = renderer;
+    renderer = null;
+    if (view != null) unawaited(_release(view.dispose));
   }
 
   void close() {
     if (_closed) return;
     _closed = true;
     _timer?.cancel();
+    _releaseVideo();
+    _incomingAudio = null;
     final stream = _capture;
     if (stream != null) unawaited(_stopCapture(stream));
-    final view = renderer;
-    if (view != null) unawaited(_release(view.dispose));
     final pc = _pc;
     if (pc != null) unawaited(_release(pc.dispose));
   }

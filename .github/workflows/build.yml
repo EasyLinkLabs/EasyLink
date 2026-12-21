@@ -17,6 +17,7 @@ concurrency:
 
 env:
   CORE_REV: 2575f76da82bf7572cf3fd15f20548b7a8177f63
+  DRIVERS_REV: ebf2655fb597c5ec04fabc13f033ca4d40678d6d
   FLUTTER_VERSION: 3.41.9
   NDK_VERSION: 28.2.13676358
   CARGO_TERM_COLOR: always
@@ -56,6 +57,13 @@ jobs:
           repository: EasyLinkLabs/EasyLink-Core
           ref: ${{ env.CORE_REV }}
           path: EasyLink-Core
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.target == 'Windows'
+        with:
+          repository: EasyLinkLabs/EasyLink-Drivers
+          ref: ${{ env.DRIVERS_REV }}
+          path: EasyLink-Drivers
           persist-credentials: false
       - name: Prepare pinned LocalSend sources
         shell: bash
@@ -114,12 +122,29 @@ jobs:
               grep -Fx "lib/$abi/$lib" "$RUNNER_TEMP/apk-files"
             done
           done
+      - name: Build and test the Windows camera component
+        if: matrix.target == 'Windows'
+        working-directory: EasyLink
+        run: |
+          $source = '../EasyLink-Drivers/windows/camera'
+          cmake -S $source -B "$source/build" -G 'Visual Studio 17 2022' -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build "$source/build" --config Release --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir "$source/build" -C Release --output-on-failure --no-tests=error
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress }
+          & $iscc "/DBuildVersion=0.4.0.$env:GITHUB_RUN_NUMBER" tool/camera.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tool/windows_plugin.py
       - name: Build Windows x64 release bundle
         if: matrix.target == 'Windows'
         working-directory: EasyLink
         run: |
           python tool/build_core.py windows --release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:EASYLINK_CAMERA_SETUP_SHA256 = (Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/EasyLinkCameraSetup.exe').Hash
           cd app
           flutter build windows --release --no-pub --build-number=$env:GITHUB_RUN_NUMBER
       - name: Bundle Visual C++ runtime and compile installer
@@ -135,7 +160,6 @@ jobs:
             if (!(Test-Path "$bundle/$item" -PathType Leaf)) { throw "Missing $item" }
           }
           $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
-          if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress }
           & $iscc tool/installer.iss
       - name: Test unattended Windows installation
         if: matrix.target == 'Windows'
@@ -147,6 +171,22 @@ jobs:
           foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so') {
             if (!(Test-Path "$test/$item" -PathType Leaf)) { throw "Missing installed $item" }
           }
+          ./tool/test_camera_installer.ps1 -AppDir $test
+          New-Item -ItemType Directory '../Installed' | Out-Null
+          Copy-Item "$test/easylink.exe","$test/EasyLinkCameraSetup.exe" '../Installed/'
+      - name: Stage the same camera installer and its reference files for Server 2025
+        if: matrix.target == 'Windows' && github.repository == 'EasyLinkLabs/EasyLink' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: camera-install-test
+          path: |
+            Installed/easylink.exe
+            Installed/EasyLinkCameraSetup.exe
+            EasyLink/dist/EasyLinkCameraSetup.exe
+            EasyLink-Drivers/windows/camera/build/Release/EasyLinkCameraSource.dll
+            EasyLink-Drivers/windows/camera/build/Release/EasyLinkCameraControl.exe
+          if-no-files-found: error
+          retention-days: 1
       # Only the final files use the public names consumed by release.yml.
       - name: Stage tested installer for isolated signing
         if: env.SIGN_AFTER_BUILD == 'true'
@@ -174,6 +214,29 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
+
+  camera-install:
+    needs: package
+    if: github.repository == 'EasyLinkLabs/EasyLink' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: EasyLink
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: EasyLinkLabs/EasyLink-Drivers
+          ref: ${{ env.DRIVERS_REV }}
+          path: EasyLink-Drivers
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: camera-install-test
+          digest-mismatch: error
+      - name: Test optional installation, updates, conflicts and uninstall
+        run: ./EasyLink/tool/test_camera_installer.ps1 -AppDir (Resolve-Path 'Installed').Path -ExerciseInstall
 
   # Sign only a tested package from this run. These fresh runners never check
   # out the source tree, build plugins or execute the downloaded installer.

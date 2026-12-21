@@ -6,9 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCVideoView;
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'camera_card.dart';
 import 'media_session.dart';
 import 'media_signal.dart';
 import 'pairing.dart' show scanQrText;
+import 'windows_camera.dart';
 
 bool get supportsMediaPreview =>
     Platform.isAndroid || Platform.isWindows || Platform.isMacOS;
@@ -37,6 +39,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   int _attempt = 0;
   bool _busy = false;
   bool _camera = false;
+  bool _outputCamera = false;
+  bool _fullHd = false;
+  WindowsCamera? _windows;
   bool _microphone = false;
   String? _error;
   MediaHost? _host;
@@ -46,6 +51,36 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (!widget.phone && Platform.isWindows) {
+      _windows = WindowsCamera(_feed)..addListener(_cameraChanged);
+      unawaited(_windows!.check());
+    }
+  }
+
+  CameraFeed? _feed() {
+    final session = _session;
+    if (session == null || !session.canOutputCamera) return null;
+    final engine = session.rtc!;
+    final track = engine.receivedVideo;
+    final id = track?.id;
+    final connection = engine.connectionId;
+    if (track == null ||
+        !track.enabled ||
+        track.kind != 'video' ||
+        id == null ||
+        id.isEmpty ||
+        connection == null ||
+        connection == 'local') {
+      return null;
+    }
+    return (
+      source: (connection: connection, track: id, identity: track),
+      mirror: session.mirror,
+    );
+  }
+
+  void _cameraChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -61,6 +96,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
 
   void _clean() {
     _attempt++;
+    unawaited(_windows?.stop());
     _session?.dispose();
     _session = null;
     unawaited(_host?.close());
@@ -70,6 +106,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _windows?.dispose();
+    _windows = null;
     _clean();
     super.dispose();
   }
@@ -80,6 +118,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       _error = null;
       _busy = false;
       _camera = false;
+      _outputCamera = false;
+      _fullHd = false;
       _microphone = false;
     });
   }
@@ -141,6 +181,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   }
 
   void _refresh() {
+    _windows?.reconcile();
     if (mounted) setState(() {});
   }
 
@@ -176,7 +217,11 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         }
       },
       liveLabel: session != null && session.active
-          ? '${phone ? "正在共享" : "正在预览"} · ${session.remoteAlias} · ${session.sources}${session.microphone && session.muted ? "（已静音）" : ""}'
+          ? '${_windows?.phase == CameraPhase.live
+                ? "虚拟摄像头已开启"
+                : phone
+                ? "正在共享"
+                : "正在预览"} · ${session.remoteAlias} · ${session.sources}${session.microphone && session.muted ? "（已静音）" : ""}${phone && session.allowCamera ? " · 已授权电脑摄像头" : ""}'
           : null,
       phone: phone,
       preview: SafeArea(
@@ -219,7 +264,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                 ],
                 const SizedBox(height: 20),
                 Text(
-                  '测试功能 · 仅在易连内预览，会议软件暂时无法选择为系统摄像头或麦克风。',
+                  '系统麦克风暂未开放。手机切到后台或退出预览会停止共享。',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -246,6 +291,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                             session.phase == PreviewPhase.connecting
                       ? phone
                             ? '停止共享'
+                            : _windows?.active == true
+                            ? '关闭摄像头并停止预览'
                             : '停止预览'
                       : '断开连接',
                 ),
@@ -297,7 +344,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         Text(phone ? '正在连接电脑…' : '正在准备配对…'),
       ] else ...[
         FilledButton.icon(
-          onPressed: _pair,
+          onPressed: _windows?.phase == CameraPhase.setup ? null : _pair,
           icon: Icon(phone ? Icons.computer_rounded : Icons.smartphone_rounded),
           label: Text(phone ? '查找电脑' : '允许手机配对'),
         ),
@@ -310,6 +357,10 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           ),
           const SizedBox(height: 8),
           const Text('扫码需要相机权限。共享画面或声音还需单独确认。'),
+        ],
+        if (_windows case final windows?) ...[
+          const SizedBox(height: 20),
+          CameraCard(camera: windows),
         ],
       ],
     ];
@@ -350,8 +401,30 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           secondary: const Icon(Icons.videocam_outlined),
           title: const Text('摄像头'),
           value: _camera,
-          onChanged: (v) => setState(() => _camera = v),
+          onChanged: (v) => setState(() {
+            _camera = v;
+            if (!v) {
+              _outputCamera = false;
+              _fullHd = false;
+            }
+          }),
         ),
+        if (_camera) ...[
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('允许用作电脑摄像头'),
+            subtitle: const Text('仅本次连接。电脑开启后，有相机权限的其他应用可使用你的画面。仅预览请留空。'),
+            value: _outputCamera,
+            onChanged: (v) => setState(() => _outputCamera = v == true),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('尝试 1080p 预览'),
+            subtitle: const Text('默认 720p，网络不稳时自动降低画质。虚拟摄像头最高 720p。'),
+            value: _fullHd,
+            onChanged: (v) => setState(() => _fullHd = v == true),
+          ),
+        ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.mic_none_outlined),
@@ -363,17 +436,24 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         FilledButton(
           onPressed: !_camera && !_microphone
               ? null
-              : () => s.request((camera: _camera, microphone: _microphone)),
+              : () => s.request(
+                  (camera: _camera, microphone: _microphone),
+                  outputCamera: _outputCamera,
+                  fullHd: _fullHd,
+                ),
           child: const Text('提交预览请求'),
         ),
         const SizedBox(height: 8),
         const Text('提交请求不会采集画面或声音。电脑同意后，请在这里点「开始共享」。'),
       ] else if (s.phase == PreviewPhase.review) ...[
         Text('手机请求预览${s.sources}。声音默认不外放。'),
+        if (s.allowCamera && _windows != null)
+          const Text('手机也已授权用作电脑摄像头。允许预览不会自动开启虚拟摄像头。'),
         const SizedBox(height: 14),
         FilledButton(onPressed: s.approve, child: const Text('配对码一致，允许预览')),
       ] else if (s.phase == PreviewPhase.ready && s.phone) ...[
         Text('电脑已同意。确认后将使用${s.sources}，并向这台电脑发送实时内容。切到后台会停止共享。'),
+        if (s.allowCamera) const Text('你已允许电脑将画面提供给其他应用。共享后可以单独撤销授权。'),
         const SizedBox(height: 14),
         FilledButton(
           onPressed: s.startSharing,
@@ -410,22 +490,43 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           style: Theme.of(context).textTheme.titleMedium,
         ),
       if (s.camera && s.active && !engine.firstFrame) const Text('等待第一帧画面…'),
+      if (s.camera && s.active && _windows != null) ...[
+        const SizedBox(height: 12),
+        CameraCard(
+          camera: _windows!,
+          allowed: s.allowCamera,
+          ready: _feed() != null,
+        ),
+      ],
+      if (phone && s.allowCamera && s.active)
+        OutlinedButton.icon(
+          icon: const Icon(Icons.no_photography_outlined),
+          onPressed: s.revokeCameraOutput,
+          label: const Text('撤销摄像头授权'),
+        ),
       if (s.camera && view != null && view.renderVideo) ...[
         const SizedBox(height: 12),
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: ColoredBox(
             color: Colors.black,
-            child: AspectRatio(
-              aspectRatio: 16 / 10,
-              child: RTCVideoView(view, mirror: phone && engine.front),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .44,
+              ),
+              child: AspectRatio(
+                aspectRatio: view.value.aspectRatio > 0
+                    ? view.value.aspectRatio
+                    : 16 / 9,
+                child: RTCVideoView(view, mirror: s.mirror),
+              ),
             ),
           ),
         ),
         const SizedBox(height: 8),
         if (stats.frames != null)
           Text(
-            '${phone ? '已编码' : '已解码'} ${stats.frames} 帧${stats.fps != null ? ' · ${stats.fps} fps' : ''}',
+            '${phone ? '已编码' : '已解码'} ${stats.frames} 帧${stats.width != null && stats.height != null ? ' · ${stats.width} × ${stats.height}' : ''}${stats.fps != null ? ' · ${stats.fps} fps' : ''}',
           ),
       ],
       if (s.active && s.microphone) ...[
@@ -461,6 +562,22 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                 onPressed: s.busy ? null : s.switchCamera,
                 icon: const Icon(Icons.flip_camera_android_outlined),
                 label: const Text('切换镜头'),
+              ),
+            if (s.canMirror)
+              OutlinedButton.icon(
+                onPressed: s.busy ? null : s.toggleMirror,
+                icon: const Icon(Icons.flip),
+                label: Text(s.mirror ? '取消镜像' : '开启镜像'),
+              ),
+            if (s.camera && engine.hasTorch)
+              OutlinedButton.icon(
+                onPressed: s.busy ? null : s.toggleTorch,
+                icon: Icon(
+                  engine.torch
+                      ? Icons.flashlight_off_outlined
+                      : Icons.flashlight_on_outlined,
+                ),
+                label: Text(engine.torch ? '关闭补光灯' : '打开补光灯'),
               ),
             if (s.microphone)
               OutlinedButton.icon(

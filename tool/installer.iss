@@ -2,6 +2,10 @@
 ; Stage the redistributable x64 VC++ runtime DLLs beside easylink.exe before
 ; compiling, or require the Microsoft Visual C++ x64 Redistributable on the PC.
 #define Bundle AddBackslash(SourcePath) + "..\app\build\windows\x64\runner\Release"
+#define CameraSetup AddBackslash(SourcePath) + "..\dist\EasyLinkCameraSetup.exe"
+#if !FileExists(CameraSetup)
+  #error Compile tool\camera.iss first and pin its SHA-256 in the Windows app.
+#endif
 #if !FileExists(Bundle + "\easylink_core.dll")
   #error Missing easylink_core.dll. Stage the release core and rebuild Flutter for Windows.
 #endif
@@ -41,7 +45,10 @@ Name: "zhCN"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#Bundle}\*"; Excludes: "*.pdb,*.exp,*.lib"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Bundle}\*"; Excludes: "*.pdb,*.exp,*.lib,EasyLinkCameraSetup.exe,EasyLinkCameraSource.dll,EasyLinkCameraControl.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The normal per-user installation only copies this package. The app launches
+; it separately after explicit consent and verification of its pinned digest.
+Source: "{#CameraSetup}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\EasyLink"; Filename: "{app}\easylink.exe"
