@@ -83,7 +83,7 @@ class PreviewSession extends ChangeNotifier {
   bool get autoGainControl => _autoGainControl;
   bool get _fastSignal => _controls || _microphoneControls;
 
-  /// Eligibility only. Windows must still require a local button press for
+  /// Eligibility only. Both desktop clients require a local button press for
   /// this specific received track.
   bool get canOutputCamera =>
       !phone &&
@@ -445,7 +445,7 @@ class PreviewSession extends ChangeNotifier {
             return;
           }
           if (!active || !microphone) return;
-          monitorError = '无法试听。请将电脑的默认播放设备设为耳机或扬声器后重试。';
+          monitorError = '无法试听。请将电脑的声音输出设为耳机或扬声器后重试。';
           _wantMonitor = false;
         } else if (listen != (_wantMonitor && !muted)) {
           continue;

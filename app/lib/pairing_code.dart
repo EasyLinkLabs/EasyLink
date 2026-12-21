@@ -1,32 +1,18 @@
 // This is a discovery hint only. No file names, credentials, permanent device
 // records or transfer approvals travel through this code.
 import 'dart:convert';
-import 'dart:io';
 
+import 'lan.dart';
 import 'native_job.dart';
 import 'transfer.dart';
+
+export 'lan.dart';
 
 const receiveCodeLifetime = Duration(minutes: 2);
 const _prefix = 'easylink:files:1';
 const _invalid = FormatException('这不是有效的易连收件码，请扫描接收设备上显示的二维码。');
 const _expired = FormatException('收件码已过期或两端时间不一致。请校准时间并刷新收件码。');
 const _mismatch = FormatException('接收设备信息不一致，请在对方设备上重新生成收件码。');
-
-/// Direct IPv4 connections only. Reject ambiguous textual forms, possible
-/// broadcast/network addresses and non-LAN ranges before starting a native job.
-bool isLanAddress(String host) {
-  final ip = InternetAddress.tryParse(host);
-  if (ip == null ||
-      ip.type != InternetAddressType.IPv4 ||
-      ip.rawAddress.join('.') != host) {
-    return false;
-  }
-  final b = ip.rawAddress;
-  if (b[3] == 0 || b[3] == 255) return false;
-  return b[0] == 10 ||
-      (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
-      (b[0] == 192 && b[1] == 168);
-}
 
 typedef VerifiedReceiver = ({Peer peer, DateTime expiresAt});
 

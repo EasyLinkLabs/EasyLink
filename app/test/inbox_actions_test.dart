@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 const documents = MethodChannel('plugins.flutter.io/path_provider');
 const files = MethodChannel('io.easylinklabs.easylink/files');
+const finder = MethodChannel('io.easylinklabs.easylink/finder');
 const urls = MethodChannel('plugins.flutter.io/url_launcher');
 
 // Allow real temporary-directory IO to complete while advancing fake frames.
@@ -41,7 +42,7 @@ void main() {
       expect(call.method, 'getApplicationDocumentsDirectory');
       return root.path;
     });
-    for (final channel in [files, urls]) {
+    for (final channel in [files, urls, finder]) {
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call);
         return true;
@@ -50,7 +51,7 @@ void main() {
   });
 
   tearDown(() {
-    for (final channel in [files, urls, documents]) {
+    for (final channel in [files, urls, documents, finder]) {
       messenger.setMockMethodCallHandler(channel, null);
     }
     root.deleteSync(recursive: true);
@@ -266,6 +267,106 @@ void main() {
           matching: find.textContaining('报告 (1).pdf'),
         ),
         findsOneWidget,
+      );
+      expect(calls, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'Finder only receives a validated final path for reveal',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReceivedFileActions(path: received.path, expectedSize: 3),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开所在文件夹'));
+      await waitFor(tester, () => calls.isNotEmpty);
+      expect(calls.single.method, 'reveal');
+      expect(calls.single.arguments, received.path);
+      await tester.pumpAndSettle();
+      received.writeAsStringSync('replacement');
+      await tester.tap(find.text('打开所在文件夹'));
+      await waitFor(
+        tester,
+        () => find.textContaining('找不到已收文件').evaluate().isNotEmpty,
+      );
+      expect(calls, hasLength(1));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'iOS preview, share and export pass only the received basename',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: InboxView(embedded: true))),
+      );
+      await waitFor(tester, () => find.text('预览').evaluate().isNotEmpty);
+      for (final action in [
+        ('预览', 'preview'),
+        ('分享', 'share'),
+        ('另存为', 'export'),
+      ]) {
+        calls.clear();
+        await tester.tap(find.text(action.$1));
+        await waitFor(tester, () => calls.isNotEmpty);
+        await tester.pumpAndSettle();
+        expect(calls.single.method, action.$2);
+        expect(calls.single.arguments, '报告 (1).pdf');
+      }
+      expect(find.text('文件已另存到所选位置。'), findsOneWidget);
+      expect(received.readAsStringSync(), 'new');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'iOS dismissing export is silent, unsupported preview offers an alternative',
+    (tester) async {
+      messenger.setMockMethodCallHandler(files, (call) async {
+        calls.add(call);
+        if (call.method == 'preview') {
+          throw PlatformException(code: 'preview', message: 'private path');
+        }
+        return false;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReceivedFileActions(path: received.path)),
+        ),
+      );
+      await tester.tap(find.text('另存为'));
+      await waitFor(tester, () => calls.isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.tap(find.text('预览'));
+      await waitFor(
+        tester,
+        () => find.textContaining('暂不支持预览').evaluate().isNotEmpty,
+      );
+      expect(find.textContaining('private path'), findsNothing);
+      expect(calls.last.method, 'preview');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'iOS refuses an alternative file outside the inbox before showing any sheet',
+    (tester) async {
+      final outside = File(p.join(root.path, '报告 (1).pdf'))..createSync();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReceivedFileActions(path: outside.path)),
+        ),
+      );
+      await tester.tap(find.text('分享'));
+      await waitFor(
+        tester,
+        () => find.textContaining('找不到已收文件').evaluate().isNotEmpty,
       );
       expect(calls, isEmpty);
     },

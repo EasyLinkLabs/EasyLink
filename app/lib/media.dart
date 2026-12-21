@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCVideoView;
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'camera_card.dart';
+import 'mac_output.dart';
+import 'mac_output_card.dart';
 import 'media_session.dart';
 import 'media_signal.dart';
 import 'microphone_card.dart';
@@ -45,6 +48,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   bool _fullHd = false;
   WindowsCamera? _windows;
   WindowsMicrophone? _audio;
+  MacDevices? _mac;
+  MacOutput? _macCamera;
+  MacOutput? _macAudio;
   bool _microphone = false;
   bool _outputMicrophone = false;
   bool _noise = true;
@@ -54,11 +60,44 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   MediaHost? _host;
   PreviewSession? _session;
 
+  bool get _hasOutput =>
+      _windows?.active == true ||
+      _audio?.active == true ||
+      _macCamera?.active == true ||
+      _macAudio?.active == true;
+  bool get _listeningBlocked =>
+      _audio?.reserved == true || _macAudio?.reserved == true;
+  bool get _settingUp =>
+      _windows?.phase == CameraPhase.setup ||
+      _macCamera?.phase == MacPhase.setup ||
+      _macAudio?.phase == MacPhase.setup;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!widget.phone && Platform.isWindows) {
+    if (!widget.phone && defaultTargetPlatform == TargetPlatform.macOS) {
+      // A meeting covering the app produces Flutter's 'hidden' event too.
+      // The host distinguishes that from an actual hide, sleep or lock.
+      final devices = MacDevices()..onHidden(_suspend);
+      _mac = devices;
+      _macCamera = MacOutput(MacKind.video, devices, () {
+        final feed = _feed();
+        return feed == null ? null : MacFeed(feed.source, mirror: feed.mirror);
+      })..addListener(_outputChanged);
+      _macAudio = MacOutput(MacKind.audio, devices, () {
+        final feed = _audioFeed();
+        return feed == null
+            ? null
+            : MacFeed(
+                feed.source,
+                muted: feed.muted,
+                muteEpoch: feed.muteEpoch,
+              );
+      })..addListener(_outputChanged);
+      unawaited(_macCamera!.check());
+      unawaited(_macAudio!.check());
+    } else if (!widget.phone && Platform.isWindows) {
       _windows = WindowsCamera(_feed)..addListener(_outputChanged);
       _audio = WindowsMicrophone(_audioFeed)..addListener(_outputChanged);
       unawaited(_windows!.check());
@@ -127,15 +166,22 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached ||
         (state == AppLifecycleState.hidden && widget.phone)) {
-      _session?.end('已离开预览页，设备已断开。需要预览时请重新配对。');
-      if (_busy) _reset();
+      _suspend();
     }
+  }
+
+  void _suspend() {
+    if (!mounted) return;
+    _session?.end('已停止共享并断开设备。需要预览时请重新配对。');
+    if (_busy) _reset();
   }
 
   void _clean() {
     _attempt++;
     unawaited(_windows?.stop());
     unawaited(_audio?.stop());
+    unawaited(_macCamera?.stop());
+    unawaited(_macAudio?.stop());
     _session?.dispose();
     _session = null;
     unawaited(_host?.close());
@@ -145,6 +191,11 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _mac?.onHidden(null);
+    _macCamera?.dispose();
+    _macCamera = null;
+    _macAudio?.dispose();
+    _macAudio = null;
     _windows?.dispose();
     _windows = null;
     _audio?.dispose();
@@ -171,7 +222,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       scan ? scanQrText(context) : MediaHost.pickComputer(context);
 
   Future<void> _pair({bool scan = false}) async {
-    if (_busy || _session != null) return;
+    if (_busy || _session != null || _settingUp) return;
     final attempt = ++_attempt;
     setState(() {
       _busy = true;
@@ -226,6 +277,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   void _refresh() {
     _audio?.reconcile();
     _windows?.reconcile();
+    _macAudio?.reconcile();
+    _macCamera?.reconcile();
     if (mounted) setState(() {});
   }
 
@@ -250,8 +303,10 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       if (session.microphone && session.muted) '已静音',
       if (widget.phone && session.allowCamera) '已授权电脑摄像头',
       if (widget.phone && session.allowMicrophone) '已授权电脑麦克风',
-      if (_windows?.phase == CameraPhase.live) '虚拟摄像头已开启',
-      if (_audio?.phase == MicrophonePhase.live) '虚拟麦克风已开启',
+      if (_windows?.phase == CameraPhase.live || _macCamera?.live == true)
+        '虚拟摄像头已开启',
+      if (_audio?.phase == MicrophonePhase.live || _macAudio?.live == true)
+        '虚拟麦克风已开启',
     ].join(' · ');
   }
 
@@ -318,6 +373,11 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                   '手机切到后台或退出预览会停止共享。重新连接需要再次确认。',
                   style: theme.textTheme.bodySmall,
                 ),
+                if (_mac != null)
+                  Text(
+                    '可以切到会议软件。隐藏、最小化或关闭易连窗口会断开共享。',
+                    style: theme.textTheme.bodySmall,
+                  ),
               ],
             ),
           ),
@@ -342,7 +402,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                             session.phase == PreviewPhase.connecting
                       ? phone
                             ? '停止共享'
-                            : _windows?.active == true || _audio?.active == true
+                            : _hasOutput
                             ? '关闭所有输出并停止预览'
                             : '停止预览'
                       : '断开连接',
@@ -395,7 +455,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         Text(phone ? '正在连接电脑…' : '正在准备配对…'),
       ] else ...[
         FilledButton.icon(
-          onPressed: _windows?.phase == CameraPhase.setup ? null : _pair,
+          onPressed: _settingUp ? null : _pair,
           icon: Icon(phone ? Icons.computer_rounded : Icons.smartphone_rounded),
           label: Text(phone ? '查找电脑' : '允许手机配对'),
         ),
@@ -416,6 +476,17 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         if (_audio case final audio?) ...[
           const SizedBox(height: 12),
           MicrophoneCard(microphone: audio),
+        ],
+        if (_mac != null) ...[
+          const SizedBox(height: 16),
+          const MacIPhoneGuide(),
+          const SizedBox(height: 16),
+          Text('在会议软件中使用安卓手机', style: Theme.of(context).textTheme.titleMedium),
+          const Text('以下组件按需启用。只在易连里预览或试听，无需安装。'),
+          const SizedBox(height: 12),
+          MacOutputCard(output: _macCamera!),
+          const SizedBox(height: 12),
+          MacOutputCard(output: _macAudio!),
         ],
       ],
     ];
@@ -525,9 +596,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         const Text('提交请求不会采集画面或声音。电脑同意后，请在这里点「开始共享」。'),
       ] else if (s.phase == PreviewPhase.review) ...[
         Text('手机请求预览${s.sources}。声音默认不外放。'),
-        if (s.allowCamera && _windows != null)
+        if (s.allowCamera && (_windows != null || _mac != null))
           const Text('手机也已授权用作电脑摄像头。允许预览不会自动开启虚拟摄像头。'),
-        if (s.allowMicrophone && _audio != null)
+        if (s.allowMicrophone && (_audio != null || _mac != null))
           const Text('手机申请用作电脑麦克风。允许预览不会自动开启虚拟麦克风。'),
         const SizedBox(height: 14),
         FilledButton(onPressed: s.approve, child: const Text('配对码一致，允许预览')),
@@ -585,6 +656,24 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         const SizedBox(height: 12),
         CameraCard(
           camera: _windows!,
+          allowed: s.allowCamera,
+          ready: _feed() != null,
+        ),
+      ],
+      if (s.microphone && s.active && _macAudio != null) ...[
+        const SizedBox(height: 12),
+        MacOutputCard(
+          output: _macAudio!,
+          allowed: s.allowMicrophone,
+          monitoring: s.monitor || s.monitorBusy,
+          muted: s.muted,
+          ready: _audioFeed() != null,
+        ),
+      ],
+      if (s.camera && s.active && _macCamera != null) ...[
+        const SizedBox(height: 12),
+        MacOutputCard(
+          output: _macCamera!,
           allowed: s.allowCamera,
           ready: _feed() != null,
         ),
@@ -653,12 +742,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
             value: s.monitor,
             title: const Text('在电脑上试听'),
             subtitle: Text(
-              _audio?.reserved == true
-                  ? '虚拟麦克风正在使用。关闭输出后可戴耳机试听。'
-                  : '建议戴上耳机，避免产生回声。',
+              _listeningBlocked ? '虚拟麦克风正在使用。关闭输出后可戴耳机试听。' : '建议戴上耳机，避免产生回声。',
             ),
-            onChanged:
-                engine.canMonitor && !s.monitorBusy && _audio?.reserved != true
+            onChanged: engine.canMonitor && !s.monitorBusy && !_listeningBlocked
                 ? s.setMonitor
                 : null,
           ),

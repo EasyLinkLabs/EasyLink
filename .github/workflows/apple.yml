@@ -6,6 +6,7 @@ on:
     paths:
       - 'app/**'
       - 'tool/build_core.py'
+      - 'tool/mac_*'
       - '.github/workflows/apple.yml'
       - '.github/workflows/build.yml'
 
@@ -15,6 +16,9 @@ permissions:
 concurrency:
   group: apple-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  MAC_DRIVERS_REV: 4c4b567e6d94235fd3051960157e423cff85a67b
 
 jobs:
   apple:
@@ -53,6 +57,14 @@ jobs:
           ref: ${{ steps.pins.outputs.core }}
           path: EasyLink-Core
           persist-credentials: false
+      - name: Check out the pinned Mac audio and video adapters
+        if: matrix.platform == 'macos'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: EasyLinkLabs/EasyLink-Drivers
+          ref: ${{ env.MAC_DRIVERS_REV }}
+          path: EasyLink-Drivers
+          persist-credentials: false
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
@@ -70,6 +82,9 @@ jobs:
         working-directory: EasyLink
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          bash -n tool/mac_package.sh
+          python3 -B tool/mac_profile_test.py
+          python3 tool/mac_plugins.py
           python3 tool/build_core.py macos --release
           cd app
           flutter build macos --release --no-pub
@@ -106,7 +121,7 @@ jobs:
           echo 'Mac process remained alive for 12 seconds.'
       - name: Install and open the app in a disposable iPhone simulator
         if: matrix.platform == 'ios-simulator'
-        timeout-minutes: 10
+        timeout-minutes: 22
         working-directory: EasyLink/app
         run: |
           set -eu
@@ -127,6 +142,10 @@ jobs:
           sleep 12
           kill -0 "$pid"
           xcrun simctl terminate "$device" "$app_id"
+          (cd ios && xcodebuild -quiet -workspace Runner.xcworkspace -scheme Runner \
+            -configuration Debug -sdk iphonesimulator -destination "platform=iOS Simulator,id=$device" \
+            -parallel-testing-enabled NO -only-testing:RunnerTests \
+            -derivedDataPath "$RUNNER_TEMP/EasyLinkIOS" test)
           xcrun simctl uninstall "$device" "$app_id"
           echo 'iOS simulator install, launch, liveness and uninstall passed.'
       - name: Verify FFI symbols and package the build
@@ -139,17 +158,50 @@ jobs:
             binary="$BUNDLE/Contents/Frameworks/libeasylink_core.dylib"
             xcrun lipo "$binary" -verify_arch arm64 x86_64
             codesign --verify --strict "$binary"
+            test ! -d "$BUNDLE/Contents/Library/SystemExtensions"
+            for plugin in easylink_camera easylink_mac_audio; do
+              file="$BUNDLE/Contents/Frameworks/$plugin.framework/$plugin"
+              test -s "$file"
+              xcrun lipo "$file" -verify_arch arm64 x86_64
+              codesign --verify --strict "$file"
+            done
+            info="$BUNDLE/Contents/Info.plist"
           else
             binary="$BUNDLE/Runner"
             test -f "$BUNDLE/PlugIns/EasyLinkShare.appex/EasyLinkShare"
-            plutil -lint "$BUNDLE/Info.plist"
+            info="$BUNDLE/Info.plist"
           fi
+          plutil -lint "$info"
+          test "$(plutil -extract NSBonjourServices.0 raw "$info")" = "_easylink._tcp"
           xcrun nm -gUj "$binary" > "$RUNNER_TEMP/exports"
           for name in el_start_v1 el_command el_poll el_close el_free; do
             grep -Fx "_$name" "$RUNNER_TEMP/exports"
           done
           ditto -c -k --keepParent "$BUNDLE" "$ARTIFACT.zip"
           shasum -a 256 "$ARTIFACT.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test Mac native calls in a second build without enabling devices
+        if: matrix.platform == 'macos'
+        working-directory: EasyLink/app
+        run: |
+          # The product archive above is already closed. Only this temporary
+          # app runs the CI entry point. Exit 86 is its success sentinel.
+          flutter build macos --release --no-pub --target=tool/check_mac_bridge.dart
+          python3 - <<'PY'
+          import os, subprocess
+          probe = os.environ['BUNDLE'] + '/Contents/MacOS/easylink'
+          child = subprocess.run([probe], timeout=60,
+                                 env={**os.environ, 'EASYLINK_MAC_PROBE': '1'})
+          if child.returncode != 86:
+              raise SystemExit(f'Unexpected Mac probe status {child.returncode}')
+          PY
+      - name: Preserve resolved Mac plugin versions
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: EasyLink-macOS-CocoaPods
+          path: EasyLink/app/macos/Podfile.lock
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}

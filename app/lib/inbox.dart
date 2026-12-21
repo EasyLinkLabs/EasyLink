@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const _files = MethodChannel('io.easylinklabs.easylink/files');
+const _finder = MethodChannel('io.easylinklabs.easylink/finder');
 const _temporary = '.easylink-part-';
 const _iosLocation = '文件 → 浏览 → 我的 iPhone → EasyLink → EasyLink';
 
@@ -99,7 +100,7 @@ class ReceivedFileActions extends StatefulWidget {
   State<ReceivedFileActions> createState() => _ReceivedFileActionsState();
 }
 
-enum _Action { open, export, locate, copy }
+enum _Action { open, preview, share, export, locate, copy }
 
 class _ReceivedFileActionsState extends State<ReceivedFileActions> {
   _Action? _pending;
@@ -136,9 +137,9 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
           ClipboardData(text: mobile ? name : p.dirname(path)),
         );
         _notify(mobile ? '已复制文件名。' : '已复制文件夹路径。');
-      } else if (platform == TargetPlatform.android) {
-        // The Android provider independently checks the basename and grants
-        // read-only access to this one file. Never forward the absolute path.
+      } else if (mobile && action != _Action.locate) {
+        // Both native bridges re-check the basename in the app's inbox.
+        // Never forward a path from the journal to an external provider.
         final ok = await _files.invokeMethod<bool>(action.name, name);
         if (action == _Action.export && ok == true) {
           _notify('文件已另存到所选位置。');
@@ -159,10 +160,10 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
           ),
         );
       } else {
-        // Finder's -R reveals instead of opening the item, even if its parent
-        // is an application bundle. Other desktops only see a directory URI.
+        // The sandboxed Mac app can reveal a file in Finder via NSWorkspace.
+        // Other desktops only see a directory URI.
         final opened = platform == TargetPlatform.macOS
-            ? (await Process.run('/usr/bin/open', ['-R', path])).exitCode == 0
+            ? await _finder.invokeMethod<bool>('reveal', path) == true
             : await launchUrl(
                 Uri.directory(p.dirname(path)),
                 mode: LaunchMode.externalApplication,
@@ -172,9 +173,12 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
     } on PlatformException catch (error) {
       _notify(switch (error.code) {
         'open' => '没有可打开此文件的应用，请试试另存为。',
+        'preview' => '系统暂不支持预览这个文件，请另存或分享给其他应用。',
+        'space' => '设备剩余空间不足，请清理空间后再试。',
         'source_invalid' => '找不到已收文件，请刷新收件箱或让对方重发。',
         'picker_unavailable' => '无法打开系统保存窗口，请检查系统「文件」应用是否已启用。',
-        'busy' => '请先完成正在进行的另存操作。',
+        'busy' =>
+          platform == TargetPlatform.iOS ? '请先完成当前的文件操作。' : '请先完成正在进行的另存操作。',
         'destination' => '这个位置无法保存，请选择其他文件夹。',
         'copy_failed' => '保存失败，请检查目标文件夹权限和剩余空间。',
         _ => _issue(action),
@@ -190,6 +194,8 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
     _Action.copy => '复制失败，请稍后重试。',
     _Action.export => '暂时无法另存，请检查存储空间和文件权限。',
     _Action.open => '无法打开文件，请试试另存为。',
+    _Action.preview => '暂时无法预览，请试试另存为。',
+    _Action.share => '暂时无法分享，请试试另存为。',
     _Action.locate => '无法定位文件，请检查保存位置和访问权限。',
   };
 
@@ -212,6 +218,9 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
           _button(_Action.open, Icons.open_in_new_rounded, '打开'),
           _button(_Action.export, Icons.save_alt_rounded, '另存为'),
         ] else if (platform == TargetPlatform.iOS) ...[
+          _button(_Action.preview, Icons.visibility_outlined, '预览'),
+          _button(_Action.export, Icons.save_alt_rounded, '另存为'),
+          _button(_Action.share, Icons.ios_share_rounded, '分享'),
           _button(_Action.locate, Icons.folder_open_outlined, '查看位置'),
           _button(_Action.copy, Icons.copy_outlined, '复制文件名'),
         ] else ...[
@@ -410,7 +419,7 @@ class _InboxViewState extends State<InboxView> with WidgetsBindingObserver {
           ),
           Text(
             defaultTargetPlatform == TargetPlatform.iOS
-                ? _iosLocation
+                ? '$_iosLocation\n卸载前，请先将重要文件另存到其他位置。'
                 : '文件保存在易连内。卸载前，请先另存重要文件。',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,

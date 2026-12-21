@@ -4,7 +4,12 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - '!app/ios/**'
+      - '!app/macos/**'
+      - '!app/apple/**'
+      - '!app/tool/check_mac_bridge.dart'
       - 'tool/**'
+      - '!tool/mac_*'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 

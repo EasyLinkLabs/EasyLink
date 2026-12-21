@@ -5,6 +5,13 @@ on:
     branches: [main]
     paths:
       - 'integration/apple/**'
+      - 'app/lib/transfer.dart'
+      - 'app/lib/lan.dart'
+      - 'app/lib/apple_discovery.dart'
+      - 'app/lib/inbox.dart'
+      - 'app/apple/**'
+      - 'app/ios/**'
+      - 'app/macos/**'
       - '.github/workflows/apple-transfer.yml'
 
 permissions:
@@ -12,7 +19,7 @@ permissions:
 
 concurrency:
   group: apple-transfer-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   duplex:

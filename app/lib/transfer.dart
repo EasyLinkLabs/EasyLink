@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import 'apple_discovery.dart';
 import 'history.dart';
 import 'inbox.dart';
 import 'native_job.dart';
@@ -219,16 +220,20 @@ Future<String?> _selectDirectory() async {
 class Transfer extends ChangeNotifier {
   Transfer({
     NativeCore? core,
+    AppleDiscovery? discovery,
     Future<String?> Function()? chooseDirectory,
     String? deviceName,
     this.icon,
     this.identity,
     this.history,
   }) : _core = core ?? NativeCore.load(),
+       _discovery = discovery ?? AppleDiscovery.current,
        alias = deviceName ?? '易连 ${1000 + Random.secure().nextInt(9000)}',
        _chooseDirectory = chooseDirectory ?? _selectDirectory;
 
   final NativeCore? _core;
+  final AppleDiscovery? _discovery;
+  Timer? _bonjourDeadline;
   final Future<String?> Function() _chooseDirectory;
   String alias;
   String? icon;
@@ -338,6 +343,17 @@ class Transfer extends ChangeNotifier {
         if (!scanning) ...{'icon': ?icon, 'identity': ?identity},
         ...data,
       });
+      if (scanning && _discovery != null) {
+        _discovery.browse((event) {
+          if (!scanning ||
+              _disposed ||
+              event['fingerprint'] == identity?['fingerprint']) {
+            return;
+          }
+          _update(event);
+          notifyListeners();
+        });
+      }
       _ticker = Timer.periodic(
         const Duration(milliseconds: 80),
         (_) => _poll(),
@@ -458,6 +474,22 @@ class Transfer extends ChangeNotifier {
 
   // Keep raw native errors, file paths and transport URLs out of notices.
   void _nativeFailure(Object? reason) {
+    if (scanning && _discovery != null) {
+      // iOS multicast can fail immediately even when Bonjour is permitted.
+      // Give DNS-SD the rest of the normal eight-second discovery window.
+      _job?.close();
+      _job = null;
+      _bonjourDeadline = Timer(const Duration(seconds: 8) - _clock.elapsed, () {
+        if (!scanning || _disposed) return;
+        if (_peers.isEmpty) {
+          _failed('没有找到设备。请允许易连访问本地网络，或尝试扫码。');
+        } else {
+          _update({'type': 'finished'});
+        }
+        notifyListeners();
+      });
+      return;
+    }
     if (scanning) return _failed('无法搜索，请检查局域网权限和网络连接。');
     if (reason == '保存的文件传输身份无效，请检查安全存储或重新创建设备身份') {
       return _failed('无法验证本机身份。请解锁设备，检查易连的安全存储权限后重试。');
@@ -536,9 +568,19 @@ class Transfer extends ChangeNotifier {
       case 'listening':
         listeningPort = e['port'] as int;
         fingerprint = e['fingerprint'] as String;
+        _discovery?.publish(
+          alias,
+          _deviceIcon(e),
+          fingerprint!,
+          listeningPort!,
+        );
         status = null;
       case 'peer':
         final peer = Peer.fromEvent(e);
+        if (_peers.length >= 128 ||
+            _peers.any((known) => known.fingerprint == peer.fingerprint)) {
+          return;
+        }
         if (peer.fingerprint == _lastConfirmedPeer) {
           _peers.insert(0, peer);
         } else {
@@ -599,7 +641,7 @@ class Transfer extends ChangeNotifier {
         status = Platform.isAndroid
             ? '已收到 $_received 个文件。点「收件箱」即可打开或另存。'
             : Platform.isIOS
-            ? '已收到 $_received 个文件。请在「文件 → 我的 iPhone → EasyLink → EasyLink」查看。'
+            ? '已收到 $_received 个文件。点「收件箱」即可预览、另存或分享。'
             : _received == 1
             ? '已保存到 $_lastPath'
             : '已收到 $_received 个文件，保存在 $savedDirectory';
@@ -694,6 +736,10 @@ class Transfer extends ChangeNotifier {
   }
 
   void _close([HistoryResult fallback = HistoryResult.cancelled]) {
+    _bonjourDeadline?.cancel();
+    _bonjourDeadline = null;
+    if (receiving) _discovery?.unpublish();
+    if (scanning) _discovery?.stopBrowsing();
     _ticker?.cancel();
     _clock.stop();
     _endSend(fallback);

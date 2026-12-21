@@ -1,9 +1,9 @@
 import UIKit
-import MobileCoreServices
 
 // Stage files only. The user chooses a device and confirms in the main app.
 final class ShareViewController: UIViewController {
   private let message = UILabel()
+  private var batch: ShareBatch?
   private let done = UIButton(type: .system)
 
   override func viewDidLoad() {
@@ -13,8 +13,7 @@ final class ShareViewController: UIViewController {
     message.textAlignment = .center
     message.font = .preferredFont(forTextStyle: .headline)
     message.text = "正在准备文件…"
-    done.setTitle("完成", for: .normal)
-    done.isHidden = true
+    done.setTitle("取消", for: .normal)
     done.addTarget(self, action: #selector(close), for: .touchUpInside)
     let stack = UIStackView(arrangedSubviews: [message, done])
     stack.axis = .vertical
@@ -32,93 +31,42 @@ final class ShareViewController: UIViewController {
       finish("每次请选择 1 至 100 个文件。")
       return
     }
-    ShareBatch { [weak self] text in
-      DispatchQueue.main.async { self?.finish(text) }
-    }.start(providers)
+    let batch = ShareBatch(shared: true, update: { [weak self] index, count in
+      DispatchQueue.main.async {
+        self?.message.text = "正在准备第 \(index) 个文件，共 \(count) 个…"
+      }
+    }) { [weak self] result in
+      DispatchQueue.main.async {
+        switch result {
+        case .success:
+          self?.finish("文件已准备好。请打开 EasyLink，选择接收设备。")
+        case .failure(.tooLarge):
+          self?.finish("这批文件超过 2 GB，请打开 EasyLink，点「选择文件」直接选取。")
+        case .failure(.space):
+          self?.finish("设备剩余空间不足，请清理空间后再试。")
+        case .failure(.unreadable):
+          self?.finish("无法读取文件，请确认文件已下载到本机，或在 EasyLink 内点「选择文件」。")
+        case .failure(.cancelled):
+          self?.finish("已取消，未添加文件。")
+        }
+      }
+    }
+    self.batch = batch
+    batch.start(providers)
   }
 
   private func finish(_ text: String) {
+    batch = nil
     message.text = text
-    done.isHidden = false
+    done.setTitle("完成", for: .normal)
   }
 
   @objc private func close() {
-    extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
-  }
-}
-
-private final class ShareBatch {
-  private let worker = DispatchQueue(label: "io.easylinklabs.easylink.share.copy")
-  private let batch = UUID().uuidString
-  private var remaining = ShareCache.maximumBytes
-
-  private let finish: (String) -> Void
-
-  init(finish: @escaping (String) -> Void) {
-    self.finish = finish
-  }
-
-  func start(_ providers: [NSItemProvider]) {
-    worker.async {
-      do {
-        let root = try ShareCache.folder()
-        _ = try ShareCache.batches(in: root)
-        let draft = root.appendingPathComponent("draft-" + self.batch)
-        try FileManager.default.createDirectory(at: draft, withIntermediateDirectories: false)
-        self.stage(providers[...], into: draft)
-      } catch {
-        self.finish("无法准备文件，请检查存储空间和共享权限。")
-      }
+    if let batch = batch {
+      batch.cancel()
+      extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
+    } else {
+      extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
-  }
-
-  // Each provider owns its temporary URL until the completion block returns.
-  // Copy before returning, then begin the next item to bound memory usage.
-  private func stage(_ providers: ArraySlice<NSItemProvider>, into draft: URL) {
-    guard let provider = providers.first else {
-      do {
-        let published = draft.deletingLastPathComponent().appendingPathComponent("ready-" + batch)
-        try FileManager.default.moveItem(at: draft, to: published)
-        finish("文件已准备好。请打开 EasyLink，选择接收设备。")
-      } catch { fail(draft) }
-      return
-    }
-    let receive: (URL?, Bool) -> Void = { url, needsScope in
-      guard let url = url, url.isFileURL else { self.fail(draft); return }
-      let scoped = url.startAccessingSecurityScopedResource()
-      guard !needsScope || scoped else { self.fail(draft); return }
-      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-      do {
-        let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true,
-              let size = values.fileSize, size >= 0, size <= self.remaining else {
-          self.fail(draft)
-          return
-        }
-        let name = url.lastPathComponent
-        var dest = draft.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: dest.path) {
-          dest = draft.appendingPathComponent(UUID().uuidString + "-" + name)
-        }
-        try FileManager.default.copyItem(at: url, to: dest)
-        self.remaining -= size
-        self.worker.async { self.stage(providers.dropFirst(), into: draft) }
-      } catch { self.fail(draft) }
-    }
-    if let type = provider.registeredTypeIdentifiers.first(where: {
-      UTTypeConformsTo($0 as CFString, kUTTypeData) && !UTTypeConformsTo($0 as CFString, kUTTypeURL)
-    }) {
-      provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in receive(url, false) }
-    } else if provider.hasItemConformingToTypeIdentifier("public.file-url") {
-      // A provider-supplied path must carry a real security-scoped grant.
-      provider.loadItem(forTypeIdentifier: "public.file-url", options: nil) { item, _ in
-        receive(item as? URL, true)
-      }
-    } else { fail(draft) }
-  }
-
-  private func fail(_ draft: URL) {
-    try? FileManager.default.removeItem(at: draft)
-    finish("无法导入，请选择可读取的普通文件，每批不超过 2 GB。")
   }
 }

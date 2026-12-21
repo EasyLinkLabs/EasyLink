@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:easylink/media_session.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -55,6 +56,13 @@ class _Call {
       const MethodChannel('FlutterWebRTC.Method'),
       _handle,
     );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('EasyLink.AudioOutput'),
+      (call) {
+        macAudioCalls.add(call.method);
+        return _handle(call);
+      },
+    );
     addTearDown(() async {
       session.dispose();
       if (!input.isClosed) await input.close();
@@ -70,6 +78,7 @@ class _Call {
   final input = StreamController<SignalMessage>();
   final sent = <SignalMessage>[];
   final calls = <MethodCall>[];
+  final macAudioCalls = <String>[];
   var disconnected = 0;
   var front = true;
   Object? isolation = true;
@@ -281,7 +290,10 @@ class _Call {
 }
 
 void main() {
-  final windows = TargetPlatformVariant.only(TargetPlatform.windows);
+  const desktops = TargetPlatformVariant({
+    TargetPlatform.windows,
+    TargetPlatform.macOS,
+  });
 
   testWidgets('closing the Android microphone signals before native disposal', (
     tester,
@@ -358,7 +370,7 @@ void main() {
     await tester.pump();
     expect(call.session.ended, isTrue);
     await call.finish();
-  }, variant: windows);
+  }, variant: desktops);
 
   for (final legacy in [true, false]) {
     testWidgets(
@@ -412,6 +424,12 @@ void main() {
       final rtc = s.rtc!;
       expect(s.canOutputMicrophone, isFalse);
       expect(rtc.isolatedAudio, isFalse);
+      expect(
+        call.macAudioCalls,
+        defaultTargetPlatform == TargetPlatform.macOS
+            ? ['easylinkIsolatedAudio', 'easylinkMonitorAudio']
+            : isEmpty,
+      );
       expect(call.calls.last.arguments, {
         'connection': 'pc-1',
         'track': 'audio-1',
@@ -439,7 +457,7 @@ void main() {
       expect(rtc.receivedAudio, isNull);
       await call.finish();
     },
-    variant: windows,
+    variant: desktops,
   );
 
   for (final withVideo in [true, false]) {
@@ -463,7 +481,7 @@ void main() {
         expect(s.ended, !withVideo);
         await call.finish();
       },
-      variant: windows,
+      variant: desktops,
     );
   }
 
@@ -503,7 +521,7 @@ void main() {
       expect(s.canOutputCamera, isTrue);
       await call.finish();
     },
-    variant: windows,
+    variant: desktops,
   );
 
   testWidgets('duplicate audio track immediately invalidates the call', (
@@ -515,7 +533,7 @@ void main() {
     await call.audioTrack();
     expect(call.session.ended, isTrue);
     await call.finish();
-  }, variant: windows);
+  }, variant: desktops);
 
   for (final grant in [false, null, 'true', true]) {
     testWidgets(
@@ -527,7 +545,7 @@ void main() {
         expect(call.session.canOutputMicrophone, isFalse);
         await call.finish();
       },
-      variant: windows,
+      variant: desktops,
     );
   }
 

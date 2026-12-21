@@ -2,6 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_easylink._tcp</string>
+	</array>
+	<key>NSSystemExtensionUsageDescription</key>
+	<string>你选择启用易连摄像头后，会议软件可以使用已授权的安卓手机画面。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用于向已授权的易连虚拟摄像头传送手机画面。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>用于将授权的安卓手机声音送到易连虚拟麦克风。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>易连需要访问本地网络，以发现附近的设备并传输你选择的文件。</string>
 	<key>CFBundleDevelopmentRegion</key>

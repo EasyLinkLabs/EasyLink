@@ -61,7 +61,7 @@ class FilePage extends StatefulWidget {
   State<FilePage> createState() => _FilePageState();
 }
 
-class _FilePageState extends State<FilePage> {
+class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   final _files = <String, ({XFile file, int bytes})>{};
 
   final _share = SharedFiles();
@@ -156,7 +156,9 @@ class _FilePageState extends State<FilePage> {
     if (_locked) return;
     setState(() => _busy = true);
     try {
-      final selected = await widget.pickFiles();
+      final selected = await (Platform.isIOS
+          ? _share.pickOnIOS(context, widget.pickFiles)
+          : widget.pickFiles());
       if (mounted) await _addFiles(selected);
     } on Exception {
       if (mounted) _notify('无法打开文件选择器，请重试。');
@@ -264,16 +266,46 @@ class _FilePageState extends State<FilePage> {
   @override
   void initState() {
     super.initState();
+    if (Platform.isIOS) WidgetsBinding.instance.addObserver(this);
     _transfer.addListener(_changed);
     unawaited(_initialize());
     _receiver.addListener(_changed);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _share.start(onFiles: _import, onError: _notify);
+      if (mounted) {
+        _share.start(
+          onFiles: _import,
+          onError: _notify,
+          canImport: () =>
+              mounted && !_locked && ModalRoute.of(context)?.isCurrent == true,
+        );
+      }
     });
+  }
+
+  bool _backgrounded = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _backgrounded = true;
+      if (_transfer.scanning) _transfer.stop();
+    } else if (state == AppLifecycleState.resumed && _backgrounded) {
+      _backgrounded = false;
+      // Do not disturb an active transfer, a retry, or a transfer result.
+      if (mounted &&
+          _profile.ready &&
+          _section == Section.files &&
+          !_locked &&
+          _transfer.retryBatch == null &&
+          (_discovery || _transfer.status == null)) {
+        _search();
+      }
+    }
   }
 
   @override
   void dispose() {
+    if (Platform.isIOS) WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     _transfer.removeListener(_changed);
     _transfer.dispose();
@@ -754,6 +786,8 @@ class _FilePageState extends State<FilePage> {
           ? '当前可在本机整理照片和文档。'
           : _desktop
           ? '拖入文件，或点下方按钮选择。'
+          : Platform.isIOS
+          ? '从「照片」或「文件」选取，再点附近的设备。'
           : '先选文件，再点附近的设备。',
       onPick: _locked ? null : _pick,
       action: _busy

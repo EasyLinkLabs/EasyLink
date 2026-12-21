@@ -10,6 +10,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart'
     show MediaStreamTrackNative;
 
+import 'mac_output.dart' show MacDevices;
 import 'pairing_code.dart' show isLanAddress;
 
 /// A single offer and answer are exchanged over the paired channel. There is
@@ -225,7 +226,11 @@ class PreviewRtc {
   bool _audioStopped = false;
   bool _hasMonitorBridge = false;
   bool _isolatedAudio = false;
-  static const _native = MethodChannel('FlutterWebRTC.Method');
+  final _audioBridge = switch (defaultTargetPlatform) {
+    TargetPlatform.windows => const MethodChannel('FlutterWebRTC.Method'),
+    TargetPlatform.macOS => MacDevices.audio,
+    _ => null,
+  };
   RTCVideoRenderer? renderer;
   PreviewStats stats = const PreviewStats();
   bool _closed = false;
@@ -272,17 +277,15 @@ class PreviewRtc {
   }
 
   Future<void> _prepare() async {
-    if (!phone &&
-        choice.microphone &&
-        defaultTargetPlatform == TargetPlatform.windows) {
+    if (!phone && choice.microphone && _audioBridge != null) {
       try {
         _hasMonitorBridge =
-            await _native
+            await _audioBridge
                 .invokeMethod<bool>('easylinkIsolatedAudio')
                 .timeout(const Duration(seconds: 2)) ==
             true;
       } catch (_) {
-        // Unpatched Windows versions must keep the remote track disabled.
+        // Unpatched desktop builds must keep the remote track disabled.
         _hasMonitorBridge = false;
       }
       _check();
@@ -523,11 +526,11 @@ class PreviewRtc {
     }
   }
 
-  Future<bool> _setWindowsMonitor(bool enabled) async {
+  Future<bool> _setNativeMonitor(bool enabled) async {
     final connection = audioConnectionId;
-    if (connection == null) return false;
+    if (connection == null || _audioBridge == null) return false;
     try {
-      return await _native
+      return await _audioBridge
               .invokeMethod<bool>('easylinkMonitorAudio', {
                 'connection': connection,
                 'track': receivedAudio!.id,
@@ -541,7 +544,7 @@ class PreviewRtc {
   }
 
   Future<void> _confirmIsolation() async {
-    final silenced = await _setWindowsMonitor(false);
+    final silenced = await _setNativeMonitor(false);
     if (_closed || _audioStopped) return;
     if (!silenced) return onLost();
     _isolatedAudio = true;
@@ -553,7 +556,7 @@ class PreviewRtc {
 
   Future<bool> monitor(bool listen) async {
     if (!canMonitor) return false;
-    if (isolatedAudio) return _setWindowsMonitor(listen);
+    if (isolatedAudio) return _setNativeMonitor(listen);
     receivedAudio!.enabled = listen;
     return true;
   }
