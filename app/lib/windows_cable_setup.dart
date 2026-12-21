@@ -116,6 +116,12 @@ class WindowsCableSetup {
     ValueChanged<CableStage> onStage, {
     required bool launch,
   }) async {
+    // Do not stream the ZIP over the Windows console pipe. Only the final
+    // four-byte consent message uses stdin, immediately followed by EOF.
+    final archive = File(p.join(work.path, 'vendor.zip'));
+    await archive.create(exclusive: true);
+    await archive.writeAsBytes(bytes, flush: true);
+    if (_cancelled) return CableResult.cancelled;
     final shell = p.join(
       Platform.environment['SystemRoot']!,
       'System32',
@@ -177,9 +183,6 @@ class WindowsCableSetup {
     try {
       if (_cancelled) return CableResult.cancelled;
       _verification = process;
-      // Read an exact binary length. Neither side must wait for a newline or
-      // EOF before the user can cancel or approve the next stage.
-      process.stdin.add(bytes);
       await ready.future.timeout(const Duration(seconds: 75));
       if (_cancelled) return CableResult.cancelled;
       if (launch) {
@@ -219,8 +222,8 @@ bool isVendorCablePackage(Uint8List bytes) =>
 Future<CableResult> verifyVendorCableDownload() =>
     WindowsCableSetup()._run((_) {}, launch: false);
 
-// Static command. Input bytes are sent over a private pipe, not through a
-// writable staging ZIP. Only the pinned version with its flat layout can pass.
+// Static command. Recheck the staged file under an exclusive read handle,
+// then extract only from the verified bytes in memory, never from the path.
 // Keep read handles open for all files, including INF/CAT/SYS dependencies,
 // across signature verification, UAC, and the lifetime of the installer.
 @visibleForTesting
@@ -239,16 +242,22 @@ Add-Type -AssemblyName System.IO.Compression
 $root = [IO.DirectoryInfo]::new($env:EASYLINK_CABLE_DIR)
 if ($root.FullName -notmatch '^[a-zA-Z]:\\' -or
     $root.Attributes -band [IO.FileAttributes]::ReparsePoint -or
-    $root.GetFileSystemInfos().Count -ne 0) {exit 2}
+    $root.GetFileSystemInfos().Count -ne 1) {exit 2}
 $sha = [Security.Cryptography.SHA256]::Create()
 function Hash($value) {
     return [BitConverter]::ToString($sha.ComputeHash($value)).Replace('-','')
 }
-$reader = [IO.BinaryReader]::new([Console]::OpenStandardInput())
-$bytes = $reader.ReadBytes(1324680)
-if ($bytes.Length -ne 1324680) {exit 2}
+$archive = [IO.Path]::Combine($root.FullName, 'vendor.zip')
+if ([IO.File]::GetAttributes($archive) -band [IO.FileAttributes]::ReparsePoint) {exit 2}
+$stream = [IO.File]::Open($archive, 'Open', 'Read', 'None')
+try {
+    if ($stream.Length -ne 1324680) {exit 2}
+    $bytes = [IO.BinaryReader]::new($stream).ReadBytes(1324680)
+} finally { $stream.Dispose() }
+if ($bytes.Length -ne 1324680 -or (Hash $bytes) -ne $env:EASYLINK_CABLE_ZIP) {exit 2}
+[IO.File]::Delete($archive)
+if ($root.GetFileSystemInfos().Count -ne 0) {exit 2}
 Report 'RECEIVED'
-if ((Hash $bytes) -ne $env:EASYLINK_CABLE_ZIP) {exit 2}
 $zip = [IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($bytes))
 $locks = @()
 try {
@@ -281,6 +290,7 @@ try {
     if ($sig.Status -ne 'Valid' -or
         (Hash $sig.SignerCertificate.RawData) -ne $env:EASYLINK_CABLE_CERT) {exit 2}
     Report 'VERIFIED'
+    $reader = [IO.BinaryReader]::new([Console]::OpenStandardInput())
     $reply = [Text.Encoding]::ASCII.GetString($reader.ReadBytes(4))
 ''';
 

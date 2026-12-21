@@ -33,7 +33,10 @@ void main() {
     expect(dry, isNot(contains('Start-Process')));
     expect(dry, isNot(contains('RunAs')));
     expect(dry, isNot(contains('OPEN')));
+    expect(dry, contains(r"$stream.Length -ne 1324680"));
     expect(dry, contains('ReadBytes(1324680)'));
+    expect(dry, contains(r"[IO.File]::Delete($archive)"));
+    expect(dry.indexOf(r'Hash $bytes'), lessThan(dry.indexOf('ZipArchive')));
     expect(dry, contains('ReadBytes(4)'));
     expect(dry, contains(r"$reply -cne 'TEST'"));
   });
