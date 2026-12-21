@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'package:flutter/material.dart';
 
 import 'history.dart';
@@ -13,11 +14,13 @@ enum _Scope {
   received('接收', true, '接收记录'),
   sent('发送', false, '发送记录');
 
-  const _Scope(this.label, this.incoming, this.description);
+  const _Scope(this._label, this.incoming, this._description);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
   final bool? incoming;
-  final String description;
+  final String _description;
+  String get description => tr(_description);
 }
 
 /// The workspace owns [history] and supplies a bounded area when embedded.
@@ -43,17 +46,17 @@ class _HistoryViewState extends State<HistoryView> {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text('清空${scope.description}？'),
-        content: const Text('只清除这台设备上的记录，不会删除原文件或收件箱里的文件。'),
+        title: Text(tr('清空{0}？', [scope.description])),
+        content: Text(tr('只清除这台设备上的记录，不会删除原文件或收件箱里的文件。')),
         actions: [
           TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认清空'),
+            child: Text(tr('确认清空')),
           ),
         ],
       ),
@@ -68,7 +71,7 @@ class _HistoryViewState extends State<HistoryView> {
       ..showSnackBar(
         SnackBar(
           content: Text(
-            ok ? '已清空${scope.description}，文件仍保留。' : '未能清空记录，请稍后重试。',
+            ok ? tr('已清空{0}，文件仍保留。', [scope.description]) : tr('未能清空记录，请稍后重试。'),
           ),
         ),
       );
@@ -116,7 +119,7 @@ class _HistoryViewState extends State<HistoryView> {
     );
     if (widget.embedded) return body;
     return Scaffold(
-      appBar: AppBar(title: const Text('传输记录')),
+      appBar: AppBar(title: Text(tr('传输记录'))),
       body: SafeArea(child: body),
     );
   }
@@ -139,7 +142,7 @@ class _HistoryViewState extends State<HistoryView> {
             Semantics(
               header: true,
               child: Text(
-                widget.embedded ? '传输记录' : '本机记录',
+                widget.embedded ? tr('传输记录') : tr('本机记录'),
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -148,12 +151,12 @@ class _HistoryViewState extends State<HistoryView> {
             TextButton.icon(
               onPressed: canClear ? _clear : null,
               icon: const Icon(Icons.delete_outline_rounded, size: 19),
-              label: Text(_clearing ? '正在清空…' : '清空记录'),
+              label: Text(_clearing ? tr('正在清空…') : tr('清空记录')),
             ),
           ],
         ),
         Text(
-          '仅保存在这台设备上，收发各保留最近 ${TransferHistory.limitPerDirection} 条。',
+          tr('仅保存在这台设备上，收发各保留最近 {0} 条。', [TransferHistory.limitPerDirection]),
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -185,9 +188,9 @@ class _HistoryViewState extends State<HistoryView> {
             ),
           ),
         if (history.loading)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: 24),
-            child: LinearProgressIndicator(semanticsLabel: '正在读取传输记录'),
+            child: LinearProgressIndicator(semanticsLabel: tr('正在读取传输记录')),
           )
         else if (empty)
           Padding(
@@ -201,7 +204,9 @@ class _HistoryViewState extends State<HistoryView> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  _scope == _Scope.all ? '还没有传输记录' : '还没有${_scope.description}',
+                  _scope == _Scope.all
+                      ? tr('还没有传输记录')
+                      : tr('还没有{0}', [_scope.description]),
                   style: theme.textTheme.titleMedium,
                   textAlign: TextAlign.center,
                 ),
@@ -222,10 +227,10 @@ class _DateLabel extends StatelessWidget {
     final now = DateTime.now();
     final yesterday = DateTime(now.year, now.month, now.day - 1);
     final label = DateUtils.isSameDay(now, date)
-        ? '今天'
+        ? tr('今天')
         : DateUtils.isSameDay(yesterday, date)
-        ? '昨天'
-        : '${date.year}年${date.month}月${date.day}日';
+        ? tr('昨天')
+        : tr('{0}年{1}月{2}日', [date.year, date.month, date.day]);
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 18, bottom: 10),
@@ -243,7 +248,7 @@ class _DateLabel extends StatelessWidget {
 }
 
 String _direction(HistoryEntry entry) =>
-    entry.incoming ? '来自 ${entry.peer}' : '发往 ${entry.peer}';
+    entry.incoming ? tr('来自 {0}', [entry.peer]) : tr('发往 {0}', [entry.peer]);
 
 class _EntryCard extends StatelessWidget {
   const _EntryCard(this.entry);
@@ -267,9 +272,9 @@ class _EntryCard extends StatelessWidget {
     final details = [
       time,
       if (entry.result == HistoryResult.partial)
-        '已完成 ${entry.completed}/${entry.total} 个',
+        tr('已完成 {0}/{1} 个', [entry.completed, entry.total]),
       if (only?.size != null) sizeLabel(only!.size!),
-      if (incoming && only != null && only.path == null) '保存位置不可用',
+      if (incoming && only != null && only.path == null) tr('保存位置不可用'),
     ];
     return Card.outlined(
       margin: const EdgeInsets.only(bottom: 10),
@@ -359,7 +364,7 @@ class _EntryCard extends StatelessWidget {
                     Icons.format_list_bulleted_rounded,
                     size: 20,
                   ),
-                  label: Text('查看 ${entry.completed} 个文件'),
+                  label: Text(tr('查看 {0} 个文件', [entry.completed])),
                 ),
               ),
           ],
@@ -375,7 +380,7 @@ class _BatchView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(entry.incoming ? '已收文件' : '已发文件')),
+    appBar: AppBar(title: Text(entry.incoming ? tr('已收文件') : tr('已发文件'))),
     body: SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -389,7 +394,11 @@ class _BatchView extends StatelessWidget {
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: Text(
-                    '${_direction(entry)} · 已完成 ${entry.completed}/${entry.total} 个',
+                    tr('{0} · 已完成 {1}/{2} 个', [
+                      _direction(entry),
+                      entry.completed,
+                      entry.total,
+                    ]),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 );

@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -26,16 +27,16 @@ enum MeetingLink {
       context: context,
       builder: (dialog) => AlertDialog(
         scrollable: true,
-        title: const Text('请手动打开'),
+        title: Text(tr('请手动打开')),
         content: SelectableText(switch (this) {
-          sound => 'Windows 设置 → 系统 → 声音',
-          camera => 'Windows 设置 → 隐私和安全性 → 相机',
+          sound => tr('Windows 设置 → 系统 → 声音'),
+          camera => tr('Windows 设置 → 隐私和安全性 → 相机'),
           _ => url,
         }),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog),
-            child: const Text('知道了'),
+            child: Text(tr('知道了')),
           ),
         ],
       ),

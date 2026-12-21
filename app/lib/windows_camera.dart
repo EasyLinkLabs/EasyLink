@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -105,19 +106,19 @@ class CameraPlatform {
   }
 }
 
-const _unsupported = '虚拟摄像头需要 Windows 11 x64 和媒体功能包。仍可在易连内预览。';
-const _busy = '虚拟摄像头正在使用中。请先关闭其他易连实例或正在使用它的应用。';
-const _stream = '视频连接已中断。请确认预览画面正常后重新开启。';
+String get _unsupported => tr('虚拟摄像头需要 Windows 11 x64 和媒体功能包。仍可在易连内预览。');
+String get _busy => tr('虚拟摄像头正在使用中。请先关闭其他易连实例或正在使用它的应用。');
+String get _stream => tr('视频连接已中断。请确认预览画面正常后重新开启。');
 
 String _startupError(String response) {
   final parts = response.split(' ');
   return switch (parts.elementAtOrNull(1)) {
     'UNSUPPORTED' => _unsupported,
-    'NOT_INSTALLED' => '未找到虚拟摄像头组件，请重新安装组件。',
-    'ACCESS_DENIED' => '请在 Windows「隐私和安全性 → 相机」中允许相机访问和桌面应用访问。',
+    'NOT_INSTALLED' => tr('未找到虚拟摄像头组件，请重新安装组件。'),
+    'ACCESS_DENIED' => tr('请在 Windows「隐私和安全性 → 相机」中允许相机访问和桌面应用访问。'),
     'BUSY' => _busy,
     'STREAM' => _stream,
-    _ => '无法启动虚拟摄像头。请检查 Windows 相机权限，或重新安装组件。',
+    _ => tr('无法启动虚拟摄像头。请检查 Windows 相机权限，或重新安装组件。'),
   };
 }
 
@@ -157,17 +158,17 @@ class WindowsCamera extends ChangeNotifier {
         final result = await _platform.setup(install: install);
         message = switch (result) {
           'ok' => null,
-          'cancelled' => '已取消操作，可以继续预览。',
+          'cancelled' => tr('已取消操作，可以继续预览。'),
           'unsupported' => _unsupported,
           'busy' => _busy,
-          'missing' => '找不到可信的安装程序，请从官网下载并重新安装易连。',
-          _ => '操作未完成，请关闭使用相机的应用后重试。',
+          'missing' => tr('找不到可信的安装程序，请从官网下载并重新安装易连。'),
+          _ => tr('操作未完成，请关闭使用相机的应用后重试。'),
         };
       }
       status = await _platform.status();
     } catch (_) {
       status = null;
-      message = '无法检查组件，请重新检查或更新易连。';
+      message = tr('无法检查组件，请重新检查或更新易连。');
     } finally {
       _set(CameraPhase.idle);
     }
@@ -213,7 +214,7 @@ class WindowsCamera extends ChangeNotifier {
       _bound = current;
       unawaited(
         host.exited.then((_) {
-          if (_current(host)) unawaited(stop('虚拟摄像头意外关闭，请重新开启。'));
+          if (_current(host)) unawaited(stop(tr('虚拟摄像头意外关闭，请重新开启。')));
         }),
       );
       final ok = await _bridge('start', current);
@@ -227,7 +228,7 @@ class WindowsCamera extends ChangeNotifier {
       reconcile();
     } catch (_) {
       if (identical(launch, _launch)) {
-        await stop('虚拟摄像头启动失败，请重新检查组件和系统相机权限。');
+        await stop(tr('虚拟摄像头启动失败，请重新检查组件和系统相机权限。'));
       }
     }
   }
@@ -271,10 +272,10 @@ class WindowsCamera extends ChangeNotifier {
     try {
       final host = await launch;
       if (host != null && !await host.close()) {
-        message ??= '组件清理未完成。请关闭使用相机的应用后重新检查。';
+        message ??= tr('组件清理未完成。请关闭使用相机的应用后重新检查。');
       }
     } catch (_) {
-      message ??= '请重新检查虚拟摄像头组件。';
+      message ??= tr('请重新检查虚拟摄像头组件。');
     } finally {
       await revoke;
       _set(CameraPhase.idle);

@@ -1,103 +1,50 @@
-# EasyLink 易连
+# EasyLink
 
-在同一个局域网里传文件、看安卓手机画面和试听麦克风。Windows 11 x64 可试用手机摄像头与会议麦克风。v0.6 开发构建增加了苹果设备文件互传和安卓手机连接 Mac 的音视频支持。手机和电脑各安装一次易连，无需账号。
+English · [简体中文](README.zh-CN.md)
 
-[**官网下载**](https://easylinklabs.github.io/EasyLink-Web/) · [安卓 APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 安装程序](https://easylinklabs.github.io/EasyLink-Web/#windows) · [安装和升级须知](BUILDS.md)
+Share files between phones and computers on the same Wi-Fi network or hotspot. You can also use an Android phone as a webcam or microphone for a Windows meeting. No account is required.
 
-[隐私政策 · Privacy policy](https://easylinklabs.github.io/EasyLink-Web/privacy.html) · [代码签名政策 · Code signing policy](https://easylinklabs.github.io/EasyLink-Web/code-signing.html)
+**[Download EasyLink](https://easylinklabs.github.io/EasyLink-Web/en.html)** · [Release history](https://github.com/EasyLinkLabs/EasyLink/releases) · [Privacy](https://easylinklabs.github.io/EasyLink-Web/privacy.html#english) · [Code signing](https://easylinklabs.github.io/EasyLink-Web/code-signing.html#english)
 
-**目前公开的是 Android 和 Windows 测试版。** 安卓从 v0.8.1 起使用固定签名，Windows 安装程序未做发布者签名。升级前请把安卓收件箱中的重要文件另存到应用以外。旧版如果另存失败且没有副本，请勿卸载或清除数据。请保留原文件，不要因安装提示关闭系统安全防护。
+## Choose your device
 
-| 想做什么 | 当前进展 |
-| --- | --- |
-| 安卓与 Windows 互传 | 两端都可以发和收，支持多选、安卓系统分享、桌面拖放、实时速度、预计剩余时间、重试和本机记录。跨机型表现仍在验证。 |
-| Mac 与 iPhone 传文件 | 开发构建支持 Bonjour 查找、扫码、Mac 拖放、iPhone 照片选择与系统分享。可与安卓和 Windows 互传，实机兼容性待验证。[苹果设备使用指南](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/apple.md) |
-| 电脑看手机画面、听手机声音 | 易连内试验功能。只用麦克风时可直接查找电脑，无需打开相机。 |
-| 在腾讯会议、Zoom 等应用里选择易连 | Windows 11 x64 可选安装 EasyLink Camera，麦克风可配合自行安装的 VB-CABLE 标准版使用。具体会议应用的实机兼容性待验证。 |
-| 在 Mac 上用手机开会 | iPhone 优先用[苹果连续互通相机](https://support.apple.com/zh-cn/102546)。安卓可在易连内预览。系统摄像头与麦克风需要同一团队签名的组件和授权，临时签名的开发构建无法启用。 |
+Install EasyLink on both devices. The Android and Windows downloads below are test builds.
 
-## v0.8.1 会议设备设置与安卓升级
+| Platform | Download | Before you install |
+| --- | --- | --- |
+| Android 7+ | [APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) | ARM64 or x86_64. A stable signing key is used from v0.8.1 onward. Back up received files before uninstalling an older build. |
+| Windows x64 | [Installer](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) | The installer is unsigned. Check the [SHA-256 sums](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/SHA256SUMS.txt) before running it. |
+| macOS | [Developer preview](https://easylinklabs.github.io/EasyLink-Web/en.html#apple) | Ad hoc signed and not notarized. |
+| iPhone | [Developer preview](https://easylinklabs.github.io/EasyLink-Web/en.html#apple) | The unsigned IPA requires developer signing before installation. |
 
-- Windows 安装时可勾选「启动易连时打开会议设备设置」。也可从开始菜单打开 **EasyLink Meeting Setup**，或在易连里点「音视频预览」。打开后只检测状态，配对、采集和安装都需要你主动操作。
-- 摄像头可安装或修复。麦克风首次配置会先征求同意，再从厂商官网下载标准版 VB-CABLE 并检查文件与发布者。请在系统和原厂界面确认安装。仅传文件和试听可以跳过这些步骤。
-- Android 已在 v0.8.1 build-20 启用[固定签名](SIGNING.md)。从临时签名切换到固定签名需要先另存收件，签名不一致无法直接覆盖安装。
+Starting with v0.8.3, the app follows your system language. Chinese locales use Simplified Chinese. Other locales use English. Open **Device settings → Language** (本机设置 → 语言) to switch at any time.
 
-## v0.8 测试版
+## Send your first file
 
-- **第一次使用**　在「文件互传」打开「新手指南与自检」，跟着提示试发一张照片。也可以从「本机设置」重新打开。局域网和文件传输功能可单独检查，开会才需要设置额外组件。
-- **升级**　在「本机设置 → 版本与更新」检查更新，也可开启启动提醒或跳过本版。默认不检查，检查时会访问 GitHub。安卓核对下载内容、包名、版本和安装签名，签名不同会停止升级。保存成功后需自行确认安装。
-- **Windows**　安装向导区分第一次安装和升级。主程序安装不要求管理员权限，音视频页可以检查或修复可选组件。当前测试版通过官网手动下载更新。
-- **苹果设备**　[官网苹果专区](https://easylinklabs.github.io/EasyLink-Web/#apple)提供 Mac DMG 和 ZIP。Mac 临时签名包尚未公证。iPhone 的 IPA 未签名，需要开发团队配置后才能安装。
+1. Connect both devices to the same trusted network. Keep EasyLink open on both.
+2. On the receiving device, turn on **Allow incoming files**.
+3. On the sender, choose **Select files**, pick a photo and tap the receiving device.
+4. Check the sender and file details on the receiving device before accepting. Open the inbox to find the saved copy.
 
-## v0.7 已有功能
+If a device is missing, allow local network access and check the firewall on your private network. Try the QR code option if discovery fails. Guest Wi-Fi can block direct connections even when both devices show the same network name.
 
-- 电脑点「添加文件夹（ZIP）」，先确认包含隐藏文件，再打包并选择接收方。不会自动解压。临时 ZIP 需要额外空间，移除清单项时清理。暂不支持空文件夹、链接及超过 2 万个条目的文件夹。
-- 电脑在接收区域选择本次运行的保存目录。每批文件仍需确认。退出易连后恢复每次选择。
-- 发现列表优先显示已信任的设备。重试可使用同一指纹对应的新地址，只发送未确认的文件。单个文件还不支持按字节续传。
-- 安卓从首页选择「手机摄像头」或「手机麦克风」。连接前选择预览画质，弱网建议 480p。进入页面不会自动采集，系统设备输出需另行授权。
+## Use your Android phone in a meeting
 
-## 第一次传文件
+Open **Preview** on the computer, allow pairing and select the computer on the phone. Compare the pairing codes before accepting. Choose what to share and keep the phone in the foreground. Previewing the picture or listening in EasyLink requires no virtual devices.
 
-1. 两台设备连接同一个可信网络。电脑用同一路由器下的网线也可以。接收方打开「允许接收文件」并保持应用在前台。
-2. 发送方点「选择文件」，也可以在电脑拖入文件，或从安卓相册分享给易连。选好后自动查找附近设备，点对方的设备名。
-3. 对照接收端屏幕上的四组收件核对码，确认一致后点「发送」。点「查看完整指纹」可作完整比对。接收方检查来源、文件和大小后点「接收」，也可以拒绝。
-4. 电脑上选择保存位置，完成后可打开所在文件夹。安卓端打开「收件箱」查看或另存。iPhone 可在「收件箱」预览、另存或分享。同名文件会自动编号。传输中可看实时速度和预计剩余时间，小文件可能在估算前就已经传完。
+For meeting apps on **Windows 11 x64**, open **Preview → Meeting devices** before pairing and install only the components you need.
 
-iPhone 开发版在 iOS 14 起可从「选择文件 → 照片或视频」添加所选项目。也可以从系统分享菜单选择 EasyLink，准备好后回到应用，仍需自行选择接收设备。系统扩展每批最多 100 项、合计 2 GiB。单个大文件建议在易连内选择。传输时 iPhone 请保持易连在前台。
+- **Camera** — Install the camera component, authorize camera use on the phone, enable the virtual camera on the computer and select **EasyLink Camera** in the meeting app. Other apps with camera permission can access the feed while it is active.
+- **Microphone** — Install the standard [VB-CABLE](https://vb-audio.com/Cable/) from VB-Audio and restart Windows. Keep your headphones or speakers as both the default and communications playback device. Authorize microphone use on the phone, turn off local monitoring and enable the virtual microphone. EasyLink sends audio to **CABLE Input**. Select **CABLE Output** as the meeting microphone. VB-CABLE is proprietary third-party software distributed separately.
 
-### 本机设置与传输记录
+Stop sharing on the phone when done. To remove the camera component, close meeting apps and use the uninstall option in Meeting devices before removing EasyLink.
 
-- 点本机名称进入设置。关闭接收并完成传输后，可以改设备名和图标。选择不会暴露真实姓名或地址的名称。在可信网络中使用，收件默认关闭。
-- 系统安全存储可用时，文件核对码可跨重启保留。成功收发后点「信任此设备」，和对方在「本机设置」中核对指纹。可随时在本机设置中展开设备并移除信任。发现列表中的名称和图标由对方提供，连接时仍会核验证书。重装后若看到同名设备的指纹改变，请重新核对。
-- 信任仅用于辨认设备。每次收发都需要确认，音视频另行配对。安全存储不可用时，易连改用临时身份并暂停保存信任。
-- 「传输记录」在本机保留最近的发送和接收结果，每个方向最多 50 批，共用 8 MiB 上限。可以查看收件的实际保存位置，按收发方向清空，或全部清空。清空记录会保留文件。收件箱里的重要文件请另存后再卸载。
+## Development
 
-### 找不到对方
+The [Flutter client](app/README.md) uses [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) for discovery and HTTPS file transfer. The Rust core reuses components from [LocalSend](https://github.com/localsend/localsend). The Flutter interface was developed independently.
 
-- 点「找不到设备？」检查本机网络，按提示核对权限，点「重新查找」。使用热点时请确认设备之间能互访。
-- 手机发给电脑或另一台手机时，在接收端点「显示收件码」。发送手机选好文件后点「扫码发送」。
-- 电脑发给手机时，在电脑选好文件，点「让手机扫码接收」。手机先允许接收，再点「扫码收文件」。回到电脑确认发送，手机核对后接收。
-- 两种码均在两分钟内使用。扫码只用来找设备，不能跳过收发确认。当前二维码支持常用的内网 IPv4 地址。若访客 Wi-Fi 禁止设备互访，请换到可互访的网络。
+- [Native builds](NATIVE.md) · [Packaging and upgrades](BUILDS.md) · [Signing](SIGNING.md)
+- [Media components](https://github.com/EasyLinkLabs/EasyLink-Drivers) · [Website](https://github.com/EasyLinkLabs/EasyLink-Web) · [Roadmap and test reports](https://github.com/EasyLinkLabs/EasyLink-Docs)
+- Run `flutter pub get`, `flutter analyze` and `flutter test` from `app/`. See [language tests](app/test/language_test.dart) for translation coverage and placeholder checks.
 
-### 传输中断
-
-成功保存的文件保留原样。同名文件自动编号。先在接收端核对已收到的项目，再重传未确认文件。单个未传完的文件会从头开始。未收到确认但已经保存的文件可能产生副本。目前支持单批最多 512 个普通文件，暂不支持文件夹、PIN 和断点续传。
-
-## 预览安卓摄像头和麦克风
-
-1. 两端进入「音视频预览」。电脑点「允许手机配对」，安卓点「查找电脑」选中目标，也可以扫电脑的音视频码。
-2. 核对配对码。安卓选择摄像头、麦克风或两者并提交请求。电脑允许后，手机再点「配对码一致，开始共享」并授权。只传文件无需这些权限。
-3. 电脑默认不外放，戴好耳机后可开启试听。手机可切换镜头、静音或单独关闭一项。关闭后需要重新配对才能再启用。
-4. 预览期间可在右上角切换到文件页收发，停止按钮一直保留。建议安卓端事先选好待发文件，打开系统选择器可能让应用退到后台，届时共享会自动停止。
-5. 结束时点「停止共享」。离开预览、安卓切到后台或连接丢失都会停止共享，不会自动恢复。
-
-## 用安卓手机当 Windows 11 麦克风
-
-电脑需要原生 x64 的 Windows 11。只在易连内试听，无需安装虚拟声卡。会议输入可以独立使用，无需打开摄像头或安装摄像头组件。
-
-1. 打开「音视频预览 → 会议设备设置 → 安装虚拟麦克风」，核对[厂商许可](https://vb-audio.com/Services/licensing.htm)，确认后点「下载并打开安装程序」。在 VB-CABLE 窗口点 **Install Driver**，保存工作后重启电脑。也可从 [VB-Audio 官网](https://vb-audio.com/Cable/)自行安装标准版。这个第三方组件非开源，未随易连分发。
-2. Windows 默认输出、默认通信输出以及会议扬声器都保留耳机或音箱。回到易连点「重新检测」。易连会定向送入 CABLE Input，无需手动把电脑声音转过去。
-3. 按预览步骤配对。手机选择「麦克风」，勾选「允许用作电脑麦克风」，确认配对码并开始共享。可以同时选摄像头。声音处理默认请求降噪、回声消除和自动增益，可在共享前分别调整。
-4. 电脑端保持试听关闭，点「开启虚拟麦克风」。在会议应用的麦克风菜单选择 **CABLE Output (VB-Audio Virtual Cable)**。请勿选择 16 声道播放端。获得录音权限的其他应用也可能听到声音。
-5. 暂时不说话可点手机「静音」，点「取消静音」恢复。电脑点「关闭虚拟麦克风」可保留易连内试听。手机点「撤销麦克风授权」会停止麦克风采集，再次使用需重新配对。结束整场共享点「停止共享」。
-
-[安装与排查](BUILDS.md) · [支持的驱动版本及设备检查](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/windows/audio/README.md)
-
-## 用安卓手机当 Windows 11 摄像头
-
-1. 电脑在「音视频预览」点「安装虚拟摄像头」。仅首次安装、更新和卸载需要管理员确认。测试组件未签名，遇到系统阻止请保留安全设置。只在易连里预览可以跳过这一步。
-2. 按上面的步骤配对。手机打开「摄像头」，勾选「允许用作电脑摄像头」。电脑允许预览，手机点「配对码一致，开始共享」。
-3. 看到实时画面后，在电脑点「开启虚拟摄像头」。在会议软件的摄像头列表里选 **EasyLink Camera**。若列表未刷新，重新打开会议软件。电脑可以切换窗口，手机请保持易连在前台。
-4. 前后镜头、镜像和设备支持的补光灯在手机上控制。默认请求 720p、30 帧，实际画质会随设备和网络变化。1080p 仅为可选预览目标，虚拟摄像头输出固定为 1280 × 720，竖屏画面两侧留黑。
-5. 电脑点「关闭虚拟摄像头」可保留预览。手机可点「撤销摄像头授权」阻止再次开启，或点「停止共享」全部结束。撤销后需要重新配对。开启时其他获准使用相机的应用也能访问画面。
-6. 移除时先关闭会议软件，断开配对并回到「音视频预览」点「卸载组件」。组件安装在整台电脑上，卸载易连主程序会保留它。[安装、更新和移除说明](BUILDS.md)
-
-## 开发与验证
-
-- [构建原生库](NATIVE.md) · [运行客户端测试](app/README.md) · [自动发布](BUILDS.md) · [可选的独立签名任务](SIGNING.md)
-- [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) 复用 LocalSend 的 Rust 模块，实现局域网发现、HTTPS 收发、校验与安全落盘。Flutter 界面独立实现。[互操作记录](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/localsend-check.md)覆盖官方 LocalSend CLI 1.19.1 的 Linux 同机测试。
-- [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 包含摄像头媒体源、Windows 视频与音频输出、合成测试和其他平台的实验代码。自研 WaveRT 内核驱动未通过生产签名，未随包发布。
-- [EasyLink-Web](https://github.com/EasyLinkLabs/EasyLink-Web) 由 GitHub Pages 托管，下载按钮直连最新成对发布的安装包。
-- [EasyLink-Docs](https://github.com/EasyLinkLabs/EasyLink-Docs) 维护开发计划、自动化验证和真机验收表。[初版 PDF](docs/EasyLink-plan.pdf) 保留原始目标。
-
-本仓库原创代码按 [Apache License 2.0](LICENSE) 发布。第三方依赖各自遵循原有许可。
+Original code in this repository is licensed under [Apache 2.0](LICENSE). Third-party components retain their respective licenses.

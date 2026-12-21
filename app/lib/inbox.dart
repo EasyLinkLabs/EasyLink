@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -10,7 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 const _files = MethodChannel('io.easylinklabs.easylink/files');
 const _finder = MethodChannel('io.easylinklabs.easylink/finder');
 const _temporary = '.easylink-part-';
-const _iosLocation = '文件 → 浏览 → 我的 iPhone → EasyLink → EasyLink';
+String get _iosLocation => tr('文件 → 浏览 → 我的 iPhone → EasyLink → EasyLink');
 
 Future<Directory> inboxFolder() async {
   final parent = await getApplicationDocumentsDirectory();
@@ -128,7 +129,7 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
       );
       if (!mounted || path != widget.path) return;
       if (!valid) {
-        _notify('找不到已收文件，文件可能已移动、更名或被替换。');
+        _notify(tr('找不到已收文件，文件可能已移动、更名或被替换。'));
         return;
       }
       final name = p.basename(path);
@@ -136,25 +137,25 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
         await Clipboard.setData(
           ClipboardData(text: mobile ? name : p.dirname(path)),
         );
-        _notify(mobile ? '已复制文件名。' : '已复制文件夹路径。');
+        _notify(mobile ? tr('已复制文件名。') : tr('已复制文件夹路径。'));
       } else if (mobile && action != _Action.locate) {
         // Both native bridges re-check the basename in the app's inbox.
         // Never forward a path from the journal to an external provider.
         final ok = await _files.invokeMethod<bool>(action.name, name);
         if (action == _Action.export && ok == true) {
-          _notify('文件已另存到所选位置。');
+          _notify(tr('文件已另存到所选位置。'));
         }
       } else if (platform == TargetPlatform.iOS) {
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
             scrollable: true,
-            title: const Text('在「文件」中查找'),
+            title: Text(tr('在「文件」中查找')),
             content: SelectableText('$_iosLocation\n\n$name'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('知道了'),
+                child: Text(tr('知道了')),
               ),
             ],
           ),
@@ -168,19 +169,21 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
                 Uri.directory(p.dirname(path)),
                 mode: LaunchMode.externalApplication,
               );
-        if (!opened) _notify('无法打开文件夹，请复制路径后在文件管理器中查看。');
+        if (!opened) _notify(tr('无法打开文件夹，请复制路径后在文件管理器中查看。'));
       }
     } on PlatformException catch (error) {
       _notify(switch (error.code) {
-        'open' => '没有可打开此文件的应用，请试试另存为。',
-        'preview' => '系统暂不支持预览这个文件，请另存或分享给其他应用。',
-        'space' => '设备剩余空间不足，请清理空间后再试。',
-        'source_invalid' => '找不到已收文件，请刷新收件箱或让对方重发。',
-        'picker_unavailable' => '无法打开系统保存窗口，请检查系统「文件」应用是否已启用。',
+        'open' => tr('没有可打开此文件的应用，请试试另存为。'),
+        'preview' => tr('系统暂不支持预览这个文件，请另存或分享给其他应用。'),
+        'space' => tr('设备剩余空间不足，请清理空间后再试。'),
+        'source_invalid' => tr('找不到已收文件，请刷新收件箱或让对方重发。'),
+        'picker_unavailable' => tr('无法打开系统保存窗口，请检查系统「文件」应用是否已启用。'),
         'busy' =>
-          platform == TargetPlatform.iOS ? '请先完成当前的文件操作。' : '请先完成正在进行的另存操作。',
-        'destination' => '这个位置无法保存，请选择其他文件夹。',
-        'copy_failed' => '保存失败，请检查目标文件夹权限和剩余空间。',
+          platform == TargetPlatform.iOS
+              ? tr('请先完成当前的文件操作。')
+              : tr('请先完成正在进行的另存操作。'),
+        'destination' => tr('这个位置无法保存，请选择其他文件夹。'),
+        'copy_failed' => tr('保存失败，请检查目标文件夹权限和剩余空间。'),
         _ => _issue(action),
       });
     } on Exception {
@@ -191,19 +194,19 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
   }
 
   String _issue(_Action action) => switch (action) {
-    _Action.copy => '复制失败，请稍后重试。',
-    _Action.export => '暂时无法另存，请检查存储空间和文件权限。',
-    _Action.open => '无法打开文件，请试试另存为。',
-    _Action.preview => '暂时无法预览，请试试另存为。',
-    _Action.share => '暂时无法分享，请试试另存为。',
-    _Action.locate => '无法定位文件，请检查保存位置和访问权限。',
+    _Action.copy => tr('复制失败，请稍后重试。'),
+    _Action.export => tr('暂时无法另存，请检查存储空间和文件权限。'),
+    _Action.open => tr('无法打开文件，请试试另存为。'),
+    _Action.preview => tr('暂时无法预览，请试试另存为。'),
+    _Action.share => tr('暂时无法分享，请试试另存为。'),
+    _Action.locate => tr('无法定位文件，请检查保存位置和访问权限。'),
   };
 
   Widget _button(_Action action, IconData icon, String text) {
     return TextButton.icon(
       style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
       icon: Icon(icon, size: 19),
-      label: Text(_pending == action ? '正在处理…' : text),
+      label: Text(_pending == action ? tr('正在处理…') : text),
       onPressed: _pending != null ? null : () => _perform(action),
     );
   }
@@ -215,17 +218,17 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
       spacing: 4,
       children: [
         if (platform == TargetPlatform.android) ...[
-          _button(_Action.open, Icons.open_in_new_rounded, '打开'),
-          _button(_Action.export, Icons.save_alt_rounded, '另存为'),
+          _button(_Action.open, Icons.open_in_new_rounded, tr('打开')),
+          _button(_Action.export, Icons.save_alt_rounded, tr('另存为')),
         ] else if (platform == TargetPlatform.iOS) ...[
-          _button(_Action.preview, Icons.visibility_outlined, '预览'),
-          _button(_Action.export, Icons.save_alt_rounded, '另存为'),
-          _button(_Action.share, Icons.ios_share_rounded, '分享'),
-          _button(_Action.locate, Icons.folder_open_outlined, '查看位置'),
-          _button(_Action.copy, Icons.copy_outlined, '复制文件名'),
+          _button(_Action.preview, Icons.visibility_outlined, tr('预览')),
+          _button(_Action.export, Icons.save_alt_rounded, tr('另存为')),
+          _button(_Action.share, Icons.ios_share_rounded, tr('分享')),
+          _button(_Action.locate, Icons.folder_open_outlined, tr('查看位置')),
+          _button(_Action.copy, Icons.copy_outlined, tr('复制文件名')),
         ] else ...[
-          _button(_Action.locate, Icons.folder_open_outlined, '打开所在文件夹'),
-          _button(_Action.copy, Icons.copy_outlined, '复制路径'),
+          _button(_Action.locate, Icons.folder_open_outlined, tr('打开所在文件夹')),
+          _button(_Action.copy, Icons.copy_outlined, tr('复制路径')),
         ],
       ],
     );
@@ -267,7 +270,7 @@ class AndroidInbox extends StatelessWidget {
   Widget build(BuildContext context) => TextButton.icon(
     onPressed: () => showInbox(context),
     icon: const Icon(Icons.inbox_outlined),
-    label: const Text('收件箱'),
+    label: Text(tr('收件箱')),
   );
 }
 
@@ -390,7 +393,7 @@ class _InboxViewState extends State<InboxView> with WidgetsBindingObserver {
     );
     if (widget.embedded) return body;
     return Scaffold(
-      appBar: AppBar(title: const Text('收件箱')),
+      appBar: AppBar(title: Text(tr('收件箱'))),
       body: SafeArea(child: body),
     );
   }
@@ -407,11 +410,11 @@ class _InboxViewState extends State<InboxView> with WidgetsBindingObserver {
               Expanded(
                 child: Semantics(
                   header: true,
-                  child: Text('已收文件', style: theme.textTheme.titleLarge),
+                  child: Text(tr('已收文件'), style: theme.textTheme.titleLarge),
                 ),
               ),
               IconButton(
-                tooltip: '刷新收件箱',
+                tooltip: tr('刷新收件箱'),
                 onPressed: waiting ? null : _refresh,
                 icon: const Icon(Icons.refresh_rounded),
               ),
@@ -419,15 +422,15 @@ class _InboxViewState extends State<InboxView> with WidgetsBindingObserver {
           ),
           Text(
             defaultTargetPlatform == TargetPlatform.iOS
-                ? '$_iosLocation\n卸载前，请先将重要文件另存到其他位置。'
-                : '文件保存在易连内。卸载前，请先另存重要文件。',
+                ? tr('{0}\n卸载前，请先将重要文件另存到其他位置。', [_iosLocation])
+                : tr('文件保存在易连内。卸载前，请先另存重要文件。'),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           if (waiting && count == 0) ...[
             const SizedBox(height: 20),
-            const LinearProgressIndicator(semanticsLabel: '正在读取收件箱'),
+            LinearProgressIndicator(semanticsLabel: tr('正在读取收件箱')),
           ] else if (count == 0)
             Center(
               child: Padding(
@@ -440,9 +443,9 @@ class _InboxViewState extends State<InboxView> with WidgetsBindingObserver {
                       size: 42,
                     ),
                     const SizedBox(height: 12),
-                    Text(failed ? '暂时无法读取收件箱。' : '还没有收到文件。'),
+                    Text(failed ? tr('暂时无法读取收件箱。') : tr('还没有收到文件。')),
                     if (failed)
-                      TextButton(onPressed: _refresh, child: const Text('重试')),
+                      TextButton(onPressed: _refresh, child: Text(tr('重试'))),
                   ],
                 ),
               ),
@@ -477,7 +480,7 @@ class ReceivedFileTile extends StatelessWidget {
     final details = [
       if (size != null) sizeLabel(size!),
       if (modified != null) _fileTime(modified!),
-      if (incoming && path == null) '保存位置不可用',
+      if (incoming && path == null) tr('保存位置不可用'),
     ];
     final icon = switch (p.extension(name).toLowerCase()) {
       '.jpg' ||
@@ -558,5 +561,11 @@ String sizeLabel(int bytes) {
 
 String _fileTime(DateTime time) {
   String pad(int number) => number.toString().padLeft(2, '0');
-  return '${time.year}年${time.month}月${time.day}日 ${pad(time.hour)}:${pad(time.minute)}';
+  return tr('{0}年{1}月{2}日 {3}:{4}', [
+    time.year,
+    time.month,
+    time.day,
+    pad(time.hour),
+    pad(time.minute),
+  ]);
 }

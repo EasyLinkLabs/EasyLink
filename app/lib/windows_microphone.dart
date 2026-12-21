@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -209,10 +210,10 @@ class WindowsMicrophone extends ChangeNotifier {
     if (failure != null) {
       device = await failure;
       if (device == MicrophoneDevice.ready) {
-        message = '声音传输中断，请检查手机连接和麦克风后重新开启。';
+        message = tr('声音传输中断，请检查手机连接和麦克风后重新开启。');
       }
     } else if (!stopped) {
-      message = '已停止续传，请确认会议软件中的输入状态。';
+      message = tr('已停止续传，请确认会议软件中的输入状态。');
     }
     _set(MicrophonePhase.idle);
   }

@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -190,7 +191,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
 
   void _suspend() {
     if (!mounted) return;
-    _session?.end('已停止共享并断开设备。需要预览时请重新配对。');
+    _session?.end(tr('已停止共享并断开设备。需要预览时请重新配对。'));
     if (_busy) _reset();
   }
 
@@ -275,12 +276,12 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         disconnect: signal.close,
       )..addListener(_refresh);
     } on FormatException {
-      if (!cancelled()) _error = '请扫描电脑上的音视频配对码。文件收件码不能用于预览。';
+      if (!cancelled()) _error = tr('请扫描电脑上的音视频配对码。文件收件码不能用于预览。');
     } catch (_) {
       if (cancelled()) return;
       _error = _host != null && !DateTime.now().isBefore(_host!.expiresAt)
-          ? '配对已过期，请重新生成配对码。'
-          : '配对失败。请确认两端在同一局域网，允许本地网络访问，再重试。';
+          ? tr('配对已过期，请重新生成配对码。')
+          : tr('配对失败。请确认两端在同一局域网，允许本地网络访问，再重试。');
     } finally {
       if (!cancelled()) {
         unawaited(_host?.close());
@@ -308,23 +309,23 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     } on Exception {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请打开系统设置，在「应用」中选择 EasyLink，再进入「权限」。')),
+        SnackBar(content: Text(tr('请打开系统设置，在「应用」中选择 EasyLink，再进入「权限」。'))),
       );
     }
   }
 
   String _liveLabel(PreviewSession session) {
     return [
-      widget.phone ? '正在共享' : '正在预览',
+      widget.phone ? tr('正在共享') : tr('正在预览'),
       session.remoteAlias,
       session.sources,
-      if (session.microphone && session.muted) '已静音',
-      if (widget.phone && session.allowCamera) '已授权电脑摄像头',
-      if (widget.phone && session.allowMicrophone) '已授权电脑麦克风',
+      if (session.microphone && session.muted) tr('已静音'),
+      if (widget.phone && session.allowCamera) tr('已授权电脑摄像头'),
+      if (widget.phone && session.allowMicrophone) tr('已授权电脑麦克风'),
       if (_windows?.phase == CameraPhase.live || _macCamera?.live == true)
-        '虚拟摄像头已开启',
+        tr('虚拟摄像头已开启'),
       if (_audio?.phase == MicrophonePhase.live || _macAudio?.live == true)
-        '虚拟麦克风已开启',
+        tr('虚拟麦克风已开启'),
     ].join(' · ');
   }
 
@@ -355,13 +356,16 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               children: [
-                Text('本机 · ${widget.alias}', style: theme.textTheme.labelLarge),
+                Text(
+                  tr('本机 · {0}', [widget.alias]),
+                  style: theme.textTheme.labelLarge,
+                ),
                 const SizedBox(height: 8),
                 if (session == null)
                   ..._pairing()
                 else if (session.ended) ...[
                   Text(
-                    session.reason ?? '已断开',
+                    session.reason ?? tr('已断开'),
                     style: theme.textTheme.titleMedium,
                   ),
                   const SizedBox(height: 20),
@@ -369,14 +373,14 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                     OutlinedButton.icon(
                       onPressed: _openSettings,
                       icon: const Icon(Icons.settings_outlined),
-                      label: const Text('去设置'),
+                      label: Text(tr('去设置')),
                     ),
-                  FilledButton(onPressed: _reset, child: const Text('重新配对')),
+                  FilledButton(onPressed: _reset, child: Text(tr('重新配对'))),
                 ] else ...[
                   Text(
                     phone
-                        ? '目标电脑 · ${session.remoteAlias}'
-                        : '安卓手机 · ${session.remoteAlias}',
+                        ? tr('目标电脑 · {0}', [session.remoteAlias])
+                        : tr('安卓手机 · {0}', [session.remoteAlias]),
                     style: theme.textTheme.titleLarge,
                   ),
                   const SizedBox(height: 18),
@@ -388,12 +392,12 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                 ],
                 const SizedBox(height: 20),
                 Text(
-                  '手机切到后台或退出预览会停止共享。重新连接需要再次确认。',
+                  tr('手机切到后台或退出预览会停止共享。重新连接需要再次确认。'),
                   style: theme.textTheme.bodySmall,
                 ),
                 if (_mac != null)
                   Text(
-                    '可以切到会议软件。隐藏、最小化或关闭易连窗口会断开共享。',
+                    tr('可以切到会议软件。隐藏、最小化或关闭易连窗口会断开共享。'),
                     style: theme.textTheme.bodySmall,
                   ),
               ],
@@ -413,17 +417,17 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                 icon: const Icon(Icons.stop_circle_outlined),
                 label: Text(
                   !sharing
-                      ? '取消配对'
+                      ? tr('取消配对')
                       : session.phase == PreviewPhase.review
-                      ? '拒绝连接'
+                      ? tr('拒绝连接')
                       : session.active ||
                             session.phase == PreviewPhase.connecting
                       ? phone
-                            ? '停止共享'
+                            ? tr('停止共享')
                             : _hasOutput
-                            ? '关闭所有输出并停止预览'
-                            : '停止预览'
-                      : '断开连接',
+                            ? tr('关闭所有输出并停止预览')
+                            : tr('停止预览')
+                      : tr('断开连接'),
                 ),
               ),
             )
@@ -437,17 +441,17 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     return [
       Text(
         widget.videoPreset == null
-            ? (phone ? '将手机连接到电脑' : '在电脑上预览安卓手机')
+            ? (phone ? tr('将手机连接到电脑') : tr('在电脑上预览安卓手机'))
             : widget.videoPreset!
-            ? '手机摄像头'
-            : '手机麦克风',
+            ? tr('手机摄像头')
+            : tr('手机麦克风'),
         style: Theme.of(context).textTheme.headlineSmall,
       ),
       const SizedBox(height: 12),
       Text(
         phone
-            ? '请先在电脑的音视频预览页点「允许手机配对」。查找电脑无需打开摄像头。'
-            : '配对时，局域网内的手机可以找到这台电脑。核对两端的配对码后，再由你决定是否接收。',
+            ? tr('请先在电脑的音视频预览页点「允许手机配对」。查找电脑无需打开摄像头。')
+            : tr('配对时，局域网内的手机可以找到这台电脑。核对两端的配对码后，再由你决定是否接收。'),
       ),
       const SizedBox(height: 18),
       if (_error != null) ...[
@@ -465,31 +469,31 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
               data: host.qrText,
               size: 264,
               padding: const EdgeInsets.all(18),
-              semanticsLabel: '音视频配对二维码',
+              semanticsLabel: tr('音视频配对二维码'),
             ),
           ),
         ),
         const SizedBox(height: 16),
-        const Text('请在安卓手机的音视频预览页点「查找电脑」或「扫码连接」。此码仅可配对一次，2 分钟内有效。'),
+        Text(tr('请在安卓手机的音视频预览页点「查找电脑」或「扫码连接」。此码仅可配对一次，2 分钟内有效。')),
       ] else if (_busy) ...[
         const LinearProgressIndicator(),
         const SizedBox(height: 12),
-        Text(phone ? '正在连接电脑…' : '正在准备配对…'),
+        Text(phone ? tr('正在连接电脑…') : tr('正在准备配对…')),
       ] else ...[
         FilledButton.icon(
           onPressed: _settingUp ? null : _pair,
           icon: Icon(phone ? Icons.computer_rounded : Icons.smartphone_rounded),
-          label: Text(phone ? '查找电脑' : '允许手机配对'),
+          label: Text(phone ? tr('查找电脑') : tr('允许手机配对')),
         ),
         if (phone) ...[
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => _pair(scan: true),
             icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('扫码连接'),
+            label: Text(tr('扫码连接')),
           ),
           const SizedBox(height: 8),
-          const Text('扫码需要相机权限。共享画面或声音还需单独确认。'),
+          Text(tr('扫码需要相机权限。共享画面或声音还需单独确认。')),
         ],
         if (_windows case final windows?) ...[
           const SizedBox(height: 20),
@@ -497,17 +501,17 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('会议设备设置', style: Theme.of(context).textTheme.titleLarge),
+              Text(tr('会议设备设置'), style: Theme.of(context).textTheme.titleLarge),
               TextButton.icon(
                 onPressed: windows.idle && _audio!.idle
                     ? _checkWindowsDevices
                     : null,
                 icon: const Icon(Icons.refresh),
-                label: const Text('全部检测'),
+                label: Text(tr('全部检测')),
               ),
             ],
           ),
-          const Text('按需安装，配对后再开启。只传文件、看画面或试听时可跳过。'),
+          Text(tr('按需安装，配对后再开启。只传文件、看画面或试听时可跳过。')),
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -538,8 +542,11 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           const SizedBox(height: 16),
           const MacIPhoneGuide(),
           const SizedBox(height: 16),
-          Text('在会议软件中使用安卓手机', style: Theme.of(context).textTheme.titleMedium),
-          const Text('以下组件按需启用。只在易连里预览或试听，无需安装。'),
+          Text(
+            tr('在会议软件中使用安卓手机'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          Text(tr('以下组件按需启用。只在易连里预览或试听，无需安装。')),
           const SizedBox(height: 12),
           MacOutputCard(output: _macCamera!),
           const SizedBox(height: 12),
@@ -559,7 +566,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           padding: const EdgeInsets.all(18),
           child: Column(
             children: [
-              const Text('请逐位核对两端的配对码'),
+              Text(tr('请逐位核对两端的配对码')),
               const SizedBox(height: 8),
               FittedBox(
                 fit: BoxFit.scaleDown,
@@ -572,7 +579,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                 ),
               ),
               const SizedBox(height: 8),
-              const Text('号码不一致请立即断开。'),
+              Text(tr('号码不一致请立即断开。')),
             ],
           ),
         ),
@@ -582,7 +589,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.videocam_outlined),
-          title: const Text('摄像头'),
+          title: Text(tr('摄像头')),
           value: _camera,
           onChanged: (v) => setState(() {
             _camera = v;
@@ -595,22 +602,22 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         if (_camera) ...[
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('允许用作电脑摄像头'),
-            subtitle: const Text('仅本次连接。电脑开启后，有相机权限的其他应用可使用你的画面。仅预览请留空。'),
+            title: Text(tr('允许用作电脑摄像头')),
+            subtitle: Text(tr('仅本次连接。电脑开启后，有相机权限的其他应用可使用你的画面。仅预览请留空。')),
             value: _outputCamera,
             onChanged: (v) => setState(() => _outputCamera = v == true),
           ),
           DropdownButtonFormField<int>(
             initialValue: _height,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: '预览画质',
-              helperText: '虚拟摄像头最高 720p',
+            decoration: InputDecoration(
+              labelText: tr('预览画质'),
+              helperText: tr('虚拟摄像头最高 720p'),
             ),
-            items: const [
-              DropdownMenuItem(value: 480, child: Text('480p · 网络较慢')),
-              DropdownMenuItem(value: 720, child: Text('720p · 推荐')),
-              DropdownMenuItem(value: 1080, child: Text('1080p · 高清')),
+            items: [
+              DropdownMenuItem(value: 480, child: Text(tr('480p · 网络较慢'))),
+              DropdownMenuItem(value: 720, child: Text(tr('720p · 推荐'))),
+              DropdownMenuItem(value: 1080, child: Text(tr('1080p · 高清'))),
             ],
             onChanged: (v) => setState(() => _height = v ?? 720),
           ),
@@ -618,7 +625,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.mic_none_outlined),
-          title: const Text('麦克风'),
+          title: Text(tr('麦克风')),
           value: _microphone,
           onChanged: (v) => setState(() {
             _microphone = v;
@@ -655,36 +662,33 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                   fullHd: _height == 1080,
                   lowBandwidth: _height == 480,
                 ),
-          child: const Text('提交预览请求'),
+          child: Text(tr('提交预览请求')),
         ),
         const SizedBox(height: 8),
-        const Text('提交请求不会采集画面或声音。电脑同意后，请在这里点「开始共享」。'),
+        Text(tr('提交请求不会采集画面或声音。电脑同意后，请在这里点「开始共享」。')),
       ] else if (s.phase == PreviewPhase.review) ...[
-        Text('手机请求预览${s.sources}。声音默认不外放。'),
+        Text(tr('手机请求预览{0}。声音默认不外放。', [s.sources])),
         if (s.allowCamera && (_windows != null || _mac != null))
-          const Text('手机也已授权用作电脑摄像头。允许预览不会自动开启虚拟摄像头。'),
+          Text(tr('手机也已授权用作电脑摄像头。允许预览不会自动开启虚拟摄像头。')),
         if (s.allowMicrophone && (_audio != null || _mac != null))
-          const Text('手机申请用作电脑麦克风。允许预览不会自动开启虚拟麦克风。'),
+          Text(tr('手机申请用作电脑麦克风。允许预览不会自动开启虚拟麦克风。')),
         const SizedBox(height: 14),
-        FilledButton(onPressed: s.approve, child: const Text('配对码一致，允许预览')),
+        FilledButton(onPressed: s.approve, child: Text(tr('配对码一致，允许预览'))),
       ] else if (s.phase == PreviewPhase.ready && s.phone) ...[
-        Text('电脑已同意。确认后将使用${s.sources}，并向这台电脑发送实时内容。切到后台会停止共享。'),
-        if (s.allowCamera) const Text('你已允许电脑将画面提供给其他应用。共享后可以单独撤销授权。'),
-        if (s.allowMicrophone) const Text('你已允许电脑将声音提供给其他应用。撤销麦克风授权会停止手机采集声音。'),
+        Text(tr('电脑已同意。确认后将使用{0}，并向这台电脑发送实时内容。切到后台会停止共享。', [s.sources])),
+        if (s.allowCamera) Text(tr('你已允许电脑将画面提供给其他应用。共享后可以单独撤销授权。')),
+        if (s.allowMicrophone) Text(tr('你已允许电脑将声音提供给其他应用。撤销麦克风授权会停止手机采集声音。')),
         const SizedBox(height: 14),
-        FilledButton(
-          onPressed: s.startSharing,
-          child: const Text('配对码一致，开始共享'),
-        ),
+        FilledButton(onPressed: s.startSharing, child: Text(tr('配对码一致，开始共享'))),
       ] else ...[
         const LinearProgressIndicator(),
         const SizedBox(height: 12),
         Text(
           s.phone
-              ? '等待电脑确认${s.sources}预览请求，尚未开始采集。'
+              ? tr('等待电脑确认{0}预览请求，尚未开始采集。', [s.sources])
               : s.phase == PreviewPhase.ready
-              ? '等待手机主动开始共享${s.sources}。'
-              : '等待手机选择摄像头或麦克风。',
+              ? tr('等待手机主动开始共享{0}。', [s.sources])
+              : tr('等待手机选择摄像头或麦克风。'),
         ),
       ],
     ];
@@ -700,13 +704,13 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       if (!s.active) ...[
         const LinearProgressIndicator(),
         const SizedBox(height: 8),
-        Text(phone ? '正在开启${s.sources}，请保持在前台。' : '正在建立连接…'),
+        Text(phone ? tr('正在开启{0}，请保持在前台。', [s.sources]) : tr('正在建立连接…')),
       ] else
         Text(
-          '${phone ? '正在共享' : '正在预览'} · ${s.sources}',
+          '${phone ? tr('正在共享') : tr('正在预览')} · ${s.sources}',
           style: Theme.of(context).textTheme.titleMedium,
         ),
-      if (s.camera && s.active && !engine.firstFrame) const Text('等待第一帧画面…'),
+      if (s.camera && s.active && !engine.firstFrame) Text(tr('等待第一帧画面…')),
       if (s.microphone && s.active && _audio != null) ...[
         const SizedBox(height: 12),
         MicrophoneCard(
@@ -748,20 +752,20 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         FilledButton.tonalIcon(
           onPressed: s.busy ? null : s.toggleMute,
           icon: Icon(s.muted ? Icons.mic : Icons.mic_off),
-          label: Text(s.muted ? '取消静音' : '静音'),
+          label: Text(s.muted ? tr('取消静音') : tr('静音')),
         ),
         if (s.allowMicrophone)
           OutlinedButton.icon(
             icon: const Icon(Icons.voice_over_off_outlined),
             onPressed: s.revokeMicrophoneOutput,
-            label: const Text('撤销麦克风授权'),
+            label: Text(tr('撤销麦克风授权')),
           ),
       ],
       if (phone && s.allowCamera && s.active)
         OutlinedButton.icon(
           icon: const Icon(Icons.no_photography_outlined),
           onPressed: s.revokeCameraOutput,
-          label: const Text('撤销摄像头授权'),
+          label: Text(tr('撤销摄像头授权')),
         ),
       if (s.camera && view != null && view.renderVideo) ...[
         const SizedBox(height: 12),
@@ -785,37 +789,49 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         const SizedBox(height: 8),
         if (stats.rttMs != null)
           Text(
-            '网络往返 ${stats.rttMs} 毫秒 · ${stats.rttMs! >= 200
-                ? '延迟较高'
-                : stats.rttMs! >= 100
-                ? '延迟稍高'
-                : '连接良好'}',
+            tr('网络往返 {0} 毫秒 · {1}', [
+              stats.rttMs,
+              stats.rttMs! >= 200
+                  ? tr('延迟较高')
+                  : stats.rttMs! >= 100
+                  ? tr('延迟稍高')
+                  : tr('连接良好'),
+            ]),
           ),
         if (stats.frames != null)
           Text(
-            '${phone ? '已编码' : '已解码'} ${stats.frames} 帧${stats.width != null && stats.height != null ? ' · ${stats.width} × ${stats.height}' : ''}${stats.fps != null ? ' · ${stats.fps} fps' : ''}',
+            tr('{0} {1} 帧{2}{3}', [
+              phone ? tr('已编码') : tr('已解码'),
+              stats.frames,
+              stats.width != null && stats.height != null
+                  ? ' · ${stats.width} × ${stats.height}'
+                  : '',
+              stats.fps != null ? ' · ${stats.fps} fps' : '',
+            ]),
           ),
       ],
       if (s.active && s.microphone) ...[
         const SizedBox(height: 16),
         Text(
           s.muted
-              ? '麦克风已静音'
+              ? tr('麦克风已静音')
               : level == null
-              ? '麦克风已开启，等待电平数据。'
-              : '麦克风电平 ${(level * 100).round()}%',
+              ? tr('麦克风已开启，等待电平数据。')
+              : tr('麦克风电平 {0}%', [(level * 100).round()]),
         ),
         if (!s.muted && level != null) ...[
           const SizedBox(height: 8),
-          LinearProgressIndicator(value: level, semanticsLabel: '麦克风电平'),
+          LinearProgressIndicator(value: level, semanticsLabel: tr('麦克风电平')),
         ],
         if (!phone)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: s.monitor,
-            title: const Text('在电脑上试听'),
+            title: Text(tr('在电脑上试听')),
             subtitle: Text(
-              _listeningBlocked ? '虚拟麦克风正在使用。关闭输出后可戴耳机试听。' : '建议戴上耳机，避免产生回声。',
+              _listeningBlocked
+                  ? tr('虚拟麦克风正在使用。关闭输出后可戴耳机试听。')
+                  : tr('建议戴上耳机，避免产生回声。'),
             ),
             onChanged: engine.canMonitor && !s.monitorBusy && !_listeningBlocked
                 ? s.setMonitor
@@ -837,13 +853,13 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
               OutlinedButton.icon(
                 onPressed: s.busy ? null : s.switchCamera,
                 icon: const Icon(Icons.flip_camera_android_outlined),
-                label: const Text('切换镜头'),
+                label: Text(tr('切换镜头')),
               ),
             if (s.canMirror)
               OutlinedButton.icon(
                 onPressed: s.busy ? null : s.toggleMirror,
                 icon: const Icon(Icons.flip),
-                label: Text(s.mirror ? '取消镜像' : '开启镜像'),
+                label: Text(s.mirror ? tr('取消镜像') : tr('开启镜像')),
               ),
             if (s.camera && engine.hasTorch)
               OutlinedButton.icon(
@@ -853,22 +869,22 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                       ? Icons.flashlight_off_outlined
                       : Icons.flashlight_on_outlined,
                 ),
-                label: Text(engine.torch ? '关闭补光灯' : '打开补光灯'),
+                label: Text(engine.torch ? tr('关闭补光灯') : tr('打开补光灯')),
               ),
             if (s.camera && s.microphone) ...[
               TextButton(
                 onPressed: s.busy ? null : () => s.stopOne(video: true),
-                child: const Text('关闭摄像头'),
+                child: Text(tr('关闭摄像头')),
               ),
               TextButton(
                 onPressed: s.busy ? null : () => s.stopOne(video: false),
-                child: const Text('关闭麦克风'),
+                child: Text(tr('关闭麦克风')),
               ),
             ],
           ],
         ),
         const SizedBox(height: 12),
-        const Text('点右上方「传文件」可同时收发。退出预览或切到后台会停止共享。已关闭的设备需要重新配对才能开启。'),
+        Text(tr('点右上方「传文件」可同时收发。退出预览或切到后台会停止共享。已关闭的设备需要重新配对才能开启。')),
       ],
     ];
   }
@@ -925,8 +941,8 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
         ? widget.liveLabel
         : widget.hasRequest
         ? canSwitch
-              ? '有新收件请求，点右上方处理。'
-              : '有新收件请求，请返回文件页处理。'
+              ? tr('有新收件请求，点右上方处理。')
+              : tr('有新收件请求，请返回文件页处理。')
         : null;
     return PopScope<void>(
       canPop: false,
@@ -936,17 +952,17 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
       child: Scaffold(
         appBar: AppBar(
           leading: BackButton(onPressed: _back),
-          title: Text(_files ? '文件互传' : '音视频预览'),
+          title: Text(_files ? tr('文件互传') : tr('音视频预览')),
           actions: [
             if (canSwitch)
               TextButton(
                 onPressed: () => setState(() => _files = !_files),
                 child: Text(
                   _files
-                      ? '回到预览'
+                      ? tr('回到预览')
                       : widget.hasRequest
-                      ? '收文件'
-                      : '传文件',
+                      ? tr('收文件')
+                      : tr('传文件'),
                 ),
               ),
           ],
@@ -975,9 +991,9 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
                 ),
               ),
             if (_files && widget.phone)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(8),
-                child: Text('可接收或发送已选文件。打开系统选择器时，手机切到后台会停止共享。'),
+                child: Text(tr('可接收或发送已选文件。打开系统选择器时，手机切到后台会停止共享。')),
               ),
             Expanded(child: _files ? widget.files! : widget.preview),
           ],

@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -89,7 +90,7 @@ class DeviceProfile extends ChangeNotifier {
       ? input.toUpperCase()
       : null;
 
-  String _alias = '易连 ${1000 + Random.secure().nextInt(9000)}';
+  String _alias = tr('易连 {0}', [1000 + Random.secure().nextInt(9000)]);
   String _icon = Platform.isAndroid || Platform.isIOS ? 'phone' : 'desktop';
   Event? _identity;
   Map<String, TrustedDevice> _devices = {};
@@ -194,7 +195,7 @@ class DeviceProfile extends ChangeNotifier {
             _storage.write(key: key, value: value))
         .timeout(_limit);
     // Some unsigned builds accept writes but silently lose them.
-    if (await _read(key) != value) throw StateError('无法确认安全存储写入');
+    if (await _read(key) != value) throw StateError(tr('无法确认安全存储写入'));
   }
 
   Future<void> _loadSecure() async {
@@ -294,7 +295,7 @@ class DeviceProfile extends ChangeNotifier {
     _saving = true;
     try {
       if (await _read(_identityKey) != jsonEncode(_identity)) {
-        throw StateError('安全存储中的本机身份已变更');
+        throw StateError(tr('安全存储中的本机身份已变更'));
       }
       final devices = await _loadDevices(local);
       if (device == null) {
@@ -335,7 +336,7 @@ class DeviceProfile extends ChangeNotifier {
 
 Future<Event> _resolveNative(Event? stored, [NativeCore? testCore]) async {
   final core = testCore ?? NativeCore.load();
-  if (core == null) throw StateError('文件服务不可用');
+  if (core == null) throw StateError(tr('文件服务不可用'));
   final job = core.start({
     'action': stored == null ? 'fileIdentity' : 'checkFileIdentity',
     'identity': ?stored,
@@ -347,7 +348,7 @@ Future<Event> _resolveNative(Event? stored, [NativeCore? testCore]) async {
       if (event != null) return event;
       await Future<void>.delayed(const Duration(milliseconds: 40));
     }
-    throw StateError('文件身份不可用');
+    throw StateError(tr('文件身份不可用'));
   } finally {
     job.close();
   }

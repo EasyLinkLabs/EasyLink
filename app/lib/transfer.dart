@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -76,9 +77,9 @@ class TransferProgress {
 
   double? get fraction => total == 0 ? null : (bytes / total).clamp(0.0, 1.0);
   String get label => switch (phase) {
-    'hash' => '正在检查文件',
-    'receive' => '正在接收',
-    _ => '正在发送',
+    'hash' => tr('正在检查文件'),
+    'receive' => tr('正在接收'),
+    _ => tr('正在发送'),
   };
 
   bool get stalled => _stalled;
@@ -94,25 +95,27 @@ class TransferProgress {
   String? get speedLabel {
     final rate = bytesPerSecond;
     if (rate == null) return null;
-    return rate < 1 ? '不到 1 B/s' : '${sizeLabel(rate.round())}/s';
+    return rate < 1 ? tr('不到 1 B/s') : '${sizeLabel(rate.round())}/s';
   }
 
   String? get etaLabel {
     final seconds = etaSeconds;
     if (seconds == null) return null;
-    if (seconds < 60) return '预计还需 $seconds 秒';
-    if (seconds < 3600) return '预计还需 ${(seconds / 60).ceil()} 分钟';
-    if (seconds >= 86400) return '预计还需至少 1 天';
+    if (seconds < 60) return tr('预计还需 {0} 秒', [seconds]);
+    if (seconds < 3600) return tr('预计还需 {0} 分钟', [(seconds / 60).ceil()]);
+    if (seconds >= 86400) return tr('预计还需至少 1 天');
     final hours = seconds ~/ 3600;
     final minutes = (seconds % 3600) ~/ 60;
-    return minutes == 0 ? '预计还需 $hours 小时' : '预计还需 $hours 小时 $minutes 分钟';
+    return minutes == 0
+        ? tr('预计还需 {0} 小时', [hours])
+        : tr('预计还需 {0} 小时 {1} 分钟', [hours, minutes]);
   }
 
   String? get detail {
     if (awaitingConfirmation) {
-      return phase == 'receive' ? '正在校验并保存文件…' : '等待对方确认保存…';
+      return phase == 'receive' ? tr('正在校验并保存文件…') : tr('等待对方确认保存…');
     }
-    if (stalled) return '暂时没有新进度，请检查两台设备的网络。';
+    if (stalled) return tr('暂时没有新进度，请检查两台设备的网络。');
     if (speedLabel == null) return null;
     return '$speedLabel · $etaLabel';
   }
@@ -221,7 +224,7 @@ enum _Mode { scan, send, listen }
 
 Future<String?> _selectDirectory() async {
   if (!Platform.isAndroid && !Platform.isIOS) {
-    return getDirectoryPath(confirmButtonText: '保存到这里');
+    return getDirectoryPath(confirmButtonText: tr('保存到这里'));
   }
   return (await inboxFolder()).path;
 }
@@ -237,7 +240,8 @@ class Transfer extends ChangeNotifier {
     this.history,
   }) : _core = core ?? NativeCore.load(),
        _discovery = discovery ?? AppleDiscovery.current,
-       alias = deviceName ?? '易连 ${1000 + Random.secure().nextInt(9000)}',
+       alias =
+           deviceName ?? tr('易连 {0}', [1000 + Random.secure().nextInt(9000)]),
        _chooseDirectory = chooseDirectory ?? _selectDirectory;
 
   final NativeCore? _core;
@@ -286,24 +290,24 @@ class Transfer extends ChangeNotifier {
       _lastPath == null ? null : p.dirname(_lastPath!);
   int get completedFiles => _batch?.confirmed ?? _received;
 
-  Future<void> listen() => _begin(_Mode.listen, '正在开启接收…');
-  Future<void> scan() => _begin(_Mode.scan, '正在查找附近的设备…');
+  Future<void> listen() => _begin(_Mode.listen, tr('正在开启接收…'));
+  Future<void> scan() => _begin(_Mode.scan, tr('正在查找附近的设备…'));
   Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) async {
     if (_disposed || !available || _mode != null || files.isEmpty) return;
     lastSentTo = null;
     if (files.length > 512) {
-      status = '一次最多发送 512 个文件，请分批选择。';
+      status = tr('一次最多发送 512 个文件，请分批选择。');
       notifyListeners();
       return;
     }
     if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
-      status = '收件码已过期，请重新扫码。';
+      status = tr('收件码已过期，请重新扫码。');
       notifyListeners();
       return;
     }
     _batch = SendBatch(peer, files, expiresAt);
     retryBatch = null;
-    await _begin(_Mode.send, '正在检查文件…', {
+    await _begin(_Mode.send, tr('正在检查文件…'), {
       'endpoint': peer.endpoint,
       'fingerprint': peer.fingerprint,
       'files': [for (final file in files) file.path],
@@ -368,7 +372,7 @@ class Transfer extends ChangeNotifier {
         (_) => _poll(),
       );
     } catch (_) {
-      _failed('传输组件启动失败，请重试。');
+      _failed(tr('传输组件启动失败，请重试。'));
     }
     notifyListeners();
   }
@@ -383,7 +387,7 @@ class Transfer extends ChangeNotifier {
         _update(e);
       }
     } catch (_) {
-      _failed('传输组件响应异常，请重试。');
+      _failed(tr('传输组件响应异常，请重试。'));
       changed = true;
     }
     if (_meter.checkStall(_clock.elapsed)) changed = true;
@@ -460,7 +464,7 @@ class Transfer extends ChangeNotifier {
   String _savedSummary() {
     final total = _incoming?.files.length;
     if (_received == 0 || total == null) return '';
-    return '已保存 $_received/$total 个文件。';
+    return tr('已保存 {0}/{1} 个文件。', [_received, total]);
   }
 
   void _failed(String message, {HistoryResult result = HistoryResult.failed}) {
@@ -468,11 +472,14 @@ class Transfer extends ChangeNotifier {
     if (batch != null && !batch.complete) {
       retryBatch = batch;
       if (batch.confirmed > 0) {
-        message =
-            '$message 对方已确认 ${batch.confirmed}/${batch.files.length} 个文件，仅需重传未确认的文件。';
+        message = tr('{0} 对方已确认 {1}/{2} 个文件，仅需重传未确认的文件。', [
+          message,
+          batch.confirmed,
+          batch.files.length,
+        ]);
       }
     } else if (batch != null) {
-      message = '对方已确认全部 ${batch.confirmed} 个文件，但连接已中断。请与对方核对。';
+      message = tr('对方已确认全部 {0} 个文件，但连接已中断。请与对方核对。', [batch.confirmed]);
     } else if (_incoming != null) {
       message = '$message${_savedSummary()}';
     }
@@ -491,7 +498,7 @@ class Transfer extends ChangeNotifier {
       _bonjourDeadline = Timer(const Duration(seconds: 8) - _clock.elapsed, () {
         if (!scanning || _disposed) return;
         if (_peers.isEmpty) {
-          _failed('没有找到设备。请允许易连访问本地网络，或尝试扫码。');
+          _failed(tr('没有找到设备。请允许易连访问本地网络，或尝试扫码。'));
         } else {
           _update({'type': 'finished'});
         }
@@ -499,38 +506,41 @@ class Transfer extends ChangeNotifier {
       });
       return;
     }
-    if (scanning) return _failed('无法搜索，请检查局域网权限和网络连接。');
+    if (scanning) return _failed(tr('无法搜索，请检查局域网权限和网络连接。'));
     if (reason == '保存的文件传输身份无效，请检查安全存储或重新创建设备身份') {
-      return _failed('无法验证本机身份。请解锁设备，检查易连的安全存储权限后重试。');
+      return _failed(tr('无法验证本机身份。请解锁设备，检查易连的安全存储权限后重试。'));
     }
     if (reason == '无法创建设备证书' || reason == '无法初始化安全连接') {
-      return _failed('无法建立安全连接。请检查设备时间，重新打开易连后再试。');
+      return _failed(tr('无法建立安全连接。请检查设备时间，重新打开易连后再试。'));
     }
-    if (reason == '设备名称无效') return _failed('设备名称无效。请修改本机名称后再试。');
-    if (receiving) return _failed('接收服务已中断。请检查网络并重新开启接收。');
+    if (reason == '设备名称无效') return _failed(tr('设备名称无效。请修改本机名称后再试。'));
+    if (receiving) return _failed(tr('接收服务已中断。请检查网络并重新开启接收。'));
     if (reason == '已取消发送' || cancelling) {
-      return _failed('已取消发送。', result: HistoryResult.cancelled);
+      return _failed(tr('已取消发送。'), result: HistoryResult.cancelled);
     }
     if (reason == '对方已拒绝或终止本次传输') {
-      return _failed('对方拒绝或停止了接收。请与对方确认后再发送。', result: HistoryResult.rejected);
+      return _failed(
+        tr('对方拒绝或停止了接收。请与对方确认后再发送。'),
+        result: HistoryResult.rejected,
+      );
     }
     final message = switch (reason) {
-      '等待对方确认超时，请重新发送' => '等待接收确认超时。请让对方打开接收页面后重试。',
-      '发送超时，请检查网络连接' => '发送超时。请检查两台设备的网络，核对对方已收到的文件后再重试。',
-      '对方正在接收其他文件，请稍后重试' => '对方正在接收其他文件，请稍后重试。',
-      '对方要求输入 PIN，当前版本暂不支持' => '对方要求输入 PIN，当前版本暂不支持。请让对方使用易链接收。',
-      '请求过于频繁，请稍后重试' => '请求过于频繁，请稍后再试。',
-      '文件名无效' || '文件名不适用于其他系统，请重命名后再试' => '文件名不适用于接收设备，请重命名后重新选择。',
-      '只支持普通文件' || '只支持普通文件，请勿选择文件夹或链接' => '请只选择普通文件，不要选择文件夹或快捷方式。',
+      '等待对方确认超时，请重新发送' => tr('等待接收确认超时。请让对方打开接收页面后重试。'),
+      '发送超时，请检查网络连接' => tr('发送超时。请检查两台设备的网络，核对对方已收到的文件后再重试。'),
+      '对方正在接收其他文件，请稍后重试' => tr('对方正在接收其他文件，请稍后重试。'),
+      '对方要求输入 PIN，当前版本暂不支持' => tr('对方要求输入 PIN，当前版本暂不支持。请让对方使用易链接收。'),
+      '请求过于频繁，请稍后重试' => tr('请求过于频繁，请稍后再试。'),
+      '文件名无效' || '文件名不适用于其他系统，请重命名后再试' => tr('文件名不适用于接收设备，请重命名后重新选择。'),
+      '只支持普通文件' || '只支持普通文件，请勿选择文件夹或链接' => tr('请只选择普通文件，不要选择文件夹或快捷方式。'),
       '无法访问所选文件' ||
       '无法打开所选文件，请检查读取权限' ||
       '无法读取文件信息' ||
-      '无法重新读取所选文件' => '无法读取文件。请确认文件仍在原处并允许易连读取，再重新选择。',
-      '文件读取失败或已更改，请重新选择' || '文件校验失败，请重新选择并发送' => '文件可能已更改。请重新选择文件后发送。',
-      '设备校验码无效' || '对方设备指纹无效，请重新搜索' => '无法核对接收设备。请重新查找设备或重新扫码。',
-      '所选文件过大' => '所选文件过大，请分批发送。',
-      String text when text.startsWith('对方只接收了 ') => '对方只接受了部分文件。',
-      _ => '发送中断。请确认两台设备仍在同一网络，并重新核对接收设备和文件。',
+      '无法重新读取所选文件' => tr('无法读取文件。请确认文件仍在原处并允许易连读取，再重新选择。'),
+      '文件读取失败或已更改，请重新选择' || '文件校验失败，请重新选择并发送' => tr('文件可能已更改。请重新选择文件后发送。'),
+      '设备校验码无效' || '对方设备指纹无效，请重新搜索' => tr('无法核对接收设备。请重新查找设备或重新扫码。'),
+      '所选文件过大' => tr('所选文件过大，请分批发送。'),
+      String text when text.startsWith('对方只接收了 ') => tr('对方只接受了部分文件。'),
+      _ => tr('发送中断。请确认两台设备仍在同一网络，并重新核对接收设备和文件。'),
     };
     _failed(message);
   }
@@ -545,25 +555,25 @@ class Transfer extends ChangeNotifier {
     if (event['code'] == 'insufficient_space') {
       final shortfall =
           (event['required'] as int) - (event['available'] as int);
-      status = '还差 ${sizeLabel(shortfall)} 空间。请清理空间或更换保存位置，再让对方重发。';
+      status = tr('还差 {0} 空间。请清理空间或更换保存位置，再让对方重发。', [sizeLabel(shortfall)]);
     } else {
       status = switch (message) {
-        '发送方已取消' || '发送方已撤回请求' => '发送方已取消传输。',
-        '已取消接收' => '已取消接收。',
-        '已拒绝接收' => '已拒绝接收。',
+        '发送方已取消' || '发送方已撤回请求' => tr('发送方已取消传输。'),
+        '已取消接收' => tr('已取消接收。'),
+        '已拒绝接收' => tr('已拒绝接收。'),
         '无法检查所选文件夹的剩余空间，请重新选择' ||
         '无法在接收文件夹中创建临时文件' ||
         '无法写入文件，请确认剩余空间' ||
         '无法保存文件，请确认剩余空间' ||
         '无法保存文件' ||
-        '无法保存到所选文件夹，请检查权限和剩余空间' => '无法保存文件。请检查文件夹权限和剩余空间，再让对方重发。',
-        '文件名过长或包含无效字符' || '无效文件名' => '文件名不合适，请让对方重命名后再发。',
-        '同名文件过多，请选择其他文件夹' => '同名文件过多，请更换保存位置后让对方重发。',
+        '无法保存到所选文件夹，请检查权限和剩余空间' => tr('无法保存文件。请检查文件夹权限和剩余空间，再让对方重发。'),
+        '文件名过长或包含无效字符' || '无效文件名' => tr('文件名不合适，请让对方重命名后再发。'),
+        '同名文件过多，请选择其他文件夹' => tr('同名文件过多，请更换保存位置后让对方重发。'),
         '文件校验失败，请重新发送' ||
         '收到的数据超过声明大小' ||
-        '文件接收不完整' => '文件未通过完整性检查，未保存该文件。请让对方重新发送。',
-        '等待文件超时' || '接收文件超时' || '接收请求已过期' => '接收超时。请保持两台设备在线，再让对方重发。',
-        _ => '接收中断。请检查两台设备的网络，再让对方重发未收到的文件。',
+        '文件接收不完整' => tr('文件未通过完整性检查，未保存该文件。请让对方重新发送。'),
+        '等待文件超时' || '接收文件超时' || '接收请求已过期' => tr('接收超时。请保持两台设备在线，再让对方重发。'),
+        _ => tr('接收中断。请检查两台设备的网络，再让对方重发未收到的文件。'),
       };
     }
     if (active) {
@@ -601,7 +611,7 @@ class Transfer extends ChangeNotifier {
         lastReceivedFrom = null;
         _saved.clear();
         _lastPath = null;
-        status = '请核对文件后决定是否接收。';
+        status = tr('请核对文件后决定是否接收。');
       case 'progress':
         if (!cancelling &&
             (sending || downloading && e['id'] == _receivingId)) {
@@ -615,17 +625,17 @@ class Transfer extends ChangeNotifier {
         }
       case 'waiting':
         _clearProgress();
-        if (!cancelling) status = '等待 ${_batch!.peer.alias} 确认接收…';
+        if (!cancelling) status = tr('等待 {0} 确认接收…', [_batch!.peer.alias]);
       case 'sending':
         if (cancelling) return;
         if (progress?.awaitingConfirmation == true) _clearProgress();
-        status = '正在发送 ${e['name']}';
+        status = tr('正在发送 {0}', [e['name']]);
       case 'sent':
         _batch!.acknowledge(e['index'] as int);
         if (_batch!.complete || progress?.awaitingConfirmation == true) {
           _clearProgress();
         }
-        if (!cancelling) status = '对方已确认 ${_batch!.confirmed} 个文件';
+        if (!cancelling) status = tr('对方已确认 {0} 个文件', [_batch!.confirmed]);
       case 'received':
         if (!downloading || e['id'] != _receivingId) return;
         final index = e['index'] as int;
@@ -638,22 +648,22 @@ class Transfer extends ChangeNotifier {
           size: item.size,
         );
         _lastPath = path;
-        if (!cancelling) status = '已保存 ${p.basename(path)}';
+        if (!cancelling) status = tr('已保存 {0}', [p.basename(path)]);
       case 'done':
         if (!downloading || e['id'] != _receivingId) return;
         if (_received != _incoming!.files.length) {
-          _receiveFailure({'id': _receivingId, 'message': '部分文件未收到'});
+          _receiveFailure({'id': _receivingId, 'message': tr('部分文件未收到')});
           return;
         }
         lastReceivedFrom = _incoming;
         _endReceive(HistoryResult.completed);
         status = Platform.isAndroid
-            ? '已收到 $_received 个文件。点「收件箱」即可打开或另存。'
+            ? tr('已收到 {0} 个文件。点「收件箱」即可打开或另存。', [_received])
             : Platform.isIOS
-            ? '已收到 $_received 个文件。点「收件箱」即可预览、另存或分享。'
+            ? tr('已收到 {0} 个文件。点「收件箱」即可预览、另存或分享。', [_received])
             : _received == 1
-            ? '已保存到 $_lastPath'
-            : '已收到 $_received 个文件，保存在 $savedDirectory';
+            ? tr('已保存到 {0}', [_lastPath])
+            : tr('已收到 {0} 个文件，保存在 {1}', [_received, savedDirectory]);
       case 'error':
         _receiveFailure(e);
       case 'failed':
@@ -661,18 +671,18 @@ class Transfer extends ChangeNotifier {
       case 'finished':
         if (sending) {
           if (!_batch!.complete) {
-            _failed('部分文件未获接收确认。请与对方核对后重试。');
+            _failed(tr('部分文件未获接收确认。请与对方核对后重试。'));
             return;
           }
           lastSentTo = _batch!.peer;
           _lastConfirmedPeer = _batch!.peer.fingerprint;
-          status = '发送完成，对方已接收 ${_batch!.confirmed} 个文件。';
+          status = tr('发送完成，对方已接收 {0} 个文件。', [_batch!.confirmed]);
         } else if (scanning) {
           status = peers.isEmpty
-              ? '没有找到设备。请确认两端在同一网络，且对方已开启接收。'
-              : '找到 ${peers.length} 台设备，请核对后发送。';
+              ? tr('没有找到设备。请确认两端在同一网络，且对方已开启接收。')
+              : tr('找到 {0} 台设备，请核对后发送。', [peers.length]);
         } else {
-          status = '已停止接收。';
+          status = tr('已停止接收。');
         }
         _close();
     }
@@ -696,7 +706,7 @@ class Transfer extends ChangeNotifier {
       _decide(current, directory);
     } on Exception {
       if (!_disposed && current == offer) {
-        status = '无法选择保存位置，请检查权限并重试。';
+        status = tr('无法选择保存位置，请检查权限并重试。');
         notifyListeners();
       }
     } finally {
@@ -722,10 +732,10 @@ class Transfer extends ChangeNotifier {
       _clearProgress();
     }
     status = ok != true
-        ? '请求已失效，请重新发送。'
+        ? tr('请求已失效，请重新发送。')
         : directory == null
-        ? '已拒绝接收。'
-        : '正在接收文件…';
+        ? tr('已拒绝接收。')
+        : tr('正在接收文件…');
     notifyListeners();
   }
 
@@ -734,7 +744,7 @@ class Transfer extends ChangeNotifier {
     if (_job?.command({'action': 'cancel', 'id': ?_receivingId}) == true) {
       cancelling = true;
       _clearProgress();
-      status = '正在取消…';
+      status = tr('正在取消…');
       notifyListeners();
     } else {
       _poll();
@@ -747,7 +757,7 @@ class Transfer extends ChangeNotifier {
       return;
     }
     lastReceivedFrom = null;
-    status = scanning ? null : '已停止接收。';
+    status = scanning ? null : tr('已停止接收。');
     _close();
     notifyListeners();
   }

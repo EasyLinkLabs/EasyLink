@@ -1,3 +1,4 @@
+import 'strings.dart';
 // A desktop sender may display an invitation for a phone that cannot announce
 // over multicast. The phone returns *only* the receiving endpoint. There is
 // no file access or media authorization on this short-lived control channel.
@@ -13,7 +14,7 @@ import 'pairing_code.dart';
 
 const _prefix = 'easylink:sender:1:';
 const _timeout = Duration(seconds: 6);
-const _invalid = FormatException('请扫描电脑「让手机扫码接收」显示的二维码。');
+FormatException get _invalid => FormatException(tr('请扫描电脑「让手机扫码接收」显示的二维码。'));
 
 Future<String> _readLine(SecureSocket tls) async {
   final data = <int>[];
@@ -23,7 +24,7 @@ Future<String> _readLine(SecureSocket tls) async {
     data.addAll(end < 0 ? chunk : chunk.take(end));
     if (end >= 0) return ascii.decode(data);
   }
-  throw const SocketException('对方已断开');
+  throw SocketException(tr('对方已断开'));
 }
 
 class FileInvite {
@@ -89,7 +90,7 @@ class FileInvite {
         tls?.destroy();
       }
     }
-    throw const FormatException('连接失败。请检查两端在同一网络，在电脑上重新生成二维码。');
+    throw FormatException(tr('连接失败。请检查两端在同一网络，在电脑上重新生成二维码。'));
   }
 }
 
@@ -123,7 +124,7 @@ class FileInviteHost {
             .toSet()
             .take(6)
             .join(',');
-    if (addresses.isEmpty) throw const SocketException('请连接局域网');
+    if (addresses.isEmpty) throw SocketException(tr('请连接局域网'));
     final identity = await temporaryIdentity(lib);
     final tls = SecurityContext(withTrustedRoots: false)
       ..useCertificateChainBytes(utf8.encode(identity['certificate'] as String))

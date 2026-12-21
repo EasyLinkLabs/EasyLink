@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -41,16 +42,16 @@ class HistoryEntry {
 
   int get completed => files.length;
   String get title => switch (files.length) {
-    0 => '$total 个文件',
+    0 => tr('{0} 个文件', [total]),
     1 => files.first.name,
-    _ => '${files.first.name} 等 $completed 个文件',
+    _ => tr('{0} 等 {1} 个文件', [files.first.name, completed]),
   };
   String get resultLabel => switch (result) {
-    HistoryResult.completed => incoming ? '已接收' : '已发送',
-    HistoryResult.partial => '部分完成',
-    HistoryResult.failed => '未完成',
-    HistoryResult.cancelled => '已取消',
-    HistoryResult.rejected => '已拒绝',
+    HistoryResult.completed => incoming ? tr('已接收') : tr('已发送'),
+    HistoryResult.partial => tr('部分完成'),
+    HistoryResult.failed => tr('未完成'),
+    HistoryResult.cancelled => tr('已取消'),
+    HistoryResult.rejected => tr('已拒绝'),
   };
 
   // No job, peer, offer, progress or error event is serialized directly.
@@ -131,7 +132,7 @@ class HistoryEntry {
         !_credential.hasMatch(peer);
     return HistoryEntry(
       incoming: incoming,
-      peer: safePeer ? peer : '附近设备',
+      peer: safePeer ? peer : tr('附近设备'),
       time: time,
       total: total,
       result: result,
@@ -218,16 +219,16 @@ class TransferHistory extends ChangeNotifier {
         try {
           parsed.add(HistoryEntry._decode(item));
         } catch (_) {
-          _warning = '部分本机记录已损坏，已跳过。';
+          _warning = tr('部分本机记录已损坏，已跳过。');
         }
       }
       _items = _bounded(parsed);
     } on FormatException {
-      _warning = '本机记录已损坏，将从本次传输重新记录。';
+      _warning = tr('本机记录已损坏，将从本次传输重新记录。');
     } catch (_) {
       // Do not overwrite a potentially valid log after a permissions error.
       _readFailed = true;
-      _warning = '暂时无法读取本机记录，新记录仅在本次使用期间可见。';
+      _warning = tr('暂时无法读取本机记录，新记录仅在本次使用期间可见。');
     } finally {
       _loading = false;
       if (!_disposed) notifyListeners();
@@ -263,7 +264,7 @@ class TransferHistory extends ChangeNotifier {
       try {
         return await work();
       } catch (_) {
-        _warning = '无法更新本机记录。请检查剩余空间和保存权限。';
+        _warning = tr('无法更新本机记录。请检查剩余空间和保存权限。');
         return false;
       } finally {
         if (!_disposed) notifyListeners();

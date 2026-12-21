@@ -1,3 +1,4 @@
+import 'strings.dart';
 // One short-lived desktop invitation per session. TLS runs on a dedicated
 // socket and never uses the file receiver, its approval, or its credentials.
 import 'dart:async';
@@ -32,7 +33,7 @@ String _name(dynamic value) {
       RegExp(
         r'[\x00-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]',
       ).hasMatch(value)) {
-    throw const FormatException('设备名称无效');
+    throw FormatException(tr('设备名称无效'));
   }
   return value;
 }
@@ -67,7 +68,7 @@ _Invite _parse(String text) {
       hosts is! List ||
       hosts.isEmpty ||
       hosts.length > 6) {
-    throw const FormatException('请重新配对');
+    throw FormatException(tr('请重新配对'));
   }
   for (final host in hosts) {
     final addr = host is String ? InternetAddress.tryParse(host) : null;
@@ -117,7 +118,7 @@ class MediaHost {
         .toSet()
         .take(6)
         .toList();
-    if (hosts.isEmpty) throw const SocketException('请连接局域网');
+    if (hosts.isEmpty) throw SocketException(tr('请连接局域网'));
     final identity = await temporaryIdentity(core ?? NativeCore.load()!);
     final tls = SecurityContext(withTrustedRoots: false)
       ..useCertificateChainBytes(utf8.encode(identity['certificate'] as String))
@@ -213,7 +214,7 @@ class MediaHost {
 
   Future<MediaSignal> accept() async {
     final session = await _result.future;
-    if (session == null) throw const SocketException('配对已结束');
+    if (session == null) throw SocketException(tr('配对已结束'));
     return session;
   }
 
@@ -277,12 +278,12 @@ class MediaHost {
     return showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: Text(results.isEmpty ? '没找到电脑' : '选择电脑'),
+        title: Text(results.isEmpty ? tr('没找到电脑') : tr('选择电脑')),
         children: [
           if (results.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 24),
-              child: Text('请连接同一网络，并在电脑上打开音视频配对页。也可以扫码连接。'),
+              child: Text(tr('请连接同一网络，并在电脑上打开音视频配对页。也可以扫码连接。')),
             ),
           for (final entry in results.entries)
             SimpleDialogOption(
@@ -293,7 +294,7 @@ class MediaHost {
             ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
         ],
       ),
@@ -326,7 +327,7 @@ Stream<Event> _readFrames(SecureSocket socket) async* {
 
 Future<Event> _next(StreamIterator<Event> it) async {
   if (!await it.moveNext().timeout(_timeout)) {
-    throw const SocketException('配对已断开');
+    throw SocketException(tr('配对已断开'));
   }
   return it.current;
 }
@@ -396,7 +397,7 @@ class MediaSignal {
         tls?.destroy();
       }
     }
-    throw const SocketException('配对失败，请重新连接');
+    throw SocketException(tr('配对失败，请重新连接'));
   }
 
   // IOSink cannot accept another add() while its flush() is in progress.
@@ -405,7 +406,7 @@ class MediaSignal {
 
   Future<void> send(Event message) {
     return _writing = _writing.then((_) {
-      if (_closed) throw const SocketException('配对已断开');
+      if (_closed) throw SocketException(tr('配对已断开'));
       return _write(_socket, message);
     });
   }

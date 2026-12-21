@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'package:flutter/material.dart';
 
 import 'windows_cable_dialog.dart';
@@ -30,35 +31,37 @@ class PhoneMicrophoneOptions extends StatelessWidget {
       children: [
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('允许用作电脑麦克风'),
-          subtitle: const Text('仅本次连接。电脑开启后，有麦克风权限的其他应用可听到声音。只在易连里试听请留空。'),
+          title: Text(tr('允许用作电脑麦克风')),
+          subtitle: Text(tr('仅本次连接。电脑开启后，有麦克风权限的其他应用可听到声音。只在易连里试听请留空。')),
           value: grant,
           onChanged: (v) => onGrant(v == true),
         ),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
-          title: const Text('声音处理'),
-          subtitle: Text(noise && echo && gain ? '自动降噪、消除回声、调节音量' : '已自定义'),
+          title: Text(tr('声音处理')),
+          subtitle: Text(
+            noise && echo && gain ? tr('自动降噪、消除回声、调节音量') : tr('已自定义'),
+          ),
           children: [
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('降噪'),
+              title: Text(tr('降噪')),
               value: noise,
               onChanged: (v) => onProcessing(v, echo, gain),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('回声消除'),
+              title: Text(tr('回声消除')),
               value: echo,
               onChanged: (v) => onProcessing(noise, v, gain),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('自动增益'),
+              title: Text(tr('自动增益')),
               value: gain,
               onChanged: (v) => onProcessing(noise, echo, v),
             ),
-            const Text('实际处理效果取决于手机与音频设备。建议戴耳机，避免电脑的声音被手机再次拾取。'),
+            Text(tr('实际处理效果取决于手机与音频设备。建议戴耳机，避免电脑的声音被手机再次拾取。')),
           ],
         ),
       ],
@@ -75,54 +78,62 @@ Future<void> _instructions(
     context: context,
     builder: (dialog) => AlertDialog(
       scrollable: true,
-      title: Text(installed ? '检查会议麦克风' : '首次设置电脑麦克风'),
+      title: Text(installed ? tr('检查会议麦克风') : tr('首次设置电脑麦克风')),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (installed)
-            const Text(
-              '1. 已有 VB-CABLE 时无需重复安装。在「更多声音设置」中确认 CABLE Input 和 CABLE Output 都已启用。',
+            Text(
+              tr(
+                '1. 已有 VB-CABLE 时无需重复安装。在「更多声音设置」中确认 CABLE Input 和 CABLE Output 都已启用。',
+              ),
             )
           else ...[
-            const Text(
-              '仅试听可跳过。会议收音需要单独安装第三方非开源软件 VB-CABLE 标准版，按 VB-Audio 的许可使用。',
+            Text(
+              tr('仅试听可跳过。会议收音需要单独安装第三方非开源软件 VB-CABLE 标准版，按 VB-Audio 的许可使用。'),
             ),
             const SizedBox(height: 12),
-            const Text(
-              '1. 从官网下载 Windows 标准版并完整解压。核对发布者后，以管理员身份运行 VBCABLE_Setup_x64.exe，点 Install Driver 后重启。若系统拦截请取消。',
+            Text(
+              tr(
+                '1. 从官网下载 Windows 标准版并完整解压。核对发布者后，以管理员身份运行 VBCABLE_Setup_x64.exe，点 Install Driver 后重启。若系统拦截请取消。',
+              ),
             ),
           ],
           const SizedBox(height: 12),
-          const Text(
-            '2. 打开 Windows 声音设置，确保默认输出和默认通信输出是耳机或扬声器。请勿把电脑声音送到 CABLE Input。',
+          Text(
+            tr(
+              '2. 打开 Windows 声音设置，确保默认输出和默认通信输出是耳机或扬声器。请勿把电脑声音送到 CABLE Input。',
+            ),
           ),
           const SizedBox(height: 12),
-          const Text(
-            '3. 点「重新检测」。配对时手机勾选「允许用作电脑麦克风」，电脑关闭试听后点「开启虚拟麦克风」。会议麦克风选 CABLE Output，扬声器选耳机。',
+          Text(
+            tr(
+              '3. 点「重新检测」。配对时手机勾选「允许用作电脑麦克风」，电脑关闭试听后点「开启虚拟麦克风」。会议麦克风选 CABLE Output，扬声器选耳机。',
+            ),
           ),
           const SizedBox(height: 12),
-          const Text('不再使用时，请退出音频应用，通过 VB-CABLE 安装程序移除驱动。卸载易连会保留它。'),
+          Text(tr('不再使用时，请退出音频应用，通过 VB-CABLE 安装程序移除驱动。卸载易连会保留它。')),
           const SizedBox(height: 8),
           TextButton.icon(
             onPressed: () => MeetingLink.vendor.open(dialog),
             icon: const Icon(Icons.open_in_new),
-            label: const Text('打开 VB-Audio 官网'),
+            label: Text(tr('打开 VB-Audio 官网')),
           ),
           TextButton.icon(
             onPressed: () => MeetingLink.sound.open(dialog),
             icon: const Icon(Icons.volume_up_outlined),
-            label: const Text('打开声音设置'),
+            label: Text(tr('打开声音设置')),
           ),
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(dialog).pop(),
-          child: const Text('知道了'),
+          child: Text(tr('知道了')),
         ),
         FilledButton(
           onPressed: () => Navigator.of(dialog).pop(true),
-          child: const Text('重新检测'),
+          child: Text(tr('重新检测')),
         ),
       ],
     ),
@@ -154,49 +165,62 @@ class MicrophoneCard extends StatelessWidget {
     final state = microphone;
     switch (state.phase) {
       case MicrophonePhase.checking:
-        return '正在检测电脑的音频设备…';
+        return tr('正在检测电脑的音频设备…');
       case MicrophonePhase.starting:
-        return '正在连接虚拟麦克风…';
+        return tr('正在连接虚拟麦克风…');
       case MicrophonePhase.stopping:
-        return '正在关闭虚拟麦克风…';
+        return tr('正在关闭虚拟麦克风…');
       case MicrophonePhase.live:
         return state.muted
-            ? '手机已静音。取消静音后将继续向会议传送声音。'
-            : '已开启。请在会议软件的麦克风列表中选择 CABLE Output，扬声器选耳机。';
+            ? tr('手机已静音。取消静音后将继续向会议传送声音。')
+            : tr('已开启。请在会议软件的麦克风列表中选择 CABLE Output，扬声器选耳机。');
       case MicrophonePhase.idle:
         break;
     }
-    if (allowed == false) return '仅限易连内试听。如需用于会议，请重新配对并在手机上勾选「允许用作电脑麦克风」。';
+    if (allowed == false) return tr('仅限易连内试听。如需用于会议，请重新配对并在手机上勾选「允许用作电脑麦克风」。');
     return switch (state.device) {
-      MicrophoneDevice.unsupported => '虚拟麦克风需要 Windows 11 x64。易连内试听仍可使用。',
-      MicrophoneDevice.missing when allowed != null =>
+      MicrophoneDevice.unsupported => tr('虚拟麦克风需要 Windows 11 x64。易连内试听仍可使用。'),
+      MicrophoneDevice.missing when allowed != null => tr(
         '请先结束共享，回到「会议设备设置」安装 VB-CABLE 标准版。仅试听可跳过。',
-      MicrophoneDevice.missing => '会议收音需安装第三方 VB-CABLE 标准版，完成后要重启电脑。',
-      MicrophoneDevice.driverIdentity =>
+      ),
+      MicrophoneDevice.missing => tr('会议收音需安装第三方 VB-CABLE 标准版，完成后要重启电脑。'),
+      MicrophoneDevice.driverIdentity => tr(
         '无法确认标准版 VB-CABLE 的设备身份或版本。请确认使用标准版并重启电脑后重新检测。',
-      MicrophoneDevice.driverCatalog =>
+      ),
+      MicrophoneDevice.driverCatalog => tr(
         '无法核验 VB-CABLE 驱动签名目录。请核对驱动来源，保留 Windows 安全设置。',
-      MicrophoneDevice.portName => '检测到无法识别的 VB-CABLE 端口。请核对标准版端口名称。',
-      MicrophoneDevice.portType => 'CABLE Input 的类型不是扬声器。请核对标准版播放设备。',
-      MicrophoneDevice.pairMissing =>
+      ),
+      MicrophoneDevice.portName => tr('检测到无法识别的 VB-CABLE 端口。请核对标准版端口名称。'),
+      MicrophoneDevice.portType => tr('CABLE Input 的类型不是扬声器。请核对标准版播放设备。'),
+      MicrophoneDevice.pairMissing => tr(
         '缺少配套端口。请在播放中启用 CABLE Input，在录制中启用 CABLE Output。',
-      MicrophoneDevice.incompatible =>
+      ),
+      MicrophoneDevice.incompatible => tr(
         '未识别到配套的 CABLE Input 和 CABLE Output。请检查标准版设备是否都已启用。',
-      MicrophoneDevice.ambiguous => '检测到多组虚拟音频设备。请保留一组已启用的标准版 VB-CABLE 后重新检测。',
-      MicrophoneDevice.defaultOutput =>
+      ),
+      MicrophoneDevice.ambiguous => tr(
+        '检测到多组虚拟音频设备。请保留一组已启用的标准版 VB-CABLE 后重新检测。',
+      ),
+      MicrophoneDevice.defaultOutput => tr(
         'CABLE Input 正在接收电脑的默认声音。为避免把电脑声音传进会议，请将默认输出和默认通信输出改为耳机或扬声器。',
-      MicrophoneDevice.busy => '其他应用正在使用 CABLE Input。请关闭占用它的播放应用，再重新检测。',
-      MicrophoneDevice.format => '请检查 CABLE Input 是否支持 48 kHz、双声道和独占模式。',
-      MicrophoneDevice.changed => '音频设备已变化，输出已停止。请重新检测后手动开启。',
-      MicrophoneDevice.unavailable =>
+      ),
+      MicrophoneDevice.busy => tr('其他应用正在使用 CABLE Input。请关闭占用它的播放应用，再重新检测。'),
+      MicrophoneDevice.format => tr('请检查 CABLE Input 是否支持 48 kHz、双声道和独占模式。'),
+      MicrophoneDevice.changed => tr('音频设备已变化，输出已停止。请重新检测后手动开启。'),
+      MicrophoneDevice.unavailable => tr(
         '无法使用音频设备。请检查 Windows 声音设置，或安装最新的易连 Windows 版。',
-      MicrophoneDevice.ready when allowed == null =>
+      ),
+      MicrophoneDevice.ready when allowed == null => tr(
         '已检测到 VB-CABLE。配对时在手机上勾选「允许用作电脑麦克风」。',
-      MicrophoneDevice.ready when monitoring => '请先关掉下方的「在电脑上试听」，再开启虚拟麦克风。',
-      MicrophoneDevice.ready when muted => '请先在手机上取消静音。',
-      MicrophoneDevice.ready when !ready => '正在等待手机声音。如果一直没有变化，请检查两端版本并重新配对。',
-      MicrophoneDevice.ready =>
+      ),
+      MicrophoneDevice.ready when monitoring => tr('请先关掉下方的「在电脑上试听」，再开启虚拟麦克风。'),
+      MicrophoneDevice.ready when muted => tr('请先在手机上取消静音。'),
+      MicrophoneDevice.ready when !ready => tr(
+        '正在等待手机声音。如果一直没有变化，请检查两端版本并重新配对。',
+      ),
+      MicrophoneDevice.ready => tr(
         '开启后，其他有麦克风权限的应用也可接收手机声音。请勿将系统或其他应用的输出设为 CABLE Input。',
+      ),
     };
   }
 
@@ -212,12 +236,12 @@ class MicrophoneCard extends StatelessWidget {
         !muted &&
         state.device == MicrophoneDevice.ready;
     final label = switch (state.device) {
-      _ when !state.idle => '检测中',
-      MicrophoneDevice.ready => '已就绪',
-      MicrophoneDevice.missing => '未安装',
-      MicrophoneDevice.unsupported => '暂不支持',
-      MicrophoneDevice.busy => '使用中',
-      _ => '需要检查',
+      _ when !state.idle => tr('检测中'),
+      MicrophoneDevice.ready => tr('已就绪'),
+      MicrophoneDevice.missing => tr('未安装'),
+      MicrophoneDevice.unsupported => tr('暂不支持'),
+      MicrophoneDevice.busy => tr('使用中'),
+      _ => tr('需要检查'),
     };
     return Card(
       margin: EdgeInsets.zero,
@@ -235,7 +259,7 @@ class MicrophoneCard extends StatelessWidget {
                   : live
                   ? Icons.mic
                   : Icons.mic_none_outlined,
-              title: '虚拟麦克风',
+              title: tr('虚拟麦克风'),
               status: allowed == null ? label : null,
               ready: state.idle && state.device == MicrophoneDevice.ready,
             ),
@@ -254,7 +278,7 @@ class MicrophoneCard extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: state.stop,
                 icon: const Icon(Icons.stop_circle_outlined),
-                label: Text(live ? '关闭虚拟麦克风' : '取消开启'),
+                label: Text(live ? tr('关闭虚拟麦克风') : tr('取消开启')),
               ),
             ] else if (state.idle && allowed != false) ...[
               if (allowed == null &&
@@ -264,7 +288,7 @@ class MicrophoneCard extends StatelessWidget {
                   onPressed: allowInstall
                       ? () => requestCableSetup(context, state, createSetup)
                       : null,
-                  child: const Text('安装虚拟麦克风'),
+                  child: Text(tr('安装虚拟麦克风')),
                 ),
               ],
               if (canStart) ...[
@@ -272,7 +296,7 @@ class MicrophoneCard extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: state.start,
                   icon: const Icon(Icons.mic),
-                  label: const Text('开启虚拟麦克风'),
+                  label: Text(tr('开启虚拟麦克风')),
                 ),
               ],
               if (!canStart || state.message != null)
@@ -294,19 +318,16 @@ class MicrophoneCard extends StatelessWidget {
                     })
                       TextButton(
                         onPressed: () => MeetingLink.sound.open(context),
-                        child: const Text('打开声音设置'),
+                        child: Text(tr('打开声音设置')),
                       ),
                     if (state.device != MicrophoneDevice.unsupported &&
                         (state.device != MicrophoneDevice.ready ||
                             allowed == null))
                       TextButton(
                         onPressed: () => _instructions(context, state),
-                        child: const Text('查看安装步骤'),
+                        child: Text(tr('查看安装步骤')),
                       ),
-                    TextButton(
-                      onPressed: state.check,
-                      child: const Text('重新检测'),
-                    ),
+                    TextButton(onPressed: state.check, child: Text(tr('重新检测'))),
                   ],
                 ),
             ],

@@ -1,3 +1,5 @@
+import 'language.dart';
+import 'strings.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -27,12 +29,16 @@ export 'transfer.dart' show sizeLabel;
 bool openMeetingSetup(List<String> args, {required bool windows}) =>
     windows && args.length == 1 && args.single == '--meeting-setup';
 
-void main(List<String> args) => runApp(
-  EasyLinkApp(
-    pickFiles: () => openFiles(),
-    meetingSetup: openMeetingSetup(args, windows: Platform.isWindows),
-  ),
-);
+Future<void> main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppLanguage.instance.initialize();
+  runApp(
+    EasyLinkApp(
+      pickFiles: () => openFiles(),
+      meetingSetup: openMeetingSetup(args, windows: Platform.isWindows),
+    ),
+  );
+}
 
 typedef FilePicker = Future<List<XFile>> Function();
 
@@ -47,14 +53,18 @@ class EasyLinkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'EasyLink',
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      supportedLocales: const [Locale('zh', 'CN')],
-      theme: easyTheme(Brightness.light),
-      darkTheme: easyTheme(Brightness.dark),
-      home: FilePage(pickFiles: pickFiles, meetingSetup: meetingSetup),
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLanguage.instance,
+      builder: (context, _, child) => MaterialApp(
+        locale: AppLanguage.instance.locale,
+        title: 'EasyLink',
+        debugShowCheckedModeBanner: false,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+        theme: easyTheme(Brightness.light),
+        darkTheme: easyTheme(Brightness.dark),
+        home: FilePage(pickFiles: pickFiles, meetingSetup: meetingSetup),
+      ),
     );
   }
 }
@@ -168,7 +178,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     );
     if (mounted) {
       setState(_applyProfile);
-      if (changed == true) _notify('已更新本机名称和图标。');
+      if (changed == true) _notify(tr('已更新本机名称和图标。'));
     }
   }
 
@@ -177,7 +187,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     final ok = await _profile.trust(alias: name, icon: icon, fingerprint: pin);
     if (!mounted) return;
     setState(_applyProfile);
-    _notify(ok ? '已添加信任，可在本机设置中移除。' : '未能保存，请检查设备名称和系统安全存储。');
+    _notify(ok ? tr('已添加信任，可在本机设置中移除。') : tr('未能保存，请检查设备名称和系统安全存储。'));
   }
 
   void _select(Section section) {
@@ -187,7 +197,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           _confirming ||
           _accepting ||
           _receiver.offer != null) {
-        _notify('请先完成当前操作，再进入音视频预览。');
+        _notify(tr('请先完成当前操作，再进入音视频预览。'));
         return;
       }
       setState(() {
@@ -213,23 +223,25 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (_locked) return;
     setState(() => _busy = true);
     try {
-      final source = await getDirectoryPath(confirmButtonText: '打包此文件夹');
+      final source = await getDirectoryPath(confirmButtonText: tr('打包此文件夹'));
       if (!mounted || source == null) return;
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('打包为 ZIP 文件？'),
+          title: Text(tr('打包为 ZIP 文件？')),
           content: Text(
-            '$source\n\n将包含子文件夹和隐藏文件。请先检查有无隐私内容，并预留足够的临时空间。打包后仍需确认发送。',
+            tr('{0}\n\n将包含子文件夹和隐藏文件。请先检查有无隐私内容，并预留足够的临时空间。打包后仍需确认发送。', [
+              source,
+            ]),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
+              child: Text(tr('取消')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('开始打包'),
+              child: Text(tr('开始打包')),
             ),
           ],
         ),
@@ -248,7 +260,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         await discardPackage(zip);
       }
     } catch (_) {
-      if (mounted) _notify('无法打包，请检查文件夹是否为空、是否含链接、权限和剩余空间。');
+      if (mounted) _notify(tr('无法打包，请检查文件夹是否为空、是否含链接、权限和剩余空间。'));
     } finally {
       if (mounted) {
         setState(() {
@@ -268,7 +280,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           : widget.pickFiles());
       if (mounted) await _addFiles(selected);
     } on Exception {
-      if (mounted) _notify('无法打开文件选择器，请重试。');
+      if (mounted) _notify(tr('无法打开文件选择器，请重试。'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -277,7 +289,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Future<void> _import(List<XFile> items) async {
     if (!mounted || _locked || ModalRoute.of(context)?.isCurrent != true) {
       _share.release(items.map((f) => f.path));
-      if (mounted) _notify('请先结束当前操作，再重新添加文件。');
+      if (mounted) _notify(tr('请先结束当前操作，再重新添加文件。'));
       return;
     }
     setState(() {
@@ -332,7 +344,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     _transfer.selectionChanged();
-    if (failed > 0) _notify('有 $failed 项未加入。请选择可读取的普通文件，每次最多 512 个。');
+    if (failed > 0) _notify(tr('有 {0} 项未加入。请选择可读取的普通文件，每次最多 512 个。', [failed]));
     if (start &&
         _files.isNotEmpty &&
         _transfer.available &&
@@ -463,7 +475,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('确认发送'),
+        title: Text(tr('确认发送')),
         content: SizedBox(
           width: 380,
           child: Column(
@@ -473,16 +485,15 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               const SizedBox(height: 10),
               if (_changedPin(peer.alias, peer.fingerprint)) _pinWarning(),
               if (expiresAt == null) ...[
-                const Text('与对方屏幕上的收件核对码比一比。四组都相同再发送。'),
+                Text(tr('与对方屏幕上的收件核对码比一比。四组都相同再发送。')),
                 ReceiverCheck(peer.fingerprint),
               ] else ...[
-                const Text('已核验二维码和设备指纹。请确认下方文件和收件设备。'),
+                Text(tr('已核验二维码和设备指纹。请确认下方文件和收件设备。')),
                 PinText(peer.fingerprint),
               ],
               const Divider(height: 24),
-              if (retry != null)
-                const Text('仅重传未获确认的文件。断网时对方可能已收到，请先核对，以免生成副本。'),
-              Text('准备发送 ${files.length} 个文件 · ${sizeLabel(size)}'),
+              if (retry != null) Text(tr('仅重传未获确认的文件。断网时对方可能已收到，请先核对，以免生成副本。')),
+              Text(tr('准备发送 {0} 个文件 · {1}', [files.length, sizeLabel(size)])),
               for (final file in files) Text(file.name),
             ],
           ),
@@ -490,11 +501,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('发送'),
+            child: Text(tr('发送')),
           ),
         ],
       ),
@@ -503,7 +514,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     setState(() => _confirming = false);
     if (approved != true || _locked) return;
     if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
-      _notify('收件码已过期，请重新扫码。');
+      _notify(tr('收件码已过期，请重新扫码。'));
       return;
     }
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -527,7 +538,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     final match = await invitePhone(context, _transfer.alias);
     if (!mounted || match == null) return;
     if (retry != null && match.peer.fingerprint != retry.peer.fingerprint) {
-      _notify('接收设备已改变。请重新选择文件并核对设备。');
+      _notify(tr('接收设备已改变。请重新选择文件并核对设备。'));
       return;
     }
     await _confirm(
@@ -540,7 +551,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Future<void> _scanDesktop() async {
     final name = await scanDesktopInvite(context, _receiver);
     if (!mounted || name == null || _receiver.offer != null) return;
-    _notify('已连接 $name。请在电脑上确认发送，随后在这里核对文件。');
+    _notify(tr('已连接 {0}。请在电脑上确认发送，随后在这里核对文件。', [name]));
   }
 
   bool _changedPin(String name, String? pin) =>
@@ -549,7 +560,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Widget _pinWarning() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Text(
-      '发现同名设备，但指纹与信任记录不同。请重新核对，无法确认时请取消。',
+      tr('发现同名设备，但指纹与信任记录不同。请重新核对，无法确认时请取消。'),
       style: TextStyle(
         fontWeight: FontWeight.w600,
         color: Theme.of(context).colorScheme.error,
@@ -627,7 +638,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               children: [
                 if (wide && !_preview) ...[
                   Text(
-                    '文件互传',
+                    tr('文件互传'),
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
@@ -649,7 +660,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 if (_receiver.status != null &&
                     offer == null &&
                     _receiver.status != _hiddenRx &&
-                    _receiver.status != '已停止接收。')
+                    _receiver.status != tr('已停止接收。'))
                   _status(_receiver),
                 if (_transfer.status != null &&
                     !_discovery &&
@@ -676,7 +687,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                                   ? Icons.videocam_outlined
                                   : Icons.mic_none_outlined,
                             ),
-                            label: Text(video ? '手机摄像头' : '手机麦克风'),
+                            label: Text(video ? tr('手机摄像头') : tr('手机麦克风')),
                           ),
                       ],
                     ),
@@ -749,7 +760,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               ),
               if (!active && batch == null)
                 IconButton(
-                  tooltip: '收起提示',
+                  tooltip: tr('收起提示'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.close_rounded, size: 19),
                   onPressed: () => setState(() {
@@ -774,7 +785,12 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 8),
             Text(
-              '${sizeLabel(progress.bytes)} / ${sizeLabel(progress.total)} · 已完成 ${tx.completedFiles}/${progress.count} 个',
+              tr('{0} / {1} · 已完成 {2}/{3} 个', [
+                sizeLabel(progress.bytes),
+                sizeLabel(progress.total),
+                tx.completedFiles,
+                progress.count,
+              ]),
             ),
           ],
           Wrap(
@@ -784,7 +800,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 TextButton.icon(
                   onPressed: tx.cancelling ? null : tx.cancelTransfer,
                   icon: const Icon(Icons.stop_circle_outlined),
-                  label: Text(tx.sending ? '取消发送' : '取消接收'),
+                  label: Text(tx.sending ? tr('取消发送') : tr('取消接收')),
                 ),
               if (batch != null && batch.expiresAt == null && !tx.scanning)
                 TextButton.icon(
@@ -795,7 +811,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                           retry: batch.outstanding,
                         ),
                   icon: const Icon(Icons.refresh),
-                  label: Text('重传未确认的 ${batch.outstanding.length} 个文件'),
+                  label: Text(tr('重传未确认的 {0} 个文件', [batch.outstanding.length])),
                 ),
               if (!_preview &&
                   batch != null &&
@@ -808,7 +824,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                             ? _invitePhone(batch)
                             : _retryWithCode(batch),
                   icon: const Icon(Icons.qr_code_scanner),
-                  label: Text(_desktop ? '让手机重新扫码，重传未确认文件' : '重新扫码并重传未确认文件'),
+                  label: Text(
+                    _desktop ? tr('让手机重新扫码，重传未确认文件') : tr('重新扫码并重传未确认文件'),
+                  ),
                 ),
               if (saved != null && !active && tx.completedFiles == 1)
                 ReceivedFileActions(path: saved),
@@ -819,16 +837,16 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 TextButton.icon(
                   onPressed: () => _select(Section.history),
                   icon: const Icon(Icons.history),
-                  label: const Text('查看已收文件'),
+                  label: Text(tr('查看已收文件')),
                 ),
               if (success &&
                   pin != null &&
                   _profile.persistent &&
                   pin != _profile.fingerprint)
                 _profile.isTrusted(pin)
-                    ? const Chip(
+                    ? Chip(
                         avatar: Icon(Icons.verified_user_outlined),
-                        label: Text('已信任的设备'),
+                        label: Text(tr('已信任的设备')),
                       )
                     : TextButton.icon(
                         onPressed: () => _trust(
@@ -837,7 +855,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                           pin,
                         ),
                         icon: const Icon(Icons.add_moderator_outlined),
-                        label: const Text('信任此设备'),
+                        label: Text(tr('信任此设备')),
                       ),
             ],
           ),
@@ -850,7 +868,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     final match = await scanReceiveCode(context);
     if (!mounted || match == null) return;
     if (match.peer.fingerprint != batch.peer.fingerprint) {
-      _notify('设备指纹已改变。请重新核对设备并选择要发送的文件。');
+      _notify(tr('设备指纹已改变。请重新核对设备并选择要发送的文件。'));
       return;
     }
     await _confirm(
@@ -875,9 +893,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     final files = _files.values.toList();
     if (files.isEmpty) {
       if (_transfer.available) return const SizedBox.shrink();
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.only(bottom: 12),
-        child: Text('尚未选择文件', textAlign: TextAlign.center),
+        child: Text(tr('尚未选择文件'), textAlign: TextAlign.center),
       );
     }
     return _Panel(
@@ -888,13 +906,13 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             children: [
               Expanded(
                 child: Text(
-                  '文件清单',
+                  tr('文件清单'),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
               TextButton(
                 onPressed: _locked ? null : () => _remove(_files.keys.toList()),
-                child: const Text('清空列表'),
+                child: Text(tr('清空列表')),
               ),
             ],
           ),
@@ -915,7 +933,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 ),
                 subtitle: Text(sizeLabel(item.bytes)),
                 trailing: IconButton(
-                  tooltip: '移除 ${item.file.name}',
+                  tooltip: tr('移除 {0}', [item.file.name]),
                   onPressed: _locked ? null : () => _remove([item.file.path]),
                   icon: const Icon(Icons.close_rounded),
                 ),
@@ -936,28 +954,28 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           hover: _hover,
           selected: _files.isNotEmpty,
           description: _hover
-              ? '松开鼠标添加文件'
+              ? tr('松开鼠标添加文件')
               : _files.isNotEmpty
-              ? '已选 ${_files.length} 个文件 · ${sizeLabel(_total)}'
+              ? tr('已选 {0} 个文件 · {1}', [_files.length, sizeLabel(_total)])
               : !_transfer.available
-              ? '当前可在本机整理照片和文档。'
+              ? tr('当前可在本机整理照片和文档。')
               : _desktop
-              ? '拖入文件，或点下方按钮选择。'
+              ? tr('拖入文件，或点下方按钮选择。')
               : Platform.isIOS
-              ? '从「照片」或「文件」选取，再点附近的设备。'
-              : '先选文件，再点附近的设备。',
+              ? tr('从「照片」或「文件」选取，再点附近的设备。')
+              : tr('先选文件，再点附近的设备。'),
           onPick: _locked ? null : _pick,
           action: _busy
-              ? '正在读取…'
+              ? tr('正在读取…')
               : _files.isEmpty
-              ? '选择文件'
-              : '继续添加',
+              ? tr('选择文件')
+              : tr('继续添加'),
         ),
         if (_desktop)
           TextButton.icon(
             onPressed: _locked ? null : _folder,
             icon: const Icon(Icons.folder_zip_outlined),
-            label: Text(_packing ? '正在打包文件夹…' : '添加文件夹（ZIP）'),
+            label: Text(_packing ? tr('正在打包文件夹…') : tr('添加文件夹（ZIP）')),
           ),
       ],
     ),
@@ -965,27 +983,27 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   Widget _saveLocation() => ListTile(
     contentPadding: EdgeInsets.zero,
-    title: const Text('本次运行的默认保存位置'),
+    title: Text(tr('本次运行的默认保存位置')),
     subtitle: Text(
-      _receiver.preferredDirectory ?? '每次接收时选择',
+      _receiver.preferredDirectory ?? tr('每次接收时选择'),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     ),
     enabled: !_accepting && !_receiver.downloading,
     onTap: () async {
       try {
-        final path = await getDirectoryPath(confirmButtonText: '保存到这里');
+        final path = await getDirectoryPath(confirmButtonText: tr('保存到这里'));
         if (mounted && path != null) {
           setState(() => _receiver.preferredDirectory = path);
         }
       } catch (_) {
-        if (mounted) _notify('无法选择文件夹，请检查权限。');
+        if (mounted) _notify(tr('无法选择文件夹，请检查权限。'));
       }
     },
     trailing: _receiver.preferredDirectory == null
         ? const Icon(Icons.folder_open)
         : IconButton(
-            tooltip: '恢复每次选择',
+            tooltip: tr('恢复每次选择'),
             onPressed: () =>
                 setState(() => _receiver.preferredDirectory = null),
             icon: const Icon(Icons.clear),
@@ -996,13 +1014,13 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     final fingerprint = _receiver.fingerprint;
 
     if (!_receiver.available) {
-      return const _Panel(
+      return _Panel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Heading(Icons.info_outline_rounded, '暂时无法收发'),
+            _Heading(Icons.info_outline_rounded, tr('暂时无法收发')),
             SizedBox(height: 10),
-            Text('未加载文件传输组件。请安装包含 EasyLink Core 的版本。'),
+            Text(tr('未加载文件传输组件。请安装包含 EasyLink Core 的版本。')),
           ],
         ),
       );
@@ -1014,20 +1032,20 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         children: [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text(
-              '允许接收文件',
+            title: Text(
+              tr('允许接收文件'),
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
             subtitle: Text(
               !_profile.ready
-                  ? '正在准备本机身份…'
+                  ? tr('正在准备本机身份…')
                   : !on
-                  ? '开启后，附近设备可以找到你'
+                  ? tr('开启后，附近设备可以找到你')
                   : fingerprint == null
-                  ? '正在开启接收…'
+                  ? tr('正在开启接收…')
                   : Platform.isIOS
-                  ? '请保持前台，收到文件时逐次确认。'
-                  : '已开启，每次收件都需要你同意。',
+                  ? tr('请保持前台，收到文件时逐次确认。')
+                  : tr('已开启，每次收件都需要你同意。'),
             ),
             value: on,
             onChanged:
@@ -1053,8 +1071,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               identifier: 'receiver-profile-${_profile.storageState}',
               child: Text(
                 _profile.persistent
-                    ? '收件核对码 · 让发送方核对这四组字符'
-                    : '临时核对码 · 本机无法保存身份，重新开启接收时请再次核对。',
+                    ? tr('收件核对码 · 让发送方核对这四组字符')
+                    : tr('临时核对码 · 本机无法保存身份，重新开启接收时请再次核对。'),
               ),
             ),
             ReceiverCheck(fingerprint),
@@ -1062,7 +1080,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               OutlinedButton.icon(
                 onPressed: () => showReceiveCode(context, _receiver),
                 icon: const Icon(Icons.qr_code),
-                label: const Text('显示收件码'),
+                label: Text(tr('显示收件码')),
               ),
             if (canScanReceiveCode &&
                 !_preview &&
@@ -1071,7 +1089,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               TextButton.icon(
                 onPressed: _scanDesktop,
                 icon: const Icon(Icons.qr_code_scanner),
-                label: const Text('扫码收文件'),
+                label: Text(tr('扫码收文件')),
               ),
           ],
         ],
@@ -1119,9 +1137,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         children: [
           Row(
             children: [
-              const Expanded(child: _Heading(Icons.devices_rounded, '附近设备')),
+              Expanded(child: _Heading(Icons.devices_rounded, tr('附近设备'))),
               IconButton(
-                tooltip: searching ? '停止查找' : '重新查找',
+                tooltip: searching ? tr('停止查找') : tr('重新查找'),
                 onPressed: _locked
                     ? null
                     : searching
@@ -1136,19 +1154,19 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             ],
           ),
           if (searching) ...[
-            const LinearProgressIndicator(semanticsLabel: '正在查找'),
+            LinearProgressIndicator(semanticsLabel: tr('正在查找')),
             const SizedBox(height: 12),
           ],
           Text(
             peers.isEmpty
                 ? searching
-                      ? '正在查找，请在对方设备上开启接收。'
+                      ? tr('正在查找，请在对方设备上开启接收。')
                       : _discovery && _transfer.status != null
                       ? _transfer.status!
-                      : '在同一个 Wi-Fi 或热点下，让对方打开易连并允许接收。'
+                      : tr('在同一个 Wi-Fi 或热点下，让对方打开易连并允许接收。')
                 : _files.isEmpty
-                ? '也可以先点设备，再选择文件。'
-                : '点设备名称，核对后发送。',
+                ? tr('也可以先点设备，再选择文件。')
+                : tr('点设备名称，核对后发送。'),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
             ),
@@ -1174,8 +1192,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   ),
                   subtitle: Text(
                     changed
-                        ? '同名设备，指纹不同'
-                        : '${known ? "已保存的指纹 · 连接时验证" : "收件核对码"}\n${shortCode(peer.fingerprint)}',
+                        ? tr('同名设备，指纹不同')
+                        : '${known ? tr('已保存的指纹 · 连接时验证') : tr('收件核对码')}\n${shortCode(peer.fingerprint)}',
                     style: changed ? TextStyle(color: colors.error) : null,
                   ),
                   trailing: canSend
@@ -1195,15 +1213,15 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 OutlinedButton.icon(
                   onPressed: canSend ? () => _invitePhone() : null,
                   icon: const Icon(Icons.qr_code),
-                  label: const Text('让手机扫码接收'),
+                  label: Text(tr('让手机扫码接收')),
                 ),
               if (canScanReceiveCode && !_preview && _files.isNotEmpty)
                 OutlinedButton.icon(
                   onPressed: canSend ? _scanCode : null,
                   icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('扫码发送'),
+                  label: Text(tr('扫码发送')),
                 ),
-              TextButton(onPressed: _diagnose, child: const Text('找不到设备？')),
+              TextButton(onPressed: _diagnose, child: Text(tr('找不到设备？'))),
             ],
           ),
         ],
@@ -1221,33 +1239,37 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         children: [
           Semantics(
             liveRegion: true,
-            child: const _Heading(Icons.download_rounded, '收到文件请求'),
+            child: _Heading(Icons.download_rounded, tr('收到文件请求')),
           ),
           const SizedBox(height: 10),
           Text(
-            '${offer.alias} 想发送 ${offer.files.length} 个文件 · ${sizeLabel(total)}',
+            tr('{0} 想发送 {1} 个文件 · {2}', [
+              offer.alias,
+              offer.files.length,
+              sizeLabel(total),
+            ]),
           ),
           const SizedBox(height: 8),
           if (_desktop) _saveLocation(),
           if (fingerprint != null) ...[
             if (_profile.isTrusted(fingerprint))
-              const Text('指纹与已信任的设备一致，请核对文件。')
+              Text(tr('指纹与已信任的设备一致，请核对文件。'))
             else if (_changedPin(offer.alias, fingerprint))
               _pinWarning()
             else
-              const Text('请确认认识对方，再接收文件。'),
+              Text(tr('请确认认识对方，再接收文件。')),
             Text(
-              '发送方核对码  ${shortCode(fingerprint)}',
+              tr('发送方核对码  {0}', [shortCode(fingerprint)]),
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               dense: true,
-              title: const Text('查看完整指纹'),
+              title: Text(tr('查看完整指纹')),
               children: [PinText(fingerprint)],
             ),
           ] else
-            const Text('对方未提供设备指纹，请仅接收来自可信设备的文件。'),
+            Text(tr('对方未提供设备指纹，请仅接收来自可信设备的文件。')),
           _BoundedList(
             count: offer.files.length,
             itemBuilder: (context, index) {
@@ -1262,8 +1284,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           const SizedBox(height: 12),
           Text(switch (Theme.of(context).platform) {
             TargetPlatform.iOS ||
-            TargetPlatform.android => '文件将保存在应用文档的 EasyLink 文件夹。',
-            _ => '接收时选择文件的保存位置。',
+            TargetPlatform.android => tr('文件将保存在应用文档的 EasyLink 文件夹。'),
+            _ => tr('接收时选择文件的保存位置。'),
           }),
           const SizedBox(height: 12),
           Wrap(
@@ -1272,11 +1294,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             children: [
               OutlinedButton(
                 onPressed: _accepting ? null : _receiver.reject,
-                child: const Text('拒绝'),
+                child: Text(tr('拒绝')),
               ),
               FilledButton(
                 onPressed: _accepting ? null : () => _accept(offer),
-                child: Text(_accepting ? '正在接收…' : '接收'),
+                child: Text(_accepting ? tr('正在接收…') : tr('接收')),
               ),
             ],
           ),
@@ -1350,7 +1372,7 @@ class ReceiverCheck extends StatelessWidget {
         key: ValueKey(value),
         dense: true,
         tilePadding: EdgeInsets.zero,
-        title: const Text('查看完整指纹'),
+        title: Text(tr('查看完整指纹')),
         children: [PinText(value)],
       ),
     ],

@@ -1,3 +1,4 @@
+import 'strings.dart';
 // This is a discovery hint only. No file names, credentials, permanent device
 // records or transfer approvals travel through this code.
 import 'dart:convert';
@@ -10,9 +11,12 @@ export 'lan.dart';
 
 const receiveCodeLifetime = Duration(minutes: 2);
 const _prefix = 'easylink:files:1';
-const _invalid = FormatException('这不是有效的易连收件码，请扫描接收设备上显示的二维码。');
-const _expired = FormatException('收件码已过期或两端时间不一致。请校准时间并刷新收件码。');
-const _mismatch = FormatException('接收设备信息不一致，请在对方设备上重新生成收件码。');
+FormatException get _invalid =>
+    FormatException(tr('这不是有效的易连收件码，请扫描接收设备上显示的二维码。'));
+FormatException get _expired =>
+    FormatException(tr('收件码已过期或两端时间不一致。请校准时间并刷新收件码。'));
+FormatException get _mismatch =>
+    FormatException(tr('接收设备信息不一致，请在对方设备上重新生成收件码。'));
 
 typedef VerifiedReceiver = ({Peer peer, DateTime expiresAt});
 
@@ -110,7 +114,7 @@ class ReceiveCode {
         return (peer: peer, expiresAt: expiresAt);
       }
       if (cancelled()) return null;
-      throw const FormatException('无法验证对方设备。请确认两端在同一局域网，对方已开启接收，并尝试切换收件码中的网络。');
+      throw FormatException(tr('无法验证对方设备。请确认两端在同一局域网，对方已开启接收，并尝试切换收件码中的网络。'));
     } finally {
       job.close();
     }

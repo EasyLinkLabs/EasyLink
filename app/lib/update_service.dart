@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -11,7 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 // Tested against pubspec.yaml. Apple developer previews have a separate counter.
-const currentVersion = '0.8.2';
+const currentVersion = '0.8.3';
 const currentApplePreview = 1;
 const _repository = 'EasyLinkLabs/EasyLink';
 const _api = 'https://api.github.com/repos/$_repository/releases';
@@ -114,14 +115,16 @@ class AvailableUpdate {
         continue;
       }
       final line = RegExp(
-        r'^\*\*本轮更新\*\*[^\S\r\n]*([^\r\n]+)',
+        useEnglish
+            ? r"^\*\*What's new\*\*[^\S\r\n]*([^\r\n]+)"
+            : r'^\*\*本轮更新\*\*[^\S\r\n]*([^\r\n]+)',
         multiLine: true,
       ).firstMatch(item['body']?.toString() ?? '')?[1];
       final summary =
           line == null ||
               line.length > 400 ||
               line.contains(RegExp(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069]'))
-          ? '请在官网查看本次更新内容。'
+          ? tr('请在官网查看本次更新内容。')
           : line;
       newest = AvailableUpdate(
         target,
@@ -218,7 +221,7 @@ class UpdateController extends ChangeNotifier {
     if (skip) {
       _skipped = available?.version;
       available = null;
-      status = '已跳过此版本。手动检查可再次查看。';
+      status = tr('已跳过此版本。手动检查可再次查看。');
     }
     notifyListeners();
     try {
@@ -246,9 +249,9 @@ class UpdateController extends ChangeNotifier {
       available = newer && (manual || latest.version != _skipped)
           ? latest
           : null;
-      if (!newer && manual) status = '已是最新版本。';
+      if (!newer && manual) status = tr('已是最新版本。');
     } catch (_) {
-      if (manual) status = '暂时无法从 GitHub 获取更新。可稍后重试，局域网传输不受影响。';
+      if (manual) status = tr('暂时无法从 GitHub 获取更新。可稍后重试，局域网传输不受影响。');
     } finally {
       busy = false;
       notifyListeners();
@@ -351,8 +354,8 @@ class UpdateDownload {
       if (!await _trustedInstaller(file)) return 'signerMismatch';
       final location = await getSaveLocation(
         suggestedName: update.target.fileName,
-        acceptedTypeGroups: const [
-          XTypeGroup(label: 'Windows 安装程序', extensions: ['exe']),
+        acceptedTypeGroups: [
+          XTypeGroup(label: tr('Windows 安装程序'), extensions: ['exe']),
         ],
       );
       if (location == null) return 'cancelled';

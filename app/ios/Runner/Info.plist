@@ -2,16 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>仅在你选择将收到的照片或视频存到相册时使用。</string>
+	<string>Save received photos and videos to your library when you request it. 仅在你选择将收到的照片或视频存到相册时使用。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>易连只在你选择扫码时使用摄像头读取另一台设备的连接二维码。</string>
+	<string>Scan a connection QR code on another device. 易连只在你选择扫码时使用摄像头读取另一台设备的连接二维码。</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_easylink._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>易连需要访问本地网络，以发现附近的设备并传输你选择的文件。</string>
+	<string>Find nearby devices and transfer selected files on your local network. 易连需要访问本地网络，以发现附近的设备并传输你选择的文件。</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -25,7 +26,7 @@ Future<VerifiedReceiver?> scanReceiveCode(BuildContext context) =>
       final code = ReceiveCode.parse(text, DateTime.now());
       final core = NativeCore.load();
       if (core == null) {
-        throw const FormatException('未加载文件传输组件，请安装包含 EasyLink Core 的版本。');
+        throw FormatException(tr('未加载文件传输组件，请安装包含 EasyLink Core 的版本。'));
       }
       return code.verify(core: core, cancelled: cancelled);
     });
@@ -72,7 +73,7 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
       setState(() {
         _attempt++;
         _checking = false;
-        _error = '已暂停连接，请重新扫码。';
+        _error = tr('已暂停连接，请重新扫码。');
       });
     }
   }
@@ -88,7 +89,7 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
     final codes = event.barcodes.where((b) => b.format == BarcodeFormat.qrCode);
     if (codes.isEmpty) return;
     if (codes.length != 1 || codes.single.rawValue == null) {
-      setState(() => _error = '请对准一个清晰完整的易连二维码。');
+      setState(() => _error = tr('请对准一个清晰完整的易连二维码。'));
       return;
     }
     final attempt = _attempt;
@@ -104,7 +105,9 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
       if (!cancelled()) {
         setState(() {
           _checking = false;
-          _error = error is FormatException ? error.message : '无法验证连接，请重新扫码。';
+          _error = error is FormatException
+              ? error.message
+              : tr('无法验证连接，请重新扫码。');
         });
       }
     }
@@ -129,12 +132,12 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
                 } on Exception {
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('请从系统设置打开易连的权限页面。')),
+                      SnackBar(content: Text(tr('请从系统设置打开易连的权限页面。'))),
                     );
                   }
                 }
               },
-              child: const Text('去设置'),
+              child: Text(tr('去设置')),
             ),
           const SizedBox(height: 16),
           FilledButton(
@@ -142,7 +145,7 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
               _attempt++;
               _error = null;
             }),
-            child: const Text('重试'),
+            child: Text(tr('重试')),
           ),
         ],
       ),
@@ -151,7 +154,7 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('扫码连接')),
+    appBar: AppBar(title: Text(tr('扫码连接'))),
     body: SafeArea(
       child: Column(
         children: [
@@ -159,8 +162,10 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
             child: _error != null
                 ? _retry(_error!)
                 : _checking
-                ? const Center(
-                    child: CircularProgressIndicator(semanticsLabel: '正在验证设备'),
+                ? Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: tr('正在验证设备'),
+                    ),
                   )
                 // No external controller: the plugin stops on inactive, resumes on
                 // foreground and releases the camera when the preview leaves the tree.
@@ -169,8 +174,8 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
                     onDetect: _detect,
                     errorBuilder: (_, error) => _retry(
                       error.errorCode == MobileScannerErrorCode.permissionDenied
-                          ? '扫码需要相机权限。请在系统设置中允许易连使用相机，再返回重试。'
-                          : '无法启动相机，请关闭占用相机的应用后重试。',
+                          ? tr('扫码需要相机权限。请在系统设置中允许易连使用相机，再返回重试。')
+                          : tr('无法启动相机，请关闭占用相机的应用后重试。'),
                       settings:
                           error.errorCode ==
                           MobileScannerErrorCode.permissionDenied,
@@ -180,7 +185,7 @@ class _ScanPageState<T> extends State<_ScanPage<T>>
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              _checking ? '正在验证设备…' : '请对准另一台设备上的易连二维码。仅在本机识别，不保存画面。',
+              _checking ? tr('正在验证设备…') : tr('请对准另一台设备上的易连二维码。仅在本机识别，不保存画面。'),
             ),
           ),
         ],
@@ -299,14 +304,14 @@ class _ReceiveDialogState extends State<_ReceiveDialog>
         _pin == null ||
         widget.transfer.fingerprint != _pin ||
         port == null) {
-      return const Text('收件码已隐藏');
+      return Text(tr('收件码已隐藏'));
     }
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (ip == null) {
-      return const Text('没有找到可用的局域网地址。请接入 Wi-Fi 或有线网络，允许本地网络访问，再刷新。');
+      return Text(tr('没有找到可用的局域网地址。请接入 Wi-Fi 或有线网络，允许本地网络访问，再刷新。'));
     }
     if (_seconds <= 0 || _seconds > receiveCodeLifetime.inSeconds) {
-      return const Text('收件码已过期，请刷新。');
+      return Text(tr('收件码已过期，请刷新。'));
     }
     final String code;
     try {
@@ -318,17 +323,17 @@ class _ReceiveDialogState extends State<_ReceiveDialog>
         now: _issued,
       );
     } on FormatException {
-      return const Text('无法生成收件码，请关闭接收后重新开启。');
+      return Text(tr('无法生成收件码，请关闭接收后重新开启。'));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('在发送手机上选好文件，用易连扫码。接收前仍需你确认。'),
+        Text(tr('在发送手机上选好文件，用易连扫码。接收前仍需你确认。')),
         const SizedBox(height: 12),
         if (_interfaces.length > 1)
           ExpansionTile(
             title: Text(ip),
-            subtitle: const Text('切换网络'),
+            subtitle: Text(tr('切换网络')),
             tilePadding: EdgeInsets.zero,
             children: [
               for (final item in _interfaces.entries)
@@ -351,35 +356,32 @@ class _ReceiveDialogState extends State<_ReceiveDialog>
                 data: code,
                 backgroundColor: Colors.white,
                 padding: const EdgeInsets.all(20),
-                semanticsLabel: '易连收件码',
+                semanticsLabel: tr('易连收件码'),
               ),
             ),
           ),
         ),
         const SizedBox(height: 12),
         Text(
-          '${widget.transfer.alias} · $_seconds 秒后过期',
+          tr('{0} · {1} 秒后过期', [widget.transfer.alias, _seconds]),
           textAlign: TextAlign.center,
         ),
-        if (_interfaces.length > 1) const Text('连接失败时，请切换到与手机同一网络的地址后重扫。'),
+        if (_interfaces.length > 1) Text(tr('连接失败时，请切换到与手机同一网络的地址后重扫。')),
       ],
     );
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('收件码'),
+    title: Text(tr('收件码')),
     scrollable: true,
     insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
     content: SizedBox(width: 320, child: _content()),
     actions: [
-      TextButton(
-        onPressed: _loading ? null : _refresh,
-        child: const Text('刷新'),
-      ),
+      TextButton(onPressed: _loading ? null : _refresh, child: Text(tr('刷新'))),
       FilledButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('关闭'),
+        child: Text(tr('关闭')),
       ),
     ],
   );
@@ -436,7 +438,7 @@ class _InviteDialogState extends State<_InviteDialog>
       unawaited(_host?.close());
       setState(() {
         _host = null;
-        _error = '已离开此页，请刷新连接码。';
+        _error = tr('已离开此页，请刷新连接码。');
       });
     }
   }
@@ -463,20 +465,20 @@ class _InviteDialogState extends State<_InviteDialog>
         Navigator.pop(context, result);
       } else {
         setState(() {
-          _error = '连接码已过期，请刷新。';
+          _error = tr('连接码已过期，请刷新。');
           _host = null;
         });
       }
     } on Exception {
       if (mounted && _attempt == attempt) {
-        setState(() => _error = '无法生成连接码，请检查局域网和防火墙权限。');
+        setState(() => _error = tr('无法生成连接码，请检查局域网和防火墙权限。'));
       }
     }
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('让手机扫码接收'),
+    title: Text(tr('让手机扫码接收')),
     scrollable: true,
     content: SizedBox(
       width: 326,
@@ -487,25 +489,24 @@ class _InviteDialogState extends State<_InviteDialog>
           : Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('在手机上开启「允许接收文件」，点「扫码收文件」。此码仅可使用一次，2 分钟内有效。'),
+                Text(tr('在手机上开启「允许接收文件」，点「扫码收文件」。此码仅可使用一次，2 分钟内有效。')),
                 const SizedBox(height: 12),
                 QrImageView(
                   data: _host!.qrText,
                   size: 290,
                   backgroundColor: Colors.white,
                   padding: const EdgeInsets.all(20),
-                  semanticsLabel: '电脑发件连接码',
+                  semanticsLabel: tr('电脑发件连接码'),
                 ),
-                const Text('扫码后请在这里确认发送。'),
+                Text(tr('扫码后请在这里确认发送。')),
               ],
             ),
     ),
     actions: [
-      if (_error != null)
-        TextButton(onPressed: _begin, child: const Text('刷新')),
+      if (_error != null) TextButton(onPressed: _begin, child: Text(tr('刷新'))),
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
+        child: Text(tr('取消')),
       ),
     ],
   );

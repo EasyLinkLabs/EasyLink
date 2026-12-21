@@ -1,3 +1,4 @@
+import 'strings.dart';
 // Small, versioned C ABI. Only JSON metadata crosses FFI, never file contents.
 import 'dart:convert';
 import 'dart:ffi';
@@ -76,7 +77,7 @@ class NativeCore {
     final input = jsonEncode(request).toNativeUtf8();
     try {
       final handle = _start(input);
-      if (handle == nullptr) throw StateError('无法启动传输服务');
+      if (handle == nullptr) throw StateError(tr('无法启动传输服务'));
       return NativeJob._(this, handle);
     } finally {
       if (request['identity'] != null) {
@@ -134,7 +135,7 @@ Future<Event> temporaryIdentity(NativeCore core) async {
       }
       await Future<void>.delayed(const Duration(milliseconds: 40));
     }
-    throw const SocketException('无法建立安全连接');
+    throw SocketException(tr('无法建立安全连接'));
   } finally {
     job.close();
   }

@@ -191,7 +191,9 @@ jobs:
           windows="未签名，请核对来源和校验值"
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
-          if [[ "$APP_VERSION" == 0.8.2 ]]; then
+          if [[ "$APP_VERSION" == 0.8.3 ]]; then
+            changes="**本轮更新**　新增英文界面。在本机设置中可选择跟随系统、简体中文或 English。"
+          elif [[ "$APP_VERSION" == 0.8.2 ]]; then
             changes="**本轮更新**　修复 Windows 把 CABLE In 16ch 误判为不兼容设备的问题，细分驱动与端口排查提示。Windows 默认播放和通信播放请保留耳机或音箱，会议麦克风选择 CABLE Output。"
           elif [[ "$APP_VERSION" == 0.8.1 ]]; then
             changes="**本轮更新**　Android 开始使用固定签名。旧测试版请先另存收件并确认副本可读，再卸载换版。Windows 新增会议设备设置、摄像头修复和麦克风安装引导。"
@@ -199,6 +201,12 @@ jobs:
             changes="**本轮更新**　首次使用可跟随指南自检，也可开启启动时检查更新。安卓在应用内下载更新包后会核对 SHA-256 和安装签名。Windows 改进安装、升级和音视频组件提示，Mac 开发版增加 DMG。"
           fi
           cat > notes.md <<NOTES
+          **What's new** EasyLink now supports English and Simplified Chinese. Choose a language in Device settings or follow the system language.
+
+          [Downloads and setup](https://easylinklabs.github.io/EasyLink-Web/en.html) · [English guide](https://github.com/EasyLinkLabs/EasyLink) · [简体中文](https://github.com/EasyLinkLabs/EasyLink/blob/main/README.zh-CN.md)
+
+          The Windows installer is unsigned. Check the SHA-256 sums before installation. Back up received files before removing any older Android build with a different signing key.
+
           EasyLink v$APP_VERSION 测试版。手机和电脑连到同一个可信局域网，接收端开启接收，发送端选择文件和设备。找不到对方时可试用扫码连接。
 
           - [Android 7.0+ 下载 APK](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Android.apk) · ARM64 / x86_64 · $android

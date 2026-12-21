@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
@@ -62,17 +63,17 @@ class SharedFiles with WidgetsBindingObserver {
             children: [
               ListTile(
                 leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('照片或视频'),
+                title: Text(tr('照片或视频')),
                 onTap: () => Navigator.pop(context, true),
               ),
               ListTile(
                 leading: const Icon(Icons.folder_open_outlined),
-                title: const Text('文件'),
+                title: Text(tr('文件')),
                 onTap: () => Navigator.pop(context, false),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('取消'),
+                child: Text(tr('取消')),
               ),
             ],
           ),
@@ -85,7 +86,7 @@ class SharedFiles with WidgetsBindingObserver {
       final paths = await _channel.invokeListMethod<String>('pickPhotos');
       if (paths == null || paths.isEmpty) return [];
       if (!_valid(paths)) {
-        if (_active) _onError('无法导入所选照片或视频，请重新选择。');
+        if (_active) _onError(tr('无法导入所选照片或视频，请重新选择。'));
         return [];
       }
       _owned.addAll(paths);
@@ -97,14 +98,14 @@ class SharedFiles with WidgetsBindingObserver {
     } on PlatformException catch (e) {
       if (_active) {
         _onError(switch (e.code) {
-          'unsupported' => '请在「照片」里点分享，选择 EasyLink，或用「文件」选取。',
-          'space' => '设备剩余空间不足，请清理空间后再试。',
-          'busy' => '请先完成当前的文件操作。',
-          _ => '无法读取照片或视频，请确认已下载到本机，或改用「文件」选取。',
+          'unsupported' => tr('请在「照片」里点分享，选择 EasyLink，或用「文件」选取。'),
+          'space' => tr('设备剩余空间不足，请清理空间后再试。'),
+          'busy' => tr('请先完成当前的文件操作。'),
+          _ => tr('无法读取照片或视频，请确认已下载到本机，或改用「文件」选取。'),
         });
       }
     } on MissingPluginException {
-      if (_active) _onError('暂时无法打开相册，请改用「文件」选取。');
+      if (_active) _onError(tr('暂时无法打开相册，请改用「文件」选取。'));
     }
     return [];
   }
@@ -156,11 +157,11 @@ class SharedFiles with WidgetsBindingObserver {
           if (hadFailure) return;
           hadFailure = true;
           _onError(switch (e.code) {
-            'too_many' => '最多导入 100 个分享文件，请先清理已选文件。',
-            'too_large' => '分享的文件太大，超过 2 GB 时请在应用内选择文件。',
-            'space' => '设备剩余空间不足，请清理空间后再试。',
-            'busy' => '有多次分享正在处理，请稍后重试。',
-            _ => '无法读取分享的文件，请在原应用重新分享或点「选择文件」。',
+            'too_many' => tr('最多导入 100 个分享文件，请先清理已选文件。'),
+            'too_large' => tr('分享的文件太大，超过 2 GB 时请在应用内选择文件。'),
+            'space' => tr('设备剩余空间不足，请清理空间后再试。'),
+            'busy' => tr('有多次分享正在处理，请稍后重试。'),
+            _ => tr('无法读取分享的文件，请在原应用重新分享或点「选择文件」。'),
           });
           // A rejected batch has been removed. Drain later successful shares.
           if (!const {
@@ -181,7 +182,7 @@ class SharedFiles with WidgetsBindingObserver {
         }
         hadFailure = false;
         if (!_valid(paths)) {
-          if (_active) _onError('无法导入分享的文件，请重新选择。');
+          if (_active) _onError(tr('无法导入分享的文件，请重新选择。'));
           return;
         }
         _owned.addAll(paths);
@@ -198,7 +199,7 @@ class SharedFiles with WidgetsBindingObserver {
           await _onFiles(paths.map(XFile.new).toList());
         } on Exception {
           release(paths);
-          if (_active) _onError('无法加入已选文件，请重新选择。');
+          if (_active) _onError(tr('无法加入已选文件，请重新选择。'));
         }
       }
     } finally {

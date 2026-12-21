@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -27,11 +28,11 @@ class UpdateNotice extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             child: ListTile(
               leading: const Icon(Icons.system_update_alt),
-              title: Text('可更新至 v${update.version}'),
-              subtitle: const Text('查看更新内容和安装说明'),
+              title: Text(tr('可更新至 v{0}', [update.version])),
+              subtitle: Text(tr('查看更新内容和安装说明')),
               onTap: () => _details(context, service, update),
               trailing: IconButton(
-                tooltip: '稍后再看',
+                tooltip: tr('稍后再看'),
                 icon: const Icon(Icons.close),
                 onPressed: service.dismiss,
               ),
@@ -50,7 +51,7 @@ class UpdateSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final service = controller ?? _local;
-    if (service == null) return const Text('易连 v$currentVersion');
+    if (service == null) return Text(tr('易连 v{0}', [currentVersion]));
     return ListenableBuilder(
       listenable: service,
       builder: (context, _) {
@@ -59,23 +60,23 @@ class UpdateSettings extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '版本与更新',
+              tr('版本与更新'),
               style: Theme.of(
                 context,
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            Text('当前版本 v${service.target.installed}'),
+            Text(tr('当前版本 v{0}', [service.target.installed])),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('启动时检查更新'),
-              subtitle: const Text('检查时会访问 GitHub，不发送设备名、文件或传输记录，不会自动安装。'),
+              title: Text(tr('启动时检查更新')),
+              subtitle: Text(tr('检查时会访问 GitHub，不发送设备名、文件或传输记录，不会自动安装。')),
               value: service.automatic,
               onChanged: !service.loaded || service.saving
                   ? null
                   : (v) => service.configure(enable: v),
             ),
-            if (service.storageError) const Text('无法保存偏好，本次修改仅在当前运行时生效。'),
+            if (service.storageError) Text(tr('无法保存偏好，本次修改仅在当前运行时生效。')),
             if (service.status != null) Text(service.status!),
             Wrap(
               spacing: 12,
@@ -85,12 +86,12 @@ class UpdateSettings extends StatelessWidget {
                       ? null
                       : () => service.check(),
                   icon: const Icon(Icons.refresh),
-                  label: Text(service.busy ? '检查中…' : '检查更新'),
+                  label: Text(service.busy ? tr('检查中…') : tr('检查更新')),
                 ),
                 if (update != null)
                   FilledButton(
                     onPressed: () => _details(context, service, update),
-                    child: Text('查看 v${update.version}'),
+                    child: Text(tr('查看 v{0}', [update.version])),
                   ),
               ],
             ),
@@ -147,7 +148,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     }
     if (mounted) {
       setState(
-        () => _message = '请在浏览器打开 https://easylinklabs.github.io/EasyLink-Web/',
+        () => _message = tr(
+          '请在浏览器打开 https://easylinklabs.github.io/EasyLink-Web/',
+        ),
       );
     }
   }
@@ -184,14 +187,14 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       _verifying = false;
       _blocked = result == 'signerMismatch' || result == 'invalid';
       _message = switch (result) {
-        'saved' => '已核对文件和签名并保存。请在传输结束后手动打开安装包。',
-        'cancelled' => '已取消保存。',
+        'saved' => tr('已核对文件和签名并保存。请在传输结束后手动打开安装包。'),
+        'cancelled' => tr('已取消保存。'),
         'signerMismatch' =>
           android
-              ? '安装签名与本机不一致，已停止升级。请先把重要收件另存并确认能打开，再阅读官网的换版说明。'
-              : '无法确认安装包的发布者，已停止升级。',
-        'invalid' => '文件、版本或签名未通过核验，已停止升级。',
-        _ => '下载或保存失败，请检查网络和存储空间后重试。',
+              ? tr('安装签名与本机不一致，已停止升级。请先把重要收件另存并确认能打开，再阅读官网的换版说明。')
+              : tr('无法确认安装包的发布者，已停止升级。'),
+        'invalid' => tr('文件、版本或签名未通过核验，已停止升级。'),
+        _ => tr('下载或保存失败，请检查网络和存储空间后重试。'),
       };
     });
   }
@@ -204,29 +207,30 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       canPop: !busy,
       child: AlertDialog(
         scrollable: true,
-        title: Text('易连 v${update.version}'),
+        title: Text(tr('易连 v{0}', [update.version])),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(update.summary),
             const SizedBox(height: 16),
             Text(switch (update.target) {
-              UpdateTarget.android =>
+              UpdateTarget.android => tr(
                 '先将重要收件另存到应用外。下载后会核对文件和本机签名，签名不一致时不能直接覆盖安装。请勿直接卸载旧版。',
+              ),
               UpdateTarget.windows =>
                 update.target.canSave
-                    ? '下载后会核对文件和发布者签名，保存后由你决定何时安装。'
-                    : '此版本未配置发布者证书核验。请通过官网手动下载并核对来源，保留系统安全防护。',
-              UpdateTarget.mac => 'Mac 开发版未经公证，系统可能阻止打开。请先阅读官网说明。',
-              UpdateTarget.ios => 'iPhone 开发包未签名，不能直接安装。请查看官网的签名要求。',
+                    ? tr('下载后会核对文件和发布者签名，保存后由你决定何时安装。')
+                    : tr('此版本未配置发布者证书核验。请通过官网手动下载并核对来源，保留系统安全防护。'),
+              UpdateTarget.mac => tr('Mac 开发版未经公证，系统可能阻止打开。请先阅读官网说明。'),
+              UpdateTarget.ios => tr('iPhone 开发包未签名，不能直接安装。请查看官网的签名要求。'),
             }),
             if (busy) ...[
               const SizedBox(height: 16),
               LinearProgressIndicator(value: _verifying ? null : _progress),
               Text(
                 _verifying
-                    ? '正在核验签名或等待保存…'
-                    : '正在下载 ${(_progress * 100).floor()}%',
+                    ? tr('正在核验签名或等待保存…')
+                    : tr('正在下载 {0}%', [(_progress * 100).floor()]),
               ),
             ],
             if (_message != null)
@@ -244,33 +248,32 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                       _task?.cancel();
                       Navigator.pop(context);
                     },
-                    child: const Text('取消下载'),
+                    child: Text(tr('取消下载')),
                   ),
               ]
             : [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('关闭'),
+                  child: Text(tr('关闭')),
                 ),
                 TextButton(
                   onPressed: () {
                     widget.service.configure(skip: true);
                     Navigator.pop(context);
                   },
-                  child: const Text('跳过此版本'),
+                  child: Text(tr('跳过此版本')),
                 ),
                 if (update.target.canSave && !_blocked)
                   FilledButton(
                     onPressed: _save,
                     child: Text(
-                      '下载并核验（${(update.size / 1048576).toStringAsFixed(1)} MB）',
+                      tr('下载并核验（{0} MB）', [
+                        (update.size / 1048576).toStringAsFixed(1),
+                      ]),
                     ),
                   )
                 else
-                  FilledButton(
-                    onPressed: _website,
-                    child: const Text('查看官网说明'),
-                  ),
+                  FilledButton(onPressed: _website, child: Text(tr('查看官网说明'))),
               ],
       ),
     );

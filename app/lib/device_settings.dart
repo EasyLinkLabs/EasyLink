@@ -1,3 +1,5 @@
+import 'language.dart';
+import 'strings.dart';
 import 'package:flutter/material.dart';
 
 import 'device_profile.dart';
@@ -55,7 +57,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
   Future<void> _save() async {
     final alias = _name.text.trim();
     if (!DeviceProfile.validAlias(alias)) {
-      setState(() => _error = '请填写 1 到 32 个字符，去掉换行或隐藏字符。');
+      setState(() => _error = tr('请填写 1 到 32 个字符，去掉换行或隐藏字符。'));
       return;
     }
     setState(() {
@@ -69,7 +71,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
     } else {
       setState(() {
         _saving = false;
-        _error = '未能保存，请检查本机存储空间后重试。';
+        _error = tr('未能保存，请检查本机存储空间后重试。');
       });
     }
   }
@@ -79,16 +81,16 @@ class _DeviceSettingsState extends State<DeviceSettings> {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('移除信任？'),
-        content: Text('将不再标记「${device.alias}」。这不会删除已收到的文件。'),
+        title: Text(tr('移除信任？')),
+        content: Text(tr('将不再标记「{0}」。这不会删除已收到的文件。', [device.alias])),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('移除'),
+            child: Text(tr('移除')),
           ),
         ],
       ),
@@ -101,7 +103,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
     if (!ok) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('移除失败，请检查设备安全存储后重试。')));
+      ).showSnackBar(SnackBar(content: Text(tr('移除失败，请检查设备安全存储后重试。'))));
     }
   }
 
@@ -111,17 +113,17 @@ class _DeviceSettingsState extends State<DeviceSettings> {
     final title = Theme.of(
       context,
     ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold);
-    const labels = {
-      'phone': '手机',
-      'tablet': '平板',
-      'laptop': '笔记本',
-      'desktop': '台式机',
+    final labels = {
+      'phone': tr('手机'),
+      'tablet': tr('平板'),
+      'laptop': tr('笔记本'),
+      'desktop': tr('台式机'),
     };
     final editable = widget.editable && !_saving;
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: const Text('本机设置')),
+        appBar: AppBar(title: Text(tr('本机设置'))),
         body: SafeArea(
           child: Align(
             alignment: Alignment.topCenter,
@@ -130,14 +132,16 @@ class _DeviceSettingsState extends State<DeviceSettings> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                 children: [
-                  Text('附近的人会看到', style: title),
+                  const LanguagePicker(),
+                  const SizedBox(height: 20),
+                  Text(tr('附近的人会看到'), style: title),
                   const SizedBox(height: 16),
                   TextField(
                     controller: _name,
                     enabled: editable,
                     decoration: InputDecoration(
-                      labelText: '设备名称',
-                      hintText: '例如，我的手机',
+                      labelText: tr('设备名称'),
+                      hintText: tr('例如，我的手机'),
                       errorText: _error,
                       errorMaxLines: 3,
                       prefixIcon: Icon(deviceIcon(_icon)),
@@ -163,11 +167,11 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                   ),
                   const SizedBox(height: 14),
                   if (!widget.editable)
-                    const Text('请先完成传输并关闭「允许接收文件」，再修改名称和图标。')
+                    Text(tr('请先完成传输并关闭「允许接收文件」，再修改名称和图标。'))
                   else
                     FilledButton(
                       onPressed: _saving ? null : _save,
-                      child: const Text('保存设置'),
+                      child: Text(tr('保存设置')),
                     ),
                   const Divider(height: 40),
                   if (widget.onGettingStarted != null)
@@ -175,18 +179,18 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                       contentPadding: EdgeInsets.zero,
                       enabled: !_saving,
                       leading: const Icon(Icons.help_outline_rounded),
-                      title: const Text('新手指南与自检'),
+                      title: Text(tr('新手指南与自检')),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: widget.onGettingStarted,
                     ),
                   const UpdateSettings(),
                   const Divider(height: 40),
-                  Text('文件传输身份', style: title),
+                  Text(tr('文件传输身份'), style: title),
                   const SizedBox(height: 8),
                   if (!profile.persistent || profile.fingerprint == null)
-                    const Text('本机暂时无法安全保存身份。可继续用临时核对码传文件，暂不保存信任关系。')
+                    Text(tr('本机暂时无法安全保存身份。可继续用临时核对码传文件，暂不保存信任关系。'))
                   else ...[
-                    const Text('本机核对码保存在系统安全存储中。仅在可信网络中开启接收。'),
+                    Text(tr('本机核对码保存在系统安全存储中。仅在可信网络中开启接收。')),
                     const SizedBox(height: 10),
                     Text(
                       shortCode(profile.fingerprint!),
@@ -198,14 +202,17 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                       ),
                     ),
                     ExpansionTile(
-                      title: const Text('查看完整指纹'),
+                      title: Text(tr('查看完整指纹')),
                       tilePadding: EdgeInsets.zero,
                       children: [PinText(profile.fingerprint!)],
                     ),
                     const SizedBox(height: 24),
-                    Text('信任的设备 · ${profile.trusted.length}', style: title),
+                    Text(
+                      tr('信任的设备 · {0}', [profile.trusted.length]),
+                      style: title,
+                    ),
                     const SizedBox(height: 8),
-                    const Text('传输成功后可以手动添加。每次收发仍需确认，摄像头和麦克风需另行授权。'),
+                    Text(tr('传输成功后可以手动添加。每次收发仍需确认，摄像头和麦克风需另行授权。')),
                     for (final item in profile.trusted)
                       ExpansionTile(
                         key: ValueKey(item.fingerprint),
@@ -225,7 +232,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                           TextButton.icon(
                             onPressed: _saving ? null : () => _forget(item),
                             icon: const Icon(Icons.link_off),
-                            label: const Text('移除信任'),
+                            label: Text(tr('移除信任')),
                           ),
                         ],
                       ),
@@ -249,25 +256,25 @@ Future<bool> confirmTrust(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('信任这台设备？'),
+        title: Text(tr('信任这台设备？')),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(alias, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            const Text('请在对方的「本机设置」中核对指纹。仅在确认属于同一台设备后添加。'),
+            Text(tr('请在对方的「本机设置」中核对指纹。仅在确认属于同一台设备后添加。')),
             PinText(pin),
-            const Text('仅用于辨认设备。收发文件仍需确认，也不会开启相机或麦克风。'),
+            Text(tr('仅用于辨认设备。收发文件仍需确认，也不会开启相机或麦克风。')),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(tr('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('一致，添加信任'),
+            child: Text(tr('一致，添加信任')),
           ),
         ],
       ),

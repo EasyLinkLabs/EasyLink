@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -10,9 +11,10 @@ enum Section {
   history(Icons.history_rounded, '传输记录'),
   preview(Icons.videocam_outlined, '音视频预览');
 
-  const Section(this.icon, this.label);
+  const Section(this.icon, this._label);
   final IconData icon;
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 }
 
 IconData deviceIcon(String icon) => switch (icon) {
@@ -110,7 +112,7 @@ class Workspace extends StatelessWidget {
   Widget _settings(BuildContext context, bool wide) {
     final colors = Theme.of(context).colorScheme;
     return Tooltip(
-      message: '本机设置',
+      message: tr('本机设置'),
       child: Material(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
@@ -308,7 +310,7 @@ class SendSurface extends StatelessWidget {
               children: [
                 if (!selected)
                   Text(
-                    '发送文件',
+                    tr('发送文件'),
                     style: text.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: Colors.white,

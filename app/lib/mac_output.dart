@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -7,9 +8,10 @@ enum MacKind {
   video('camera', '摄像头', 'EasyLink Camera'),
   audio('microphone', '麦克风', 'EasyLink Microphone');
 
-  const MacKind(this.statusKey, this.label, this.nameInApps);
+  const MacKind(this.statusKey, this._label, this.nameInApps);
   final String statusKey;
-  final String label;
+  final String _label;
+  String get label => tr(_label);
   final String nameInApps;
 }
 
@@ -197,7 +199,7 @@ class MacOutput extends ChangeNotifier {
       if (!_disposed && device == MacDevice.ready) device = await _probe();
     } catch (_) {
       device = MacDevice.unavailable;
-      message = '未能确认扩展状态，请完成系统提示后重新检查。';
+      message = tr('未能确认扩展状态，请完成系统提示后重新检查。');
     }
     _set(MacPhase.idle);
   }
@@ -213,8 +215,8 @@ class MacOutput extends ChangeNotifier {
       message = null;
     } catch (_) {
       message = kind == MacKind.audio
-          ? '请手动打开「系统设置 → 声音 → 输入」。'
-          : '请打开「系统设置」，搜索「相机扩展」。';
+          ? tr('请手动打开「系统设置 → 声音 → 输入」。')
+          : tr('请打开「系统设置」，搜索「相机扩展」。');
     }
     _set(MacPhase.idle);
   }
@@ -319,10 +321,10 @@ class MacOutput extends ChangeNotifier {
     final ok = await _command('stop', previous);
     if (failure != null) {
       device = await failure;
-      if (device == MacDevice.ready) message = '传输已中断。请检查手机连接，再手动开启。';
+      if (device == MacDevice.ready) message = tr('传输已中断。请检查手机连接，再手动开启。');
     } else if (!ok) {
       device = MacDevice.unavailable;
-      message = '未能确认设备已关闭，请检查会议软件中的输入。';
+      message = tr('未能确认设备已关闭，请检查会议软件中的输入。');
     }
     _set(MacPhase.idle);
   }

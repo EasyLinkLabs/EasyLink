@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -103,14 +104,15 @@ class PreviewSession extends ChangeNotifier {
       !monitorBusy &&
       rtc?.isolatedAudio == true &&
       rtc?.audioConnectionId != null;
-  String get sources => camera ? (microphone ? '摄像头和麦克风' : '摄像头') : '麦克风';
+  String get sources =>
+      camera ? (microphone ? tr('摄像头和麦克风') : tr('摄像头')) : tr('麦克风');
 
   void _limit(Duration duration) {
     _timeout?.cancel();
-    _timeout = Timer(duration, () => end('连接超时，请在同一局域网内重新配对。'));
+    _timeout = Timer(duration, () => end(tr('连接超时，请在同一局域网内重新配对。')));
   }
 
-  void _lost() => end('设备已断开，预览已停止。请确认两端网络后重新连接。');
+  void _lost() => end(tr('设备已断开，预览已停止。请确认两端网络后重新连接。'));
 
   void _watchSignal() {
     // A live output must fail closed even if the OS hasn't noticed
@@ -193,7 +195,7 @@ class PreviewSession extends ChangeNotifier {
               (active || phase == PreviewPhase.connecting):
         _allowMicrophone = false;
         microphone = false;
-        if (!camera) return end('手机已关闭麦克风，共享已结束。');
+        if (!camera) return end(tr('手机已关闭麦克风，共享已结束。'));
         _clearMonitor();
         rtc?.stopReceiving('audio');
       case {'type': 'off', 'kind': 'video'}
@@ -302,11 +304,11 @@ class PreviewSession extends ChangeNotifier {
         if (allowMicrophone && _microphoneControls) 'outputMicrophone': true,
       });
     } on FormatException {
-      end('找不到可用的局域网连接。请检查手机 Wi-Fi 和本地网络权限。');
+      end(tr('找不到可用的局域网连接。请检查手机 Wi-Fi 和本地网络权限。'));
     } catch (_) {
       if (ended) return;
       showSettings = true;
-      end('无法开启$sources。请到系统设置允许易连使用$sources，关闭其他占用设备的应用后重试。');
+      end(tr('无法开启{0}。请到系统设置允许易连使用{1}，关闭其他占用设备的应用后重试。', [sources, sources]));
     }
   }
 
@@ -334,7 +336,7 @@ class PreviewSession extends ChangeNotifier {
     try {
       await action(rtc!).timeout(const Duration(seconds: 6));
     } catch (_) {
-      end('未能切换设备，已停止共享。请重新连接。');
+      end(tr('未能切换设备，已停止共享。请重新连接。'));
     } finally {
       busy = false;
       _changed();
@@ -382,7 +384,7 @@ class PreviewSession extends ChangeNotifier {
     _allowCamera = false;
     if (!_controls) {
       // A legacy experimental build may understand the grant but not revoke.
-      return end('对方版本不支持单独撤销，已停止共享。');
+      return end(tr('对方版本不支持单独撤销，已停止共享。'));
     }
     _changed();
     await _emit({'type': 'revoke', 'kind': 'video'});
@@ -395,7 +397,7 @@ class PreviewSession extends ChangeNotifier {
     _allowMicrophone = false;
     if (!active || !camera || busy || !_microphoneControls || rtc == null) {
       microphone = false;
-      return end('已撤销麦克风授权，已停止共享。');
+      return end(tr('已撤销麦克风授权，已停止共享。'));
     }
     // The existing audio-off message revokes output AND stops monitoring.
     // It is sent in parallel with track shutdown, leaving video untouched.
@@ -445,11 +447,11 @@ class PreviewSession extends ChangeNotifier {
         if (!active || !microphone) return;
         if (!ok) {
           if (!listen || !await rtc!.monitor(false)) {
-            if (microphone) end('未能确认电脑已停止试听，已断开共享。');
+            if (microphone) end(tr('未能确认电脑已停止试听，已断开共享。'));
             return;
           }
           if (!active || !microphone) return;
-          monitorError = '无法试听。请将电脑的声音输出设为耳机或扬声器后重试。';
+          monitorError = tr('无法试听。请将电脑的声音输出设为耳机或扬声器后重试。');
           _wantMonitor = false;
         } else if (listen != (_wantMonitor && !muted)) {
           continue;
@@ -483,10 +485,10 @@ class PreviewSession extends ChangeNotifier {
     monitorError = null;
   }
 
-  void end([String message = '预览已结束。']) {
+  void end([String? message]) {
     if (ended) return;
     _release();
-    reason = message;
+    reason = message ?? tr('预览已结束。');
     notifyListeners();
   }
 
