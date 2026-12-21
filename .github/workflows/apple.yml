@@ -172,7 +172,14 @@ jobs:
             info="$BUNDLE/Info.plist"
           fi
           plutil -lint "$info"
-          test "$(plutil -extract NSBonjourServices.0 raw "$info")" = "_easylink._tcp"
+          # Flutter prepends its VM service to the Bonjour list in debug builds.
+          python3 - "$info" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as info:
+              services = plistlib.load(info).get("NSBonjourServices")
+          if not isinstance(services, list) or "_easylink._tcp" not in services:
+              raise SystemExit("Missing EasyLink Bonjour service in the built app")
+          PY
           xcrun nm -gUj "$binary" > "$RUNNER_TEMP/exports"
           for name in el_start_v1 el_command el_poll el_close el_free; do
             grep -Fx "_$name" "$RUNNER_TEMP/exports"
