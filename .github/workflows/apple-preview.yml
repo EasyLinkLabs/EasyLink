@@ -1,0 +1,83 @@
+name: Publish Apple developer preview
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Successful Apple build checks run ID
+        required: true
+        type: string
+      tag:
+        description: Existing developer prerelease draft tag
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+concurrency: apple-preview
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'EasyLinkLabs/EasyLink'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Verify the draft and both Apple build artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && "$TAG" =~ ^apple-v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]
+          api="repos/$GH_REPO/actions"
+          gh api "$api/runs/$RUN" > run.json
+          sha=$(jq -er --arg repo "$GH_REPO" 'select(.path==".github/workflows/apple.yml" and .conclusion=="success" and .head_branch=="main" and .head_repository.full_name==$repo and (.event=="push" or .event=="workflow_dispatch"))|.head_sha' run.json)
+          gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish | jq -e --arg sha "$sha" '.isDraft and .isPrerelease and .targetCommitish==$sha'
+          gh api "$api/runs/$RUN/artifacts" > list.json
+          for file in EasyLink-macOS-ad-hoc.zip EasyLink-iOS-unsigned.zip; do
+            row=$(jq -ce --arg file "$file" --arg sha "$sha" '[.artifacts[]|select(.name==$file and .workflow_run.head_sha==$sha and .expired==false)]|if length==1 then .[0] else error("Missing or ambiguous build") end' list.json)
+            id=$(jq -r .id <<< "$row")
+            digest=$(jq -r .digest <<< "$row")
+            [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            gh api "$api/artifacts/$id/zip" > "$file"
+            echo "${digest#sha256:}  $file" | sha256sum -c -
+          done
+      - name: Package the unsigned device app without executing build artifacts
+        run: |
+          unset GH_TOKEN
+          mv EasyLink-macOS-ad-hoc.zip EasyLink-macOS.zip
+          python3 - <<'PY'
+          import copy, os, plistlib, zipfile
+          version = os.environ['TAG'][7:].split('-')[0]
+          for filename, path, platform in [
+              ('EasyLink-macOS.zip','easylink.app/Contents/','macosx'),
+              ('EasyLink-iOS-unsigned.zip','Runner.app/','iphoneos')]:
+              with zipfile.ZipFile(filename) as z:
+                  info = plistlib.loads(z.read(path+'Info.plist'))
+                  assert info['DTPlatformName']==platform and info['CFBundleShortVersionString']==version
+                  assert info['CFBundleIdentifier']=='io.easylinklabs.easylink' and z.testzip() is None
+                  if platform=='macosx':
+                      continue
+                  assert 'Runner.app/PlugIns/EasyLinkShare.appex/EasyLinkShare' in z.namelist()
+                  with zipfile.ZipFile('EasyLink-iOS-unsigned.ipa','w') as w:
+                      for item in z.infolist():
+                          if item.filename.startswith('Runner.app/'):
+                              assert '..' not in item.filename.split('/')
+                              i=copy.copy(item)
+                              i.filename='Payload/'+item.filename
+                              i.extra=b''
+                              w.writestr(i,z.read(item))
+          PY
+          sha256sum EasyLink-macOS.zip EasyLink-iOS-unsigned.ipa > SHA256SUMS.txt
+      - name: Verify uploaded bytes and keep Android and Windows as latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" EasyLink-macOS.zip EasyLink-iOS-unsigned.ipa SHA256SUMS.txt --clobber
+          gh release view "$TAG" --json assets,isDraft,isPrerelease > draft.json
+          jq -e '.isDraft and .isPrerelease and (.assets|length==3)' draft.json
+          for file in EasyLink-macOS.zip EasyLink-iOS-unsigned.ipa SHA256SUMS.txt; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg name "$file" --arg hash "sha256:$hash" 'any(.assets[]; .name==$name and .digest==$hash)' draft.json
+          done
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
