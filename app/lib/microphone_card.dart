@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import 'windows_cable_dialog.dart';
+import 'windows_cable_setup.dart';
+import 'windows_device_title.dart';
+import 'windows_meeting_link.dart';
 import 'windows_microphone.dart';
 
 /// Selecting capture and granting system access are separate decisions.
@@ -63,29 +66,6 @@ class PhoneMicrophoneOptions extends StatelessWidget {
   }
 }
 
-Future<void> _open(BuildContext context, String link) async {
-  try {
-    if (await launchUrl(
-      Uri.parse(link),
-      mode: LaunchMode.externalApplication,
-    )) {
-      return;
-    }
-  } catch (_) {
-    // Show a manually usable destination when a URL handler is unavailable.
-  }
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        link.startsWith('https:')
-            ? '请在浏览器中打开 $link'
-            : '请在 Windows 设置中打开「系统 → 声音」。',
-      ),
-    ),
-  );
-}
-
 Future<void> _instructions(
   BuildContext context,
   WindowsMicrophone microphone,
@@ -124,12 +104,12 @@ Future<void> _instructions(
           const Text('不再使用时，请退出音频应用，通过 VB-CABLE 安装程序移除驱动。卸载易连会保留它。'),
           const SizedBox(height: 8),
           TextButton.icon(
-            onPressed: () => _open(dialog, 'https://vb-audio.com/Cable/'),
+            onPressed: () => MeetingLink.vendor.open(dialog),
             icon: const Icon(Icons.open_in_new),
             label: const Text('打开 VB-Audio 官网'),
           ),
           TextButton.icon(
-            onPressed: () => _open(dialog, 'ms-settings:sound'),
+            onPressed: () => MeetingLink.sound.open(dialog),
             icon: const Icon(Icons.volume_up_outlined),
             label: const Text('打开声音设置'),
           ),
@@ -158,6 +138,8 @@ class MicrophoneCard extends StatelessWidget {
     this.monitoring = false,
     this.muted = false,
     this.ready = false,
+    this.allowInstall = true,
+    this.createSetup = WindowsCableSetup.new,
   });
   final WindowsMicrophone microphone;
   // null before pairing, false in a preview-only session.
@@ -165,6 +147,8 @@ class MicrophoneCard extends StatelessWidget {
   final bool monitoring;
   final bool muted;
   final bool ready;
+  final bool allowInstall;
+  final WindowsCableSetup Function() createSetup;
 
   String _description() {
     final state = microphone;
@@ -185,7 +169,9 @@ class MicrophoneCard extends StatelessWidget {
     if (allowed == false) return '仅限易连内试听。如需用于会议，请重新配对并在手机上勾选「允许用作电脑麦克风」。';
     return switch (state.device) {
       MicrophoneDevice.unsupported => '虚拟麦克风需要 Windows 11 x64。易连内试听仍可使用。',
-      MicrophoneDevice.missing => '要在会议中使用手机声音，需先安装 VB-CABLE 标准版。仅试听无需安装。',
+      MicrophoneDevice.missing when allowed != null =>
+        '请先结束共享，回到「会议设备设置」安装 VB-CABLE 标准版。仅试听可跳过。',
+      MicrophoneDevice.missing => '会议收音需安装第三方 VB-CABLE 标准版，完成后要重启电脑。',
       MicrophoneDevice.incompatible =>
         '未识别到配套的 CABLE Input 和 CABLE Output。请检查标准版设备是否都已启用。',
       MicrophoneDevice.ambiguous => '检测到多组虚拟音频设备。请保留一组已启用的标准版 VB-CABLE 后重新检测。',
@@ -217,6 +203,14 @@ class MicrophoneCard extends StatelessWidget {
         !monitoring &&
         !muted &&
         state.device == MicrophoneDevice.ready;
+    final label = switch (state.device) {
+      _ when !state.idle => '检测中',
+      MicrophoneDevice.ready => '已就绪',
+      MicrophoneDevice.missing => '未安装',
+      MicrophoneDevice.unsupported => '暂不支持',
+      MicrophoneDevice.busy => '使用中',
+      _ => '需要检查',
+    };
     return Card(
       margin: EdgeInsets.zero,
       color: live
@@ -227,20 +221,15 @@ class MicrophoneCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(
-                  live && state.muted
-                      ? Icons.mic_off
-                      : live
-                      ? Icons.mic
-                      : Icons.mic_none_outlined,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text('虚拟麦克风', style: theme.textTheme.titleMedium),
-                ),
-              ],
+            WindowsDeviceTitle(
+              icon: live && state.muted
+                  ? Icons.mic_off
+                  : live
+                  ? Icons.mic
+                  : Icons.mic_none_outlined,
+              title: '虚拟麦克风',
+              status: allowed == null ? label : null,
+              ready: state.idle && state.device == MicrophoneDevice.ready,
             ),
             const SizedBox(height: 8),
             Text(_description()),
@@ -260,6 +249,16 @@ class MicrophoneCard extends StatelessWidget {
                 label: Text(live ? '关闭虚拟麦克风' : '取消开启'),
               ),
             ] else if (state.idle && allowed != false) ...[
+              if (allowed == null &&
+                  state.device == MicrophoneDevice.missing) ...[
+                const SizedBox(height: 12),
+                FilledButton.tonal(
+                  onPressed: allowInstall
+                      ? () => requestCableSetup(context, state, createSetup)
+                      : null,
+                  child: const Text('安装虚拟麦克风'),
+                ),
+              ],
               if (canStart) ...[
                 const SizedBox(height: 12),
                 FilledButton.icon(
@@ -281,7 +280,7 @@ class MicrophoneCard extends StatelessWidget {
                       _ => false,
                     })
                       TextButton(
-                        onPressed: () => _open(context, 'ms-settings:sound'),
+                        onPressed: () => MeetingLink.sound.open(context),
                         child: const Text('打开声音设置'),
                       ),
                     if (state.device != MicrophoneDevice.unsupported &&

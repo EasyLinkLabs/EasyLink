@@ -24,12 +24,25 @@ import 'updates.dart';
 
 export 'transfer.dart' show sizeLabel;
 
-void main() => runApp(EasyLinkApp(pickFiles: () => openFiles()));
+bool openMeetingSetup(List<String> args, {required bool windows}) =>
+    windows && args.length == 1 && args.single == '--meeting-setup';
+
+void main(List<String> args) => runApp(
+  EasyLinkApp(
+    pickFiles: () => openFiles(),
+    meetingSetup: openMeetingSetup(args, windows: Platform.isWindows),
+  ),
+);
 
 typedef FilePicker = Future<List<XFile>> Function();
 
 class EasyLinkApp extends StatelessWidget {
-  const EasyLinkApp({super.key, required this.pickFiles});
+  const EasyLinkApp({
+    super.key,
+    required this.pickFiles,
+    this.meetingSetup = false,
+  });
+  final bool meetingSetup;
   final FilePicker pickFiles;
 
   @override
@@ -41,7 +54,7 @@ class EasyLinkApp extends StatelessWidget {
       supportedLocales: const [Locale('zh', 'CN')],
       theme: easyTheme(Brightness.light),
       darkTheme: easyTheme(Brightness.dark),
-      home: FilePage(pickFiles: pickFiles),
+      home: FilePage(pickFiles: pickFiles, meetingSetup: meetingSetup),
     );
   }
 }
@@ -50,12 +63,14 @@ class FilePage extends StatefulWidget {
   const FilePage({
     super.key,
     required this.pickFiles,
+    this.meetingSetup = false,
     this.sender,
     this.receiver,
     this.profile,
     this.guidePreference = const GuidePreference(),
   });
   // The page owns and disposes its controllers, including test fixtures.
+  final bool meetingSetup;
   final Transfer? sender;
   final Transfer? receiver;
   final DeviceProfile? profile;
@@ -97,6 +112,15 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     await _profile.initialize();
     if (!mounted) return;
     setState(_applyProfile);
+    if (widget.meetingSetup &&
+        _section == Section.files &&
+        !_preview &&
+        !_locked &&
+        _files.isEmpty &&
+        _receiver.offer == null) {
+      _select(Section.preview);
+      return;
+    }
     if (_transfer.available && !_transfer.sending && !_hasScanned) _search();
   }
 

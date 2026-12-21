@@ -1,0 +1,44 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+enum MeetingLink {
+  vendor('https://vb-audio.com/Cable/'),
+  license('https://vb-audio.com/Services/licensing.htm'),
+  sound('ms-settings:sound'),
+  camera('ms-settings:privacy-webcam');
+
+  const MeetingLink(this.url);
+  final String url;
+
+  Future<void> open(BuildContext context) async {
+    try {
+      if (await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } catch (_) {
+      // Keep a manual route available if the system has no URL handler.
+    }
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: const Text('请手动打开'),
+        content: SelectableText(switch (this) {
+          sound => 'Windows 设置 → 系统 → 声音',
+          camera => 'Windows 设置 → 隐私和安全性 → 相机',
+          _ => url,
+        }),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+}

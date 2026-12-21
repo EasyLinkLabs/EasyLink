@@ -1,6 +1,6 @@
 # 安装包签名和平台分发
 
-默认提供 Android 临时测试签名和未签名的 Windows x64 安装程序。无需创建环境、填写密钥或等待签名审批。Android 预览签名可能随构建更换，签名不同时请先另存应用内文件，再卸载旧版本。
+未配置签名时，构建和测试仍可运行。从 v0.8.1 开始，临时签名 APK 不能替换官网主通道。Windows 可单独发预览版。v0.8.0 和更早的安卓测试版使用临时签名。首次迁移请先把收件另存到应用外，并确认副本能打开。
 
 两个平台可以分别启用签名。只在 **EasyLinkLabs/EasyLink 的 main** 上运行隔离签名任务。构建和安装测试均不接触签名材料。签名任务使用新的 GitHub 托管运行器，按名称下载同一次构建的中间包并核对摘要，不检出源码、不运行下载的安装程序。最终安装包由 [release.yml](.github/workflows/release.yml) 单独核验并发布。
 
@@ -9,7 +9,7 @@
 1. 在仓库 Settings → Environments 中创建需要的平台环境。将 Deployment branches and tags 限定为 **main 分支**，不要开放同名标签。建议指定独立的签名审核人，禁止自行审批，并保护 main 和工作流文件的修改权限。审批时核对运行来源、提交、变动和依赖版本。
 2. 把下表所列内容逐项存入对应环境的 **Environment secrets**。不要把私钥或口令放入普通变量、仓库文件、构建参数、工单、聊天或日志。Android 与 Windows 各有自己的环境，避免使用对其他工作流也可见的同名仓库密钥。
 3. 在仓库 Settings → Secrets and variables → Actions → Variables 中设置对应的**仓库变量**为 `true`。开关只认 `true` 或 `false`，留空表示禁用。不要把开关放进环境，任务调度时尚未进入签名环境。
-4. 手动运行 [Build APK and Windows EXE](.github/workflows/build.yml)，选择 main。该操作在两端都通过后会触发自动发布。启用签名后缺少密钥、指纹不一致或校验失败都会阻止整次构建发布。请在构建摘要核对签名方式、文件名和 SHA-256。
+4. 手动运行 [Build APK and Windows EXE](.github/workflows/build.yml)，选择 main。该操作在安卓固定签名、升级和构建检查都通过且版本递增时会触发自动发布。启用签名后缺少密钥、指纹不一致或校验失败都会阻止整次构建发布。请在构建摘要核对签名方式、文件名和 SHA-256。
 
 ### Android 持续签名
 
@@ -27,7 +27,27 @@
 
 #### 首次初始化 Android 签名
 
-仅在项目**尚无正式签名**时使用 [本地工具](tool/android_signing.py)。已有正式版本的项目应恢复原密钥库，换证会影响覆盖升级。本工具不会自动打开签名开关。
+此步骤只需仓库管理员在自己的电脑上做一次。普通用户无需配置签名。已有正式签名时请恢复原密钥，换证会影响覆盖升级。临时签名版换到固定签名版时，请先[备份收件](BUILDS.md)。后续版本必须持续使用同一密钥。
+
+**本地设置向导**
+
+1. 从本仓库下载或检出完整源码，核对并审阅 [签名工具](tool/android_signing.py)。准备 Python 3.9+、JDK 17（可在终端运行 `keytool`）、[GitHub CLI](https://cli.github.com/)、密码管理器及独立加密备份盘。执行 `gh auth login` 登录 GitHub.com 管理员账号。请其他管理员暂停编辑签名环境。
+2. Windows 双击 [setup_android_signing.cmd](tool/setup_android_signing.cmd)，Mac 双击 [setup_android_signing.command](tool/setup_android_signing.command)。也可在本机终端进入仓库根目录后运行以下命令，Windows 可用 `py -3` 代替 `python3`。
+
+```sh
+python3 -I tool/android_signing.py setup
+```
+
+3. 核对账号和仓库。向导会检查仓库变量与环境。环境不存在时会要求确认创建，只允许 `main` 分支。已存在的环境不会被重设。若出现 403，请检查 `gh auth status`、组织授权及该账号对环境、环境密钥和仓库变量的管理权限。若中断时空环境已创建但分支规则尚未添加，请手动只添加 `main` 分支，再运行向导。
+4. 输入本机与备份盘的完整目录路径。首次使用请选择两个不同存储卷上未创建的子目录，避开 Git 仓库、同步目录和共享盘。根据提示断网，输入保存在密码管理器中的独立随机口令。工具生成受保护的密钥库，检查私钥是否可用并写入离线备份。重新插入备份盘后再次检查两份密钥库和公开证书指纹。在 Windows 还需确认本机目录只允许自己访问。
+5. 弹出备份盘再联网。按提示核对指纹并确认加密上传，GitHub Actions 获准执行的签名任务将可使用该密钥。全部 5 项密钥的回执和环境均核验一致后，输入 `ENABLE EasyLink` 才会设置仓库变量。
+6. 最后直接回车跳过构建，或输入 `BUILD EasyLink` 允许启动 `main` 的构建及后续自动发布。仅当构建、固定签名和验证成功，且版本递增时才会公开发布。在 [Build APK and Windows EXE](https://github.com/EasyLinkLabs/EasyLink/actions/workflows/build.yml) 查看进度或手动选择 `main` 运行。请核对新 APK 的证书指纹。
+
+中断后用同一命令、同一密钥库目录和原备份路径继续。若开关已开启，直接核对构建。切勿把密钥、口令或 GitHub 令牌提交到仓库、发给他人或粘贴到聊天中。
+
+**也可以分步操作**
+
+以下分步命令仅用于希望手动管理签名开关的维护者，不需要在向导完成后再运行。
 
 1. 在自己管理的电脑上审阅工具。准备 Python 3.9+、JDK 17 的 `keytool`、密码管理器及一块加密离线盘。在本机私有目录和离线盘上各选一个尚不存在的子目录，避开 Git 仓库与云同步目录。两个目录须位于不同存储卷。工具不能判断磁盘是否物理独立，Windows 上还要检查父目录的访问权限。切勿在云开发环境、远程桌面、SSH、CI 或录屏期间操作。
 2. 用密码管理器生成并保存独立的随机口令，至少 20 位可打印 ASCII 字符，不含空格。口令与离线盘分开保管。先断网，进入仓库根目录，替换下列示例中的两个绝对路径。Windows 可用 `py -3` 替换 `python3`，路径例如 `C:\Users\me\private\release` 和 `E:\backup\release`。

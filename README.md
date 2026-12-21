@@ -2,9 +2,9 @@
 
 在同一个局域网里传文件、看安卓手机画面和试听麦克风。Windows 11 x64 可试用手机摄像头与会议麦克风。v0.6 开发构建增加了苹果设备文件互传和安卓手机连接 Mac 的音视频支持。手机和电脑各安装一次易连，无需账号。
 
-[**官网下载**](https://easylinklabs.github.io/EasyLink-Web/) · [安卓 APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 安装程序](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) · [安装和升级须知](BUILDS.md)
+[**官网下载**](https://easylinklabs.github.io/EasyLink-Web/) · [安卓 APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 安装程序](https://easylinklabs.github.io/EasyLink-Web/#windows) · [安装和升级须知](BUILDS.md)
 
-**目前公开的是 Android 和 Windows 测试版。** 安卓使用临时签名，Windows 安装程序未做发布者签名。升级前请把安卓收件箱中的重要文件另存到应用以外。旧版如果另存失败且没有副本，请勿卸载或清除数据。请保留原文件，不要因安装提示关闭系统安全防护。
+**目前公开的是 Android 和 Windows 测试版。** 安卓 v0.8.0 仍使用临时签名，Windows 安装程序未做发布者签名。升级前请把安卓收件箱中的重要文件另存到应用以外。旧版如果另存失败且没有副本，请勿卸载或清除数据。请保留原文件，不要因安装提示关闭系统安全防护。
 
 | 想做什么 | 当前进展 |
 | --- | --- |
@@ -13,6 +13,12 @@
 | 电脑看手机画面、听手机声音 | 易连内试验功能。只用麦克风时可直接查找电脑，无需打开相机。 |
 | 在腾讯会议、Zoom 等应用里选择易连 | Windows 11 x64 可选安装 EasyLink Camera，麦克风可配合自行安装的 VB-CABLE 标准版使用。具体会议应用的实机兼容性待验证。 |
 | 在 Mac 上用手机开会 | iPhone 优先用[苹果连续互通相机](https://support.apple.com/zh-cn/102546)。安卓可在易连内预览。系统摄像头与麦克风需要同一团队签名的组件和授权，临时签名的开发构建无法启用。 |
+
+## v0.8.1 会议设备设置与安卓升级
+
+- Windows 安装时可勾选「启动易连时打开会议设备设置」。也可从开始菜单打开 **EasyLink Meeting Setup**，或在易连里点「音视频预览」。打开后只检测状态，配对、采集和安装都需要你主动操作。
+- 摄像头可安装或修复。麦克风首次配置会先征求同意，再从厂商官网下载标准版 VB-CABLE 并检查文件与发布者。请在系统和原厂界面确认安装。仅传文件和试听可以跳过这些步骤。
+- Android 固定签名由维护者通过[设置向导](SIGNING.md#首次初始化-android-签名)启用。未配置前官网保留 v0.8.0 的 APK，Windows 可单独提供预览版。从临时签名切换到固定签名需要先另存收件，签名不一致无法直接覆盖安装。
 
 ## v0.8 测试版
 
@@ -67,7 +73,7 @@ iPhone 开发版在 iOS 14 起可从「选择文件 → 照片或视频」添加
 
 电脑需要原生 x64 的 Windows 11。只在易连内试听，无需安装虚拟声卡。会议输入可以独立使用，无需打开摄像头或安装摄像头组件。
 
-1. 电脑打开「音视频预览 → 虚拟麦克风 → 查看安装步骤」。首次使用请按[厂商许可](https://vb-audio.com/Services/licensing.htm)，从 [VB-Audio 官网](https://vb-audio.com/Cable/)自行下载安装 Windows 标准版 VB-CABLE 并重启。这个第三方组件非开源，未随易连分发。
+1. 打开「音视频预览 → 会议设备设置 → 安装虚拟麦克风」，核对[厂商许可](https://vb-audio.com/Services/licensing.htm)，确认后点「下载并打开安装程序」。在 VB-CABLE 窗口点 **Install Driver**，保存工作后重启电脑。也可从 [VB-Audio 官网](https://vb-audio.com/Cable/)自行安装标准版。这个第三方组件非开源，未随易连分发。
 2. Windows 默认输出、默认通信输出以及会议扬声器都保留耳机或音箱。回到易连点「重新检测」。易连会定向送入 CABLE Input，无需手动把电脑声音转过去。
 3. 按预览步骤配对。手机选择「麦克风」，勾选「允许用作电脑麦克风」，确认配对码并开始共享。可以同时选摄像头。声音处理默认请求降噪、回声消除和自动增益，可在共享前分别调整。
 4. 电脑端保持试听关闭，点「开启虚拟麦克风」。在会议应用的麦克风菜单选择 **CABLE Output (VB-Audio Virtual Cable)**。请勿选择 16 声道播放端。获得录音权限的其他应用也可能听到声音。

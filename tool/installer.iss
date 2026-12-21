@@ -61,7 +61,13 @@ zhCN.TransferOnly=装好即可传文件和预览。此处不会安装摄像头�
 en.MeetingHelp=For meetings on Windows 11 x64, open the audio/video preview page in EasyLink to set up the camera or microphone separately.
 zhCN.MeetingHelp=想在会议中使用手机？在 Windows 11 x64 上打开易连的「音视频预览」，按需设置摄像头和麦克风。
 
+en.MeetingSetup=Open meeting device setup on first launch (optional)
+zhCN.MeetingSetup=启动易连时打开会议设备设置（可选）
+en.MeetingShortcut=Check or set up the camera and microphone for meetings
+zhCN.MeetingShortcut=检测、安装或修复会议摄像头和麦克风
+
 [Tasks]
+Name: "meeting"; Description: "{cm:MeetingSetup}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
@@ -75,12 +81,20 @@ Source: "{#CameraSetup}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\EasyLink"; Filename: "{app}\easylink.exe"
+Name: "{userprograms}\EasyLink Meeting Setup"; Filename: "{app}\easylink.exe"; Parameters: "--meeting-setup"; Comment: "{cm:MeetingShortcut}"
 Name: "{userdesktop}\EasyLink"; Filename: "{app}\easylink.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\easylink.exe"; Description: "{cm:LaunchProgram,EasyLink}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\easylink.exe"; Parameters: "{code:StartOptions}"; Description: "{cm:LaunchProgram,EasyLink}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function StartOptions(Param: String): String;
+begin
+  Result := '';
+  if WizardIsTaskSelected('meeting') then
+    Result := '--meeting-setup';
+end;
+
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo,
   MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 var

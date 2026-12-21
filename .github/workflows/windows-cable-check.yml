@@ -1,0 +1,28 @@
+name: Verify vendor audio download
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'EasyLinkLabs/EasyLink' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.41.9'
+          cache: true
+      # Only verify the manufacturer's original files on a disposable runner.
+      # No driver installation, elevation or redistribution.
+      - name: Check download and Windows publisher without starting the installer
+        working-directory: app
+        shell: pwsh
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter test --no-pub test/windows_cable_setup_test.dart --dart-define=EASYLINK_CHECK_CABLE=true -r expanded

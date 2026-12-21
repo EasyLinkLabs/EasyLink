@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'windows_camera.dart';
+import 'windows_device_title.dart';
+import 'windows_meeting_link.dart';
 
 /// null means the phone hasn't paired yet. Only a live, authorized video
 /// session offers a start button. Installing never enables the feed.
@@ -84,12 +86,22 @@ class CameraCard extends StatelessWidget {
         '检测到已安装的组件暂不可用。先退出会议软件，再点「更新或修复」。若仍有问题，可卸载组件后重装。',
       CameraPhase.idle when !installed =>
         status!.canInstall
-            ? '只传文件或看预览可跳过。要在会议中使用手机画面，需先由管理员安装一次摄像头组件。'
+            ? '安装随易连提供的 EasyLink Camera，需管理员确认。'
             : '未找到可信的组件安装包。请从官网下载并安装完整的 Windows 版易连。',
       CameraPhase.idle when allowed == null =>
-        '组件已安装，无需重复安装。配对时请在手机上勾选「允许用作电脑摄像头」。',
+        '组件已安装。配对时在手机勾选「允许用作电脑摄像头」。开会时选 EasyLink Camera。',
       CameraPhase.idle when !ready => '手机已授权。收到实时画面后可以开启。',
       CameraPhase.idle => '开启后，有相机权限的其他应用可使用这路画面。输出为 720p，不含声音。',
+    };
+    final label = switch (camera.phase) {
+      CameraPhase.checking => '检测中',
+      CameraPhase.setup => '操作中',
+      _ when status == null => '待检测',
+      _ when !status.supported => '暂不支持',
+      _ when installed => '已安装',
+      _ when !status.canInstall => '缺少安装包',
+      _ when incomplete => '需要修复',
+      _ => '未安装',
     };
     return Card(
       margin: EdgeInsets.zero,
@@ -101,17 +113,11 @@ class CameraCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(live ? Icons.videocam : Icons.video_camera_front_outlined),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'EasyLink Camera',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-              ],
+            WindowsDeviceTitle(
+              icon: live ? Icons.videocam : Icons.video_camera_front_outlined,
+              title: '虚拟摄像头',
+              status: allowed == null ? label : null,
+              ready: camera.idle && installed && status!.supported,
             ),
             const SizedBox(height: 8),
             Text(description),
@@ -156,6 +162,11 @@ class CameraCard extends StatelessWidget {
                 Wrap(
                   spacing: 4,
                   children: [
+                    if (installed && camera.message != null)
+                      TextButton(
+                        onPressed: () => MeetingLink.camera.open(context),
+                        child: const Text('检查相机权限'),
+                      ),
                     if (installed && status!.canInstall && status.supported)
                       TextButton(
                         onPressed: () => _setup(context, true),

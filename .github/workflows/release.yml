@@ -95,6 +95,7 @@ jobs:
               print('publish=true', file=output)
           PY
       - name: Identify the signing jobs for this build
+        id: signing
         if: steps.build.outputs.publish == 'true'
         shell: bash
         run: |
@@ -108,8 +109,14 @@ jobs:
             ' jobs.json)
             echo "${platform^^}_SIGNING=$state" >> "$GITHUB_ENV"
           done
+          if [[ "$(jq -r '.jobs[] | select(.name=="sign-android") | .conclusion' jobs.json)" == skipped ]]; then
+            echo "Android signing is not configured. Preview artifacts only. Latest unchanged." >> "$GITHUB_STEP_SUMMARY"
+            echo 'preview_only=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          jq -e '[.jobs[] | select(.name=="android-upgrade" and .conclusion=="success")] | length==1' jobs.json
       - name: Download only the expected raw artifacts and verify SHA-256
-        if: steps.build.outputs.publish == 'true'
+        if: steps.build.outputs.publish == 'true' && steps.signing.outputs.preview_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -147,19 +154,46 @@ jobs:
               print tolower($NF)
           }' certs.txt | sort -u)
           [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]]
+          # A single migration from build-16 is expected. All subsequent
+          # releases must keep the same signing identity even if someone
+          # replaced both the protected keystore and expected digest.
+          python3 - "$fingerprint" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          seen = set()
+          for release in json.loads(Path('releases.json').read_text()):
+              if release['draft'] or release['prerelease']:
+                  continue
+              match = re.fullmatch(r'v([0-9]+)\.([0-9]+)\.([0-9]+)', release['tag_name'])
+              if not match or tuple(map(int, match.groups())) < (0, 8, 0):
+                  continue
+              tag = release['tag_name']
+              if tag == 'v0.8.0':
+                  if release['id'] != 491037112:
+                      sys.exit('Unexpected migration baseline')
+              else:
+                  pins = re.findall(r'APK 签名证书 SHA-256 为 `([0-9a-f]{64})`', release['body'] or '')
+                  if pins != [sys.argv[1]]:
+                      sys.exit(f'Android certificate continuity check failed for {tag}')
+              seen.add(tag)
+          if 'v0.8.0' not in seen:
+              sys.exit('Missing migration baseline')
+          PY
           echo "APK_FINGERPRINT=$fingerprint" >> "$GITHUB_ENV"
       - name: Publish a complete pair as the latest release
-        if: steps.build.outputs.publish == 'true'
+        if: steps.build.outputs.publish == 'true' && steps.signing.outputs.preview_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
           title="EasyLink $TAG 测试版 · build-$BUILD_NUMBER"
-          android="临时测试签名，跨版本可能无法覆盖安装"
+          [[ "$ANDROID_SIGNING" == success ]]
+          android="已核验固定签名"
           windows="未签名，请核对来源和校验值"
-          if [[ "$ANDROID_SIGNING" == success ]]; then android="已核验固定签名"; fi
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
-          if [[ "$APP_VERSION" == 0.8.0 ]]; then
+          if [[ "$APP_VERSION" == 0.8.1 ]]; then
+            changes="**本轮更新**　Android 开始使用固定签名。旧测试版请先另存收件并确认副本可读，再卸载换版。Windows 新增会议设备设置、摄像头修复和麦克风安装引导。"
+          elif [[ "$APP_VERSION" == 0.8.0 ]]; then
             changes="**本轮更新**　首次使用可跟随指南自检，也可开启启动时检查更新。安卓在应用内下载更新包后会核对 SHA-256 和安装签名。Windows 改进安装、升级和音视频组件提示，Mac 开发版增加 DMG。"
           fi
           cat > notes.md <<NOTES
@@ -172,7 +206,7 @@ jobs:
 
           安卓手机与电脑可在易连内预览摄像头和麦克风。请保持手机在前台。
 
-          **Windows 11 x64 会议麦克风**　仅需试听时，在电脑打开「在电脑上试听」，无需安装驱动。如需会议收音，请自行从 [VB-Audio 官网](https://vb-audio.com/Cable/) 安装标准版 VB-CABLE 并重启。这是第三方非开源软件，按厂商许可使用。安装包不含 VB-CABLE 或自研 WaveRT 实验驱动。
+          **Windows 11 x64 会议麦克风**　仅需试听时，在电脑打开「在电脑上试听」，无需安装驱动。如需会议收音，可在「会议设备设置」中按提示从 [VB-Audio 官网](https://vb-audio.com/Cable/) 下载标准版 VB-CABLE，确认安装并重启。这是第三方非开源软件，按厂商许可使用。安装包不含 VB-CABLE 或自研 WaveRT 实验驱动。
 
           1. Windows 默认和通信输出选实际耳机或扬声器。易连专用输出为 CABLE Input，会议麦克风选 **CABLE Output (VB-Audio Virtual Cable)**。
           2. 安装后在电脑点「重新检测」。手机配对时勾选「允许用作电脑麦克风」并开始共享。电脑关闭试听，再点「开启虚拟麦克风」。

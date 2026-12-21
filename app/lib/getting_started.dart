@@ -320,14 +320,15 @@ class _ComponentCheckState extends State<_ComponentCheck> {
         : '找不到可信的摄像头安装包。请从官网安装完整的 Windows 版易连。';
   }
 
-  Future<String> _microphone() async => switch (await const MicrophonePlatform()
-      .status()) {
-    MicrophoneDevice.ready => '已检测到 VB-CABLE。会议麦克风选 CABLE Output，扬声器选耳机。',
-    MicrophoneDevice.missing => '需要 VB-CABLE 标准版。点「音视频预览 → 虚拟麦克风 → 查看安装步骤」。',
-    MicrophoneDevice.defaultOutput => '请将默认输出和默认通信输出改为耳机或扬声器，避免电脑声音传入会议。',
-    MicrophoneDevice.unsupported => '虚拟麦克风需要 Windows 11 x64。',
-    _ => '麦克风组件暂不可用。请在「音视频预览 → 虚拟麦克风」查看原因并重新检测。',
-  };
+  Future<String> _microphone() async =>
+      switch (await const MicrophonePlatform().status()) {
+        MicrophoneDevice.ready => '已检测到 VB-CABLE。会议麦克风选 CABLE Output，扬声器选耳机。',
+        MicrophoneDevice.missing =>
+          '需要 VB-CABLE 标准版。在「音视频预览 → 会议设备设置」中点「安装虚拟麦克风」，需管理员确认。',
+        MicrophoneDevice.defaultOutput => '请将默认输出和默认通信输出改为耳机或扬声器，避免电脑声音传入会议。',
+        MicrophoneDevice.unsupported => '虚拟麦克风需要 Windows 11 x64。',
+        _ => '麦克风组件暂不可用。请在「音视频预览 → 虚拟麦克风」查看原因并重新检测。',
+      };
 
   Future<String> _mac(MacDevices devices, MacKind kind) async {
     final label = kind.nameInApps;

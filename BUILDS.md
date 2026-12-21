@@ -14,14 +14,14 @@
 
 ## 获取测试包
 
-在官网点击对应设备的下载按钮，或直接从下表下载。无需账号。
+官网提供各平台下载按钮。下表是最近一次成对发布的 APK 和 EXE。安卓固定签名尚未配置时，更新的 Windows 独立预览版从[官网 Windows 区](https://easylinklabs.github.io/EasyLink-Web/#windows)下载，用对应预览版的 SHA-256 清单核对。
 
 | 文件 | 适用设备 | 使用方式 |
 | --- | --- | --- |
 | [EasyLink-Android.apk](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) | Android 7.0 及以上，arm64-v8a 或 x86_64 | 在测试手机上打开 APK。包含两套 64 位 Flutter、Rust 和 WebRTC 库。 |
 | [EasyLink-Setup-x64.exe](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Setup-x64.exe) | Windows x64 | 运行当前用户安装程序，可从开始菜单打开，从系统应用列表卸载。 |
 
-这些是开发测试包。从 v0.3.0 起请在[版本记录](https://github.com/EasyLinkLabs/EasyLink/releases)核对实际签名方式。默认 APK 使用临时签名，Windows 安装程序默认没有发布者签名。请核对仓库、提交和校验值，不要关闭系统安全保护。
+这些是开发测试包。从 v0.3.0 起请在[版本记录](https://github.com/EasyLinkLabs/EasyLink/releases)核对实际签名方式。v0.8.0 APK 使用临时签名，Windows 安装程序默认没有发布者签名。请核对仓库、提交和校验值，不要关闭系统安全保护。
 
 **Android 升级前先备份。** 临时签名可能随构建变化，首次换成固定签名也可能无法覆盖安装。请先在旧版把要保留的收件另存到系统文件夹，再用系统文件管理器打开备份核实。若旧版另存失败，请先向发送端确认原件还在。若应用里仍有唯一副本，切勿卸载或清除数据。
 
@@ -40,7 +40,7 @@ Get-FileHash -Algorithm SHA256 .\EasyLink-Android.apk
 
 ### 首次用于会议
 
-1. 电脑上点「查看安装步骤」，自行从 [VB-Audio 官网](https://vb-audio.com/Cable/) 下载 Windows 标准版 **VB-CABLE**。这是第三方非开源软件，使用前请确认[厂商许可](https://vb-audio.com/Services/licensing.htm)。易连不附带驱动，不会替你安装。按官网说明完整解压、核对发布者，以管理员身份安装后重启。若系统拦截，请保留安全设置并继续使用易连内的试听。
+1. 在开始菜单打开 **EasyLink Meeting Setup**，或打开「音视频预览 → 会议设备设置」。已有可用设备无需重装。首次使用点「安装虚拟麦克风」，阅读[厂商许可](https://vb-audio.com/Services/licensing.htm)。Windows 标准版 **VB-CABLE** 是第三方非开源捐助软件，专业使用请核对授权，可在 [VB-Audio 官网](https://vb-audio.com/Cable/)捐助、购买或手动下载。点「下载并打开安装程序」后，易连从厂商地址获取原版压缩包，核对大小、SHA-256、Windows 数字签名和发布者证书。确认系统授权，在原厂窗口点 **Install Driver**，保存工作后重启。安装包更新、签名不通过、系统拦截或无法联网时请保留安全设置，仍可在易连内试听。关闭安装窗口不代表安装成功。
 2. 进入 Windows「设置 → 系统 → 声音」，把默认输出和默认通信输出设为**实际耳机或扬声器**。在「更多声音设置」里也检查一遍。请勿让任何 CABLE 播放设备成为默认输出，也不要开启「侦听此设备」。否则可能把电脑声音传入会议或产生回声。
 3. 回到易连，点击「重新检测」。下表中两个 CABLE 名称的方向容易混淆，**会议麦克风选 Output**。
 
@@ -89,6 +89,15 @@ Get-FileHash -Algorithm SHA256 .\EasyLink-Android.apk
 1. 在构建记录中核对仓库、分支 main、成功状态、运行编号 N 和完整提交 SHA。若相同或更高编号已公开，停止补发。
 2. 有发布权限的维护者可以为该 SHA 建立匹配应用版本的标签（如 `v0.8.0`），使用相同的 SHA 作为目标创建空的发布草稿。已有同名标签或草稿时先核对目标。若不一致，停止并排查。此时保留上一个 Latest。
 3. 重新运行失败的发布任务。它会重新验证本次构建、检查草稿目标、上传并核对三份附件，全部完成后再公开。最后从官网两处按钮下载，核对版本与 SHA-256。无需向工作流添加个人令牌。
+
+## 安卓签名和独立 Windows 预览版
+
+从 v0.8.1 起，[签名向导](SIGNING.md#首次初始化-android-签名)配置固定密钥之前，临时 APK 仅作构建与测试，不再更新公开的 Latest。若已启用固定签名，任何签名错误或受保护签名任务被跳过，都不能发布新 APK。正式发布前仍需通过两项 Android 15 检查。
+
+- **全新安装**验证原始候选 APK 的收件、导出和重启。
+- **覆盖升级**在另一个模拟器对照主通道上一版，检查版本递增、包名和证书，再覆盖安装。核对设备身份、名称、新手提示、收件、导出内容和历史。唯一例外是从临时签名 v0.8.0 迁移，模拟器只对测试副本使用同一个一次性证书，绝不分发测试副本。这次演练不能证明 v0.8.0 可直接覆盖安装。固定签名公开后，对原始包直接验证，发布任务还会检查历次固定签名发布的公开证书指纹。
+
+如安卓尚未启用固定签名，维护者可以为成功的 main 构建创建独立预发布草稿，例如 `windows-v0.8.1-preview.1`，目标为完整的构建提交 SHA。[Windows 预发布工作流](.github/workflows/windows-preview.yml)接收构建运行 ID 和对应草稿标签，验证 EXE 后只发布 Windows 包和校验清单，保留主通道。独立预览版可运行 [Windows 安装验收](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/windows.yml)，输入该预发布标签。
 
 ## 签名和 Apple 构建
 

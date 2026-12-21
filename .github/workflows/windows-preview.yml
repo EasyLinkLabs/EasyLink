@@ -1,0 +1,124 @@
+name: Publish Windows preview
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Successful main build ID with Android signing skipped
+        required: true
+        type: string
+      tag:
+        description: Existing Windows prerelease draft tag (windows-v0.8.1-preview.1)
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+concurrency: windows-preview
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'EasyLinkLabs/EasyLink'
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      EXE: EasyLink-Setup-x64.exe
+    # No checkout, installer execution, Android upload or Latest replacement.
+    steps:
+      - name: Bind the draft and tested Windows artifact to the same commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'Requires byte-preserving native redirection' }
+          if ($env:RUN_ID -cnotmatch '^[1-9][0-9]*\z' -or
+              $env:TAG -cnotmatch '^windows-v([0-9]+\.[0-9]+\.[0-9]+)-preview\.([1-9][0-9]*)\z') {
+            throw 'Invalid preview inputs'
+          }
+          $version = $Matches[1]
+          $preview = $Matches[2]
+          $api = "repos/$env:GH_REPO"
+          $run = gh api "$api/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          $sha = $run.head_sha
+          if ($run.path -cne '.github/workflows/build.yml' -or $run.conclusion -cne 'success' -or
+              $run.head_branch -cne 'main' -or $run.head_repository.full_name -cne $env:GH_REPO -or
+              $run.event -cnotin 'push','workflow_dispatch' -or $sha -cnotmatch '^[a-f0-9]{40}$' -or
+              $run.run_number -notmatch '^[1-9][0-9]*$') { throw 'Untrusted build' }
+          $jobs = (gh api "$api/actions/runs/$env:RUN_ID/jobs?per_page=100" | ConvertFrom-Json).jobs
+          $required = @{ Windows = 'success'; 'camera-install' = 'success'; 'sign-android' = 'skipped' }
+          foreach ($name in $required.Keys) {
+            $job = @($jobs | Where-Object name -CEQ $name)
+            if ($job.Count -ne 1 -or $job[0].conclusion -cne $required[$name]) { throw "Unexpected job state for $name" }
+          }
+          $draft = gh release view $env:TAG --json apiUrl,isDraft,isPrerelease,targetCommitish | ConvertFrom-Json
+          if (!$draft.isDraft -or !$draft.isPrerelease -or $draft.targetCommitish -cne $sha -or
+              $draft.apiUrl -cnotmatch '^https://api\.github\.com/repos/EasyLinkLabs/EasyLink/releases/([1-9][0-9]*)$') { throw 'Missing matching prerelease draft' }
+          $id = $Matches[1]
+          $refs = gh api "$api/git/matching-refs/tags/$env:TAG" | ConvertFrom-Json
+          foreach ($ref in $refs) {
+            if ($ref.ref -ceq "refs/tags/$env:TAG" -and $ref.object.sha -cne $sha) { throw 'Tag targets a different commit' }
+          }
+          $list = gh api "$api/actions/runs/$env:RUN_ID/artifacts?per_page=100" | ConvertFrom-Json
+          $rows = @($list.artifacts | Where-Object name -CEQ $env:EXE)
+          $item = $rows[0]
+          if ($rows.Count -ne 1 -or $item.expired -or $item.workflow_run.head_sha -cne $sha -or
+              $item.id -notmatch '^[1-9][0-9]*$' -or $item.digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
+            throw 'Missing, ambiguous or invalid EXE artifact'
+          }
+          # The Actions API uses /zip even when upload-artifact used archive: false.
+          gh api "$api/actions/artifacts/$($item.id)/zip" > $env:EXE
+          $hash = (Get-FileHash -LiteralPath $env:EXE -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ("sha256:$hash" -cne $item.digest -or (Get-Item $env:EXE).Length -ne $item.size_in_bytes) {
+            throw 'Installer digest or size mismatch'
+          }
+          "id=$id" >> $env:GITHUB_OUTPUT
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+          "pe=$version.$($run.run_number)" >> $env:GITHUB_OUTPUT
+          "title=EasyLink Windows v$version 测试版 $preview · build-$($run.run_number)" >> $env:GITHUB_OUTPUT
+          "hash=$hash" >> $env:GITHUB_OUTPUT
+
+      - name: Read Windows version resources without launching the EXE
+        env:
+          EXPECTED: ${{ steps.source.outputs.pe }}
+        run: |
+          $version = (Get-Item -LiteralPath $env:EXE).VersionInfo.FileVersionRaw.ToString()
+          if ($version -cne $env:EXPECTED) { throw "Unexpected PE version $version" }
+
+      - name: Verify uploaded bytes and publish only the Windows prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ steps.source.outputs.id }}
+          SHA: ${{ steps.source.outputs.sha }}
+          TITLE: ${{ steps.source.outputs.title }}
+          DIGEST: ${{ steps.source.outputs.hash }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $api = "repos/$env:GH_REPO/releases/$env:DRAFT_ID"
+          $files = @($env:EXE, 'SHA256SUMS.txt')
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS.txt", "$env:DIGEST  $env:EXE`n", [Text.Encoding]::ASCII)
+          function Get-Draft {
+            $draft = gh api $api | ConvertFrom-Json
+            if (!$draft.draft -or !$draft.prerelease -or $draft.tag_name -cne $env:TAG -or
+                $draft.target_commitish -cne $env:SHA) { throw 'Prerelease draft changed' }
+            foreach ($asset in $draft.assets) {
+              if ($asset.name -cnotin $files -or $asset.state -cne 'uploaded') { throw 'Unexpected attachment' }
+              $hash = (Get-FileHash -LiteralPath $asset.name -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($asset.digest -cne "sha256:$hash") { throw 'Uploaded attachment mismatch' }
+            }
+            return $draft
+          }
+          $draft = Get-Draft
+          foreach ($file in $files) {
+            if ($file -cnotin $draft.assets.name) { gh release upload $env:TAG $file }
+          }
+          $draft = Get-Draft
+          if ($draft.assets.Count -ne 2) { throw 'Incomplete prerelease' }
+          gh api --method PATCH $api -f "name=$env:TITLE" -F draft=false -F prerelease=true -f make_latest=false --silent
+          "https://github.com/$env:GH_REPO/releases/tag/$env:TAG" >> $env:GITHUB_STEP_SUMMARY

@@ -1,5 +1,6 @@
 """Offline tests. All external calls are mocked, even on a configured laptop."""
 import base64
+import json
 from contextlib import redirect_stdout
 from io import StringIO
 import os
@@ -165,6 +166,167 @@ class SigningTests(unittest.TestCase):
         with self.assertRaises(signing.Stop):
             signing.upload(self.folder, self.secret)
         self.assertFalse((self.folder / signing.LOG).exists())
+
+    def test_denied_access_never_echoes_github_output(self):
+        self.external.side_effect = None
+        self.external.return_value.returncode = 1
+        self.external.return_value.stderr = b"HTTP 403 " + self.secret.encode()
+        with self.assertRaisesRegex(signing.Stop, "403") as failure:
+            signing.gh_get("user")
+        self.assertNotIn(self.secret, str(failure.exception) + self.output.getvalue())
+
+    def test_setup_checks_environment_before_vault_creation(self):
+        self.replace("android_signing.run", return_value=b"")
+        self.replace("android_signing.prepare_environment", side_effect=signing.Stop("denied"))
+        create = self.replace("android_signing.create_vault")
+        with self.assertRaisesRegex(signing.Stop, "denied"):
+            signing.setup()
+        create.assert_not_called()
+
+    def test_create_main_only_environment_if_absent(self):
+        self.replace("android_signing.admin", return_value=("owner", 123))
+        self.replace("android_signing.signing_switch", return_value=b"false")
+        self.replace("android_signing.environment_exists", return_value=False)
+        self.replace("android_signing.preflight", return_value=("owner", 12))
+        self.replace("builtins.input", return_value="CREATE android-signing")
+        client = self.replace("android_signing.run")
+        self.assertEqual(signing.prepare_environment(), ("owner", 12))
+        put, post = client.call_args_list
+        self.assertEqual(put.args[0][-4:], ["PUT", signing.API, "--input", "-"])
+        self.assertEqual(json.loads(put.kwargs["data"]), {"deployment_branch_policy": {
+            "protected_branches": False, "custom_branch_policies": True}})
+        self.assertEqual(post.args[0][-6:], ["POST", signing.API + "/deployment-branch-policies",
+                                             "-f", "type=branch", "-f", "name=main"])
+
+    def test_never_relax_or_replace_an_existing_environment(self):
+        self.replace("android_signing.admin", return_value=("owner", 123))
+        self.replace("android_signing.signing_switch", return_value=b"")
+        self.replace("android_signing.preflight", side_effect=signing.Stop("verify policy"))
+        self.replace("builtins.input", return_value="CREATE android-signing")
+        client = self.replace("android_signing.run")
+        for states in ([True], [False, True]):
+            with patch("android_signing.environment_exists", side_effect=states):
+                with self.assertRaises(signing.Stop):
+                    signing.prepare_environment()
+        client.assert_not_called()
+
+    def test_require_complete_environment_list_and_exact_repo(self):
+        gh = self.replace("android_signing.gh_get")
+        gh.return_value = {"total_count": 101, "environments": []}
+        with self.assertRaises(signing.Stop):
+            signing.environment_exists()
+        for name, main, admin in ((signing.REPO, "dev", True), (signing.REPO, "main", False),
+                                  ("fake/EasyLink", "main", True)):
+            gh.return_value = {"full_name": name, "default_branch": main, "permissions": {"admin": admin}}
+            with self.assertRaises(signing.Stop):
+                signing.admin()
+
+    def test_wizard_requires_verified_matching_backup(self):
+        self.replace("android_signing.run", return_value=b"")
+        self.replace("android_signing.prepare_environment", return_value=("owner", 12))
+        self.replace("android_signing.metadata", return_value={})
+        self.replace("android_signing.password", return_value=self.secret)
+        self.replace("android_signing.separate_volumes")
+        self.replace("android_signing.fingerprint", return_value=self.digest)
+        self.replace("android_signing.confirm")
+        upload = self.replace("android_signing.upload")
+        other = self.root / "offline"
+        other.mkdir()
+        signing.save(other, signing.STORE, b"changed bytes")
+        signing.save(other, signing.PIN, self.digest.encode())
+        with patch("builtins.input", side_effect=[str(self.folder), str(other)]):
+            with self.assertRaisesRegex(signing.Stop, "不一致"):
+                signing.setup()
+        upload.assert_not_called()
+
+    def test_no_activation_if_receipts_incomplete_or_cancelled(self):
+        command = self.mock_remote()
+        target = ("maintainer", 5)
+        with self.assertRaisesRegex(signing.Stop, "已取消"):
+            signing.activate(self.folder, self.digest, target)
+        with patch("builtins.input", return_value="ENABLE EasyLink"):
+            with self.assertRaisesRegex(signing.Stop, "缺少密钥回执"):
+                signing.activate(self.folder, self.digest, target)
+            with self.assertRaisesRegex(signing.Stop, "变化"):
+                signing.activate(self.folder, self.digest, ("different", 5))
+        command.assert_not_called()
+
+    def test_end_to_end_wizard_can_resume_after_declining_activation(self):
+        target = ("maintainer", 5)
+        new, other = self.root / "new", self.root / "backup"
+        self.replace("android_signing.prepare_environment", return_value=target)
+        self.replace("android_signing.preflight", return_value=target)
+        self.replace("android_signing.password", return_value=self.secret)
+        self.replace("android_signing.separate_volumes")
+        self.replace("android_signing.fingerprint", return_value=self.digest)
+        self.replace("android_signing.signing_switch", return_value=b"true")
+        remote, commands = {}, []
+        self.replace("android_signing.metadata", side_effect=remote.copy)
+
+        def fake_gh(args, *, data=None, extra=None):
+            commands.append(args)
+            if args[:2] == ["keytool", "-genkeypair"]:
+                signing.save(new, signing.STORE, self.data)
+            elif args[:3] == ["gh", "secret", "set"]:
+                self.assertEqual((other / signing.STORE).read_bytes(), self.data)
+                self.assertNotIn(args[3], remote)
+                remote[args[3]] = "timestamp"
+            elif args[:3] == ["gh", "variable", "set"]:
+                self.assertEqual(set(remote), set(signing.NAMES))
+                self.assertEqual(args[3:], [signing.SWITCH, "--repo", "github.com/" + signing.REPO,
+                                            "--body", "true"])
+            else:
+                self.assertEqual(args, ["keytool", "-help"])
+
+        self.replace("android_signing.run", side_effect=fake_gh)
+        steps = [f'"{new}"', str(other), "CREATE EasyLink", "CHECK BACKUP", "ONLINE",
+                 "UPLOAD " + self.digest, "cancel"]
+        with patch("builtins.input", side_effect=steps), self.assertRaisesRegex(signing.Stop, "已取消"):
+            signing.setup()
+        self.assertEqual(len(remote), 5)
+        self.assertFalse(any("variable" in c for c in commands))
+        steps = [str(new), str(other), "VERIFY EasyLink", "CHECK BACKUP", "ONLINE", "ENABLE EasyLink", ""]
+        with patch("builtins.input", side_effect=steps):
+            signing.setup()
+        self.assertEqual(sum("-genkeypair" in c for c in commands), 1)
+        self.assertEqual(sum("variable" in c for c in commands), 1)
+        self.assertEqual(sum("secret" in c for c in commands), 5)
+        self.assertFalse(any("workflow" in c for c in commands))
+        logs = self.output.getvalue() + repr(commands)
+        self.assertNotIn(self.secret, logs)
+        self.assertNotIn(base64.b64encode(self.data).decode(), logs)
+
+    def test_dispatch_requires_explicit_consent_matching_target_switch_and_receipts(self):
+        target = ("maintainer", 5)
+        client = self.replace("android_signing.run")
+        gh = self.replace("android_signing.gh_get")
+        state = self.replace("android_signing.signing_switch", return_value=b"false")
+        receipt = self.replace("android_signing.receipts", return_value={})
+        authorize = self.replace("builtins.input", return_value="")
+        signing.offer_build(self.folder, self.digest, target)
+        gh.assert_not_called()
+        self.assertIn("https://github.com/EasyLinkLabs/EasyLink/actions/workflows/build.yml",
+                      self.output.getvalue())
+        authorize.return_value = "BUILD EasyLink"
+        checks = [
+            {"login": "maintainer"},
+            {"id": 5, "name": signing.ENVIRONMENT,
+             "deployment_branch_policy": {"custom_branch_policies": True}},
+            {"total_count": 1, "branch_policies": [{"name": "main", "type": "branch"}]},
+        ]
+        gh.side_effect = checks * 4
+        with self.assertRaisesRegex(signing.Stop, "开关状态"):
+            signing.offer_build(self.folder, self.digest, target)
+        state.return_value = b"true"
+        with self.assertRaisesRegex(signing.Stop, "变化"):
+            signing.offer_build(self.folder, self.digest, ("other", 5))
+        with self.assertRaisesRegex(signing.Stop, "回执不完整"):
+            signing.offer_build(self.folder, self.digest, target)
+        client.assert_not_called()
+        receipt.return_value = dict.fromkeys(signing.NAMES, "server-time")
+        signing.offer_build(self.folder, self.digest, target)
+        client.assert_called_once_with(["gh", "workflow", "run", "build.yml", "--ref", "main",
+                                        "--repo", "github.com/EasyLinkLabs/EasyLink"])
 
 
 if __name__ == "__main__":

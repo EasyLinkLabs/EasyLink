@@ -101,11 +101,11 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       })..addListener(_outputChanged);
       unawaited(_macCamera!.check());
       unawaited(_macAudio!.check());
-    } else if (!widget.phone && Platform.isWindows) {
+    } else if (!widget.phone &&
+        defaultTargetPlatform == TargetPlatform.windows) {
       _windows = WindowsCamera(_feed)..addListener(_outputChanged);
       _audio = WindowsMicrophone(_audioFeed)..addListener(_outputChanged);
-      unawaited(_windows!.check());
-      unawaited(_audio!.check());
+      _checkWindowsDevices();
     }
   }
 
@@ -164,8 +164,22 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     if (mounted) setState(() {});
   }
 
+  // Both controllers ignore checks while installing, starting, stopping or
+  // using an output. No return from Settings or a UAC prompt can start one.
+  void _checkWindowsDevices() {
+    unawaited(_windows?.check());
+    unawaited(_audio?.check());
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _windows != null &&
+        !_settingUp &&
+        !_busy &&
+        _session == null) {
+      _checkWindowsDevices();
+    }
     // A runtime permission prompt can briefly cause "inactive".
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached ||
@@ -479,11 +493,46 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         ],
         if (_windows case final windows?) ...[
           const SizedBox(height: 20),
-          CameraCard(camera: windows),
-        ],
-        if (_audio case final audio?) ...[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('会议设备设置', style: Theme.of(context).textTheme.titleLarge),
+              TextButton.icon(
+                onPressed: windows.idle && _audio!.idle
+                    ? _checkWindowsDevices
+                    : null,
+                icon: const Icon(Icons.refresh),
+                label: const Text('全部检测'),
+              ),
+            ],
+          ),
+          const Text('按需安装，配对后再开启。只传文件、看画面或试听时可跳过。'),
           const SizedBox(height: 12),
-          MicrophoneCard(microphone: audio),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final video = CameraCard(camera: windows);
+              final audio = MicrophoneCard(
+                microphone: _audio!,
+                allowInstall: !_settingUp,
+              );
+              if (constraints.maxWidth >= 580 &&
+                  MediaQuery.textScalerOf(context).scale(16) <= 20) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: video),
+                    const SizedBox(width: 12),
+                    Expanded(child: audio),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [video, const SizedBox(height: 12), audio],
+              );
+            },
+          ),
         ],
         if (_mac != null) ...[
           const SizedBox(height: 16),
