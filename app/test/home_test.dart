@@ -1,0 +1,175 @@
+import 'dart:typed_data';
+
+import 'package:easylink/device_profile.dart';
+import 'package:easylink/device_settings.dart';
+import 'package:easylink/main.dart';
+import 'package:easylink/network_help.dart';
+import 'package:easylink/transfer.dart';
+import 'package:easylink/workspace.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _Transfer extends Transfer {
+  int scans = 0, sends = 0;
+  final found = <Peer>[];
+
+  @override
+  bool get available => true;
+  @override
+  List<Peer> get peers => found;
+  @override
+  Future<void> scan() async {
+    scans++;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) async {
+    sends++;
+    lastSentTo = peer;
+    status = '发送完成，对方已接收 ${files.length} 个文件。';
+    notifyListeners();
+  }
+
+  void request() {
+    offer = Offer.fromEvent({
+      'id': '1',
+      'alias': '书房电脑',
+      'fingerprint': 'EF' * 32,
+      'files': [
+        {'name': '相册.zip', 'size': 500},
+      ],
+    });
+    notifyListeners();
+  }
+}
+
+class _Profile extends DeviceProfile {
+  int additions = 0;
+  @override
+  bool get persistent => true;
+  @override
+  String get fingerprint => 'AB' * 32;
+  @override
+  Future<bool> trust({
+    required String fingerprint,
+    required String alias,
+    required String icon,
+  }) async {
+    additions++;
+    return true;
+  }
+}
+
+void main() {
+  late _Transfer tx, rx;
+  late _Profile profile;
+  Future<void> start(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tx = _Transfer();
+    rx = _Transfer();
+    profile = _Profile();
+    tx.found.add(
+      Peer.fromEvent({
+        'alias': '书房电脑',
+        'endpoint': '192.168.1.2:1234',
+        'fingerprint': 'CD' * 32,
+        'icon': 'laptop',
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: easyTheme(Brightness.light),
+        home: FilePage(
+          sender: tx,
+          receiver: rx,
+          profile: profile,
+          pickFiles: () async => [
+            XFile.fromData(Uint8List(100), path: '/a/照片.png', name: '照片.png'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, String name) async {
+    final button = find.text(name).last;
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
+  for (final width in [320.0, 1180.0]) {
+    testWidgets('$width: discovery, approval, trust and queue retention', (
+      tester,
+    ) async {
+      await start(tester, Size(width, 840));
+      expect(tx.scans, 1);
+      expect(find.text('允许接收文件'), findsOneWidget);
+      expect(rx.receiving, isFalse);
+      if (width < 500) await tap(tester, '选择文件');
+      await tap(tester, '书房电脑');
+      expect(find.text('确认发送'), findsOneWidget);
+      expect(tx.sends, 0);
+      expect(profile.additions, 0);
+      await tap(tester, '取消');
+      await tap(tester, '书房电脑');
+      await tap(tester, '发送');
+      expect(tx.sends, 1);
+      await tap(tester, '信任此设备');
+      await tap(tester, '取消');
+      expect(profile.additions, 0);
+      await tap(tester, '信任此设备');
+      await tap(tester, '一致，添加信任');
+      expect(profile.additions, 1);
+      await tap(tester, '传输记录');
+      rx.request();
+      await tester.pumpAndSettle();
+      expect(find.text('收到文件请求'), findsOneWidget);
+      expect(find.text('接收'), findsOneWidget);
+      expect(rx.downloading, isFalse);
+      await tap(tester, '拒绝');
+      expect(find.text('照片.png'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('name validation, temporary identity and narrow layout', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DeviceSettings(profile: DeviceProfile(), editable: true),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '  ');
+    await tester.tap(find.text('保存设置'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('32 个字符'), findsOneWidget);
+    expect(find.textContaining('临时核对码'), findsOneWidget);
+    expect(find.text('移除信任'), findsNothing);
+    final tablet = find.widgetWithText(ChoiceChip, '平板');
+    await tester.tap(tablet);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(tablet).selected, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('address diagnostics explain isolation and can be refreshed', (
+    tester,
+  ) async {
+    int count = 0;
+    await tester.pumpWidget(
+      MaterialApp(home: NetworkHelp(check: () async => count++ > 0)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('未找到适合扫码'), findsOneWidget);
+    await tap(tester, '检查网络');
+    expect(find.textContaining('可用于扫码'), findsOneWidget);
+    expect(find.textContaining('禁止设备互访'), findsOneWidget);
+  });
+}

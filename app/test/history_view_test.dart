@@ -1,0 +1,149 @@
+import 'dart:io';
+
+import 'package:easylink/history.dart';
+import 'package:easylink/history_view.dart';
+import 'package:easylink/inbox.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+HistoryEntry entry({
+  bool incoming = true,
+  String peer = '手机',
+  List<HistoryFile> files = const [HistoryFile(name: '报告.pdf', size: 42)],
+  HistoryResult result = HistoryResult.completed,
+  int? total,
+}) => HistoryEntry(
+  incoming: incoming,
+  peer: peer,
+  time: DateTime(2025, 3, 6, 14, 32),
+  total: total ?? files.length,
+  result: result,
+  files: files,
+);
+
+Widget page(TransferHistory history, {bool dark = false, double scale = 1}) =>
+    MaterialApp(
+      theme: dark ? ThemeData.dark() : ThemeData.light(),
+      home: Scaffold(
+        body: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: HistoryView(history: history, embedded: true),
+        ),
+      ),
+    );
+
+Future<void> tap(WidgetTester tester, String text) async {
+  await tester.tap(find.text(text));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'empty journal updates live, direction filters and partial batches',
+    (tester) async {
+      final history = TransferHistory.memory();
+      addTearDown(history.dispose);
+      await tester.pumpWidget(page(history));
+      expect(find.text('还没有传输记录'), findsOneWidget);
+      await history.add(entry(incoming: false, peer: '桌面'));
+      await history.add(entry(result: HistoryResult.partial, total: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('来自 手机'), findsOneWidget);
+      expect(find.text('发往 桌面'), findsOneWidget);
+      expect(find.text('部分完成'), findsOneWidget);
+      expect(find.textContaining('已完成 1/3 个'), findsOneWidget);
+      expect(find.text('2025年3月6日'), findsOneWidget);
+      await tap(tester, '发送');
+      expect(find.text('来自 手机'), findsNothing);
+      expect(find.text('发往 桌面'), findsOneWidget);
+      expect(find.byType(ReceivedFileActions), findsNothing);
+      await tap(tester, '接收');
+      expect(find.text('发往 桌面'), findsNothing);
+      expect(find.text('来自 手机'), findsOneWidget);
+    },
+  );
+
+  testWidgets('cancel is harmless and clearing only removes scoped metadata', (
+    tester,
+  ) async {
+    final folder = Directory.systemTemp.createTempSync('easy-records-');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final saved = File(p.join(folder.path, '报告 (1).pdf'))
+      ..writeAsStringSync('original');
+    final history = TransferHistory.memory([
+      entry(
+        files: [HistoryFile(name: '报告 (1).pdf', path: saved.path)],
+      ),
+      entry(incoming: false, peer: '平板'),
+    ]);
+    addTearDown(history.dispose);
+    await tester.pumpWidget(page(history));
+    await tap(tester, '接收');
+    await tap(tester, '清空记录');
+    expect(find.text('清空接收记录？'), findsOneWidget);
+    expect(find.textContaining('不会删除原文件'), findsOneWidget);
+    await tap(tester, '取消');
+    expect(history.entries, hasLength(2));
+    await tap(tester, '清空记录');
+    await tap(tester, '确认清空');
+    expect(history.received, isEmpty);
+    expect(history.sent, hasLength(1));
+    await tap(tester, '全部');
+    await tap(tester, '清空记录');
+    expect(find.text('清空全部传输记录？'), findsOneWidget);
+    await tap(tester, '确认清空');
+    expect(history.entries, isEmpty);
+    expect(saved.readAsStringSync(), 'original');
+  });
+
+  testWidgets('a batch uses final paths and names, not the sender basename', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.path;
+    final first = p.join(directory, '报告.pdf');
+    final second = p.join(directory, '报告 (1).pdf');
+    final history = TransferHistory.memory([
+      entry(
+        files: [
+          HistoryFile(name: '报告.pdf', path: first),
+          HistoryFile(name: '报告 (1).pdf', path: second),
+        ],
+      ),
+    ]);
+    addTearDown(history.dispose);
+    await tester.pumpWidget(page(history));
+    await tap(tester, '查看 2 个文件');
+    expect(find.text('报告.pdf'), findsOneWidget);
+    expect(find.text('报告 (1).pdf'), findsOneWidget);
+    final actions = tester.widgetList<ReceivedFileActions>(
+      find.byType(ReceivedFileActions),
+    );
+    expect(actions.map((a) => a.path), [first, second]);
+    expect(actions.map((a) => a.expectedName), ['报告.pdf', '报告 (1).pdf']);
+  });
+
+  testWidgets(
+    'dark mode, long text, large font and narrow layout remain usable',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 800);
+      addTearDown(tester.view.reset);
+      final history = TransferHistory.memory([
+        entry(
+          peer: '设备' * 65,
+          files: const [],
+          total: 3,
+          result: HistoryResult.rejected,
+        ),
+      ]);
+      addTearDown(history.dispose);
+      await tester.pumpWidget(page(history, dark: true, scale: 2));
+      expect(find.text('已拒绝'), findsOneWidget);
+      expect(find.byType(ReceivedFileActions), findsNothing);
+      await tap(tester, '清空记录');
+      expect(find.textContaining('不会删除原文件'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

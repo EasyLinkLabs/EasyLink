@@ -1,0 +1,303 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+enum HistoryResult { completed, partial, failed, cancelled, rejected }
+
+/// Acknowledged files only. An outgoing entry never keeps a source path.
+class HistoryFile {
+  const HistoryFile({required this.name, this.path, this.size});
+
+  final String name;
+  final String? path;
+  final int? size;
+
+  Map<String, Object?> _encode() => {
+    'name': name,
+    'path': ?path,
+    'size': ?size,
+  };
+}
+
+class HistoryEntry {
+  HistoryEntry({
+    required this.incoming,
+    required this.peer,
+    required this.time,
+    required this.total,
+    required this.result,
+    List<HistoryFile> files = const [],
+  }) : files = List.unmodifiable(files);
+
+  final bool incoming;
+  final String peer;
+  final DateTime time;
+  final int total;
+  final HistoryResult result;
+  final List<HistoryFile> files;
+
+  int get completed => files.length;
+  String get title => switch (files.length) {
+    0 => '$total 个文件',
+    1 => files.first.name,
+    _ => '${files.first.name} 等 $completed 个文件',
+  };
+  String get resultLabel => switch (result) {
+    HistoryResult.completed => incoming ? '已接收' : '已发送',
+    HistoryResult.partial => '部分完成',
+    HistoryResult.failed => '未完成',
+    HistoryResult.cancelled => '已取消',
+    HistoryResult.rejected => '已拒绝',
+  };
+
+  // No job, peer, offer, progress or error event is serialized directly.
+  Map<String, Object> _encode() => {
+    'incoming': incoming,
+    'peer': peer,
+    'time': time.millisecondsSinceEpoch,
+    'total': total,
+    'result': result.name,
+    'files': [for (final file in files) file._encode()],
+  };
+
+  late final int _encodedSize = utf8.encode(jsonEncode(_encode())).length;
+
+  static final _control = RegExp(
+    r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]',
+  );
+  static final _credential = RegExp(
+    r'://|(?:token|fingerprint|password|secret|sessionid|pin)\s*[:=]|[a-f0-9]{64}|-----BEGIN ',
+    caseSensitive: false,
+  );
+
+  // Bound and revalidate local metadata as well as values loaded from disk.
+  // A history path is for display only. Opening it requires a fresh user
+  // gesture and validation by the inbox, never an automatic file operation.
+  static HistoryEntry _decode(Object? data) {
+    final map = data as Map;
+    final incoming = map['incoming'] as bool;
+    final time = DateTime.fromMillisecondsSinceEpoch(map['time'] as int);
+    final peer = (map['peer'] as String).trim();
+    final result = HistoryResult.values.byName(map['result'] as String);
+    final total = map['total'] as int;
+    final raw = map['files'] as List;
+    if (total < 1 ||
+        total > 512 ||
+        raw.length > total ||
+        time.year < 1970 ||
+        time.year > 9999 ||
+        (result == HistoryResult.completed) != (raw.length == total) ||
+        (result == HistoryResult.partial) !=
+            (raw.isNotEmpty && raw.length < total)) {
+      throw const FormatException();
+    }
+    final files = <HistoryFile>[];
+    for (final item in raw) {
+      final file = item as Map;
+      final name = file['name'] as String;
+      final size = file['size'] as int?;
+      if (name.trim().isEmpty ||
+          name.length > 512 ||
+          name == '.' ||
+          name == '..' ||
+          name.contains('/') ||
+          name.contains('\\') ||
+          _control.hasMatch(name) ||
+          name.startsWith('.easylink-part-') ||
+          (size != null && size < 0)) {
+        throw const FormatException();
+      }
+      final path = incoming ? file['path'] as String? : null;
+      final safePath =
+          path != null &&
+          path.length <= 4096 &&
+          !_control.hasMatch(path) &&
+          p.isAbsolute(path) &&
+          p.normalize(path) == path &&
+          p.basename(path) == name &&
+          !path.startsWith(r'\\') &&
+          !path.startsWith('//');
+      files.add(
+        HistoryFile(name: name, path: safePath ? path : null, size: size),
+      );
+    }
+    final safePeer =
+        peer.isNotEmpty &&
+        peer.length <= 256 &&
+        !_control.hasMatch(peer) &&
+        !_credential.hasMatch(peer);
+    return HistoryEntry(
+      incoming: incoming,
+      peer: safePeer ? peer : '附近设备',
+      time: time,
+      total: total,
+      result: result,
+      files: files,
+    );
+  }
+}
+
+/// One owner shares this log between the sending and receiving controllers.
+/// Reads, writes and clears are serialized, even during startup or shutdown.
+class TransferHistory extends ChangeNotifier {
+  TransferHistory({Future<Directory> Function()? directory})
+    : _directory = directory ?? getApplicationSupportDirectory {
+    _pending = ready = _load();
+  }
+
+  TransferHistory.memory([Iterable<HistoryEntry> initial = const []])
+    : _directory = null {
+    _items = _bounded(initial.map((e) => HistoryEntry._decode(e._encode())));
+    _loading = false;
+    _pending = ready = Future.value();
+  }
+
+  static const limitPerDirection = 50;
+  static const _maxBytes = 8 * 1024 * 1024;
+  static const _fileName = 'transfer-history-v1.json';
+  final Future<Directory> Function()? _directory;
+  late final Future<void> ready;
+  late Future<void> _pending;
+  bool _loading = true;
+  bool _disposed = false;
+  bool _readFailed = false;
+  String? _warning;
+  List<HistoryEntry> _items = const [];
+
+  Future<void> get settled => _pending;
+  bool get loading => _loading;
+  String? get warning => _warning;
+  List<HistoryEntry> get entries => _items;
+  List<HistoryEntry> get sent =>
+      List.unmodifiable(_items.where((e) => !e.incoming));
+  List<HistoryEntry> get received =>
+      List.unmodifiable(_items.where((e) => e.incoming));
+
+  static List<HistoryEntry> _bounded(Iterable<HistoryEntry> input) {
+    final kept = <HistoryEntry>[];
+    int sent = 0, received = 0, bytes = 64;
+    for (final item in input) {
+      if ((item.incoming ? received : sent) >= limitPerDirection) continue;
+      if (bytes + item._encodedSize + 1 > _maxBytes) continue;
+      bytes += item._encodedSize + 1;
+      kept.add(item);
+      if (item.incoming) {
+        received++;
+      } else {
+        sent++;
+      }
+      if (kept.length == 2 * limitPerDirection) break;
+    }
+    return List.unmodifiable(kept);
+  }
+
+  Future<File> _target() async {
+    final dir = await _directory!();
+    await dir.create(recursive: true);
+    return File(p.join(dir.path, _fileName));
+  }
+
+  Future<void> _load() async {
+    try {
+      final target = await _target();
+      final type = await FileSystemEntity.type(target.path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) return;
+      if (type != FileSystemEntityType.file) throw const FileSystemException();
+      if (await target.length() > _maxBytes) throw const FormatException();
+      final data = jsonDecode(await target.readAsString());
+      if (data is! Map || data['version'] != 1 || data['entries'] is! List) {
+        throw const FormatException();
+      }
+      final parsed = <HistoryEntry>[];
+      for (final item in (data['entries'] as List).take(
+        2 * limitPerDirection,
+      )) {
+        try {
+          parsed.add(HistoryEntry._decode(item));
+        } catch (_) {
+          _warning = '部分本机记录已损坏，已跳过。';
+        }
+      }
+      _items = _bounded(parsed);
+    } on FormatException {
+      _warning = '本机记录已损坏，将从本次传输重新记录。';
+    } catch (_) {
+      // Do not overwrite a potentially valid log after a permissions error.
+      _readFailed = true;
+      _warning = '暂时无法读取本机记录，新记录仅在本次使用期间可见。';
+    } finally {
+      _loading = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> _store(List<HistoryEntry> items) async {
+    if (_directory == null) return;
+    final target = await _target();
+    final temp = File('${target.path}.new');
+    if (await temp.exists()) await temp.delete();
+    if (items.isEmpty) {
+      final type = await FileSystemEntity.type(target.path, followLinks: false);
+      if (type != FileSystemEntityType.notFound) await target.delete();
+      return;
+    }
+    final data = jsonEncode({
+      'version': 1,
+      'entries': [for (final item in items) item._encode()],
+    });
+    await temp.create(exclusive: true);
+    try {
+      await temp.writeAsString(data, flush: true);
+      await temp.rename(target.path);
+    } finally {
+      if (await temp.exists()) await temp.delete();
+    }
+  }
+
+  Future<bool> _enqueue(Future<bool> Function() work) {
+    if (_disposed) return Future.value(false);
+    final result = _pending.then((_) async {
+      try {
+        return await work();
+      } catch (_) {
+        _warning = '无法更新本机记录。请检查剩余空间和保存权限。';
+        return false;
+      } finally {
+        if (!_disposed) notifyListeners();
+      }
+    });
+    _pending = result.then((_) {});
+    return result;
+  }
+
+  Future<bool> add(HistoryEntry entry) => _enqueue(() async {
+    final safe = HistoryEntry._decode(entry._encode());
+    _items = _bounded([safe, ..._items]);
+    if (_readFailed) return false;
+    await _store(_items);
+    _warning = null;
+    return true;
+  });
+
+  /// Clears metadata only. File payloads and the inbox are untouched.
+  Future<bool> clear({bool? incoming}) => _enqueue(() async {
+    if (_readFailed && incoming != null) return false;
+    final kept = List<HistoryEntry>.unmodifiable(
+      _items.where((item) => incoming != null && item.incoming != incoming),
+    );
+    await _store(kept);
+    _items = kept;
+    _readFailed = false;
+    _warning = null;
+    return true;
+  });
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

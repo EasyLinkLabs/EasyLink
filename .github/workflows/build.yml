@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CORE_REV: aeaa30842f97706dac5579115399207baf0f0a26
+  CORE_REV: 2575f76da82bf7572cf3fd15f20548b7a8177f63
   FLUTTER_VERSION: 3.41.9
   NDK_VERSION: 28.2.13676358
   CARGO_TERM_COLOR: always
@@ -131,7 +131,7 @@ jobs:
           $crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$crt) { throw 'Missing Visual C++ app-local runtime' }
           Copy-Item "$($crt.FullName)/*.dll" $bundle
-          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
+          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
             if (!(Test-Path "$bundle/$item" -PathType Leaf)) { throw "Missing $item" }
           }
           $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
@@ -144,7 +144,7 @@ jobs:
           $test = Join-Path $env:RUNNER_TEMP 'EasyLinkInstallTest'
           $process = Start-Process -Wait -PassThru -FilePath 'dist/EasyLink-Setup-x64.exe' -ArgumentList "/VERYSILENT /NORESTART /DIR=`"$test`""
           if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
-          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_windows.dll','data/app.so') {
+          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so') {
             if (!(Test-Path "$test/$item" -PathType Leaf)) { throw "Missing installed $item" }
           }
       # Only the final files use the public names consumed by release.yml.
@@ -305,7 +305,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: EasyLinkLabs/EasyLink-Docs
-          ref: def99abda2510ee198ab1f13c2a22bd251348cae
+          ref: ad40e86964512e0ab47a8bc4af7fb4dd7855f805
           persist-credentials: false
       - name: Verify and stage this build's Android installer
         env:

@@ -79,6 +79,10 @@ class NativeCore {
       if (handle == nullptr) throw StateError('无法启动传输服务');
       return NativeJob._(this, handle);
     } finally {
+      if (request['identity'] != null) {
+        final bytes = input.cast<Uint8>().asTypedList(input.length);
+        bytes.fillRange(0, bytes.length, 0);
+      }
       malloc.free(input);
     }
   }

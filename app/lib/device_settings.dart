@@ -1,0 +1,261 @@
+import 'package:flutter/material.dart';
+
+import 'device_profile.dart';
+import 'workspace.dart';
+
+String shortCode(String value) => [
+  for (int i = 0; i < 16; i += 4) value.substring(i, i + 4),
+].join(' ').toUpperCase();
+
+class PinText extends StatelessWidget {
+  const PinText(this.value, {super.key});
+  final String value;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: SelectableText(
+      value.replaceAllMapped(RegExp(r'.{8}'), (chunk) => '${chunk[0]} ').trim(),
+      textDirection: TextDirection.ltr,
+      style: const TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 13,
+        height: 1.5,
+      ),
+    ),
+  );
+}
+
+class DeviceSettings extends StatefulWidget {
+  const DeviceSettings({
+    super.key,
+    required this.profile,
+    required this.editable,
+  });
+  final DeviceProfile profile;
+  final bool editable;
+  @override
+  State<DeviceSettings> createState() => _DeviceSettingsState();
+}
+
+class _DeviceSettingsState extends State<DeviceSettings> {
+  late final _name = TextEditingController(text: widget.profile.alias);
+  late String _icon = widget.profile.icon;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final alias = _name.text.trim();
+    if (!DeviceProfile.validAlias(alias)) {
+      setState(() => _error = '请填写 1 到 32 个字符，去掉换行或隐藏字符。');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final saved = await widget.profile.update(alias: alias, icon: _icon);
+    if (!mounted) return;
+    if (saved) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() {
+        _saving = false;
+        _error = '未能保存，请检查本机存储空间后重试。';
+      });
+    }
+  }
+
+  Future<void> _forget(TrustedDevice device) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('移除信任？'),
+        content: Text('将不再标记「${device.alias}」。这不会删除已收到的文件。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('移除'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _saving = true);
+    final ok = await widget.profile.revoke(device.fingerprint);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (!ok) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('移除失败，请检查设备安全存储后重试。')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = widget.profile;
+    final title = Theme.of(
+      context,
+    ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold);
+    const labels = {
+      'phone': '手机',
+      'tablet': '平板',
+      'laptop': '笔记本',
+      'desktop': '台式机',
+    };
+    final editable = widget.editable && !_saving;
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('本机设置')),
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                children: [
+                  Text('附近的人会看到', style: title),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _name,
+                    enabled: editable,
+                    decoration: InputDecoration(
+                      labelText: '设备名称',
+                      hintText: '例如，我的手机',
+                      errorText: _error,
+                      errorMaxLines: 3,
+                      prefixIcon: Icon(deviceIcon(_icon)),
+                    ),
+                    onSubmitted: (_) => _save(),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final icon in DeviceProfile.icons)
+                        ChoiceChip(
+                          showCheckmark: false,
+                          selected: _icon == icon,
+                          label: Text(labels[icon]!),
+                          avatar: Icon(deviceIcon(icon), size: 18),
+                          onSelected: editable
+                              ? (_) => setState(() => _icon = icon)
+                              : null,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  if (!widget.editable)
+                    const Text('请先完成传输并关闭「允许接收文件」，再修改名称和图标。')
+                  else
+                    FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: const Text('保存设置'),
+                    ),
+                  const Divider(height: 40),
+                  Text('文件传输身份', style: title),
+                  const SizedBox(height: 8),
+                  if (!profile.persistent || profile.fingerprint == null)
+                    const Text('本机暂时无法安全保存身份。可继续用临时核对码传文件，暂不保存信任关系。')
+                  else ...[
+                    const Text('本机核对码保存在系统安全存储中。仅在可信网络中开启接收。'),
+                    const SizedBox(height: 10),
+                    Text(
+                      shortCode(profile.fingerprint!),
+                      textDirection: TextDirection.ltr,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    ExpansionTile(
+                      title: const Text('查看完整指纹'),
+                      tilePadding: EdgeInsets.zero,
+                      children: [PinText(profile.fingerprint!)],
+                    ),
+                    const SizedBox(height: 24),
+                    Text('信任的设备 · ${profile.trusted.length}', style: title),
+                    const SizedBox(height: 8),
+                    const Text('传输成功后可以手动添加。每次收发仍需确认，摄像头和麦克风需另行授权。'),
+                    for (final item in profile.trusted)
+                      ExpansionTile(
+                        key: ValueKey(item.fingerprint),
+                        tilePadding: EdgeInsets.zero,
+                        leading: Icon(deviceIcon(item.icon)),
+                        title: Text(
+                          item.alias,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          shortCode(item.fingerprint),
+                          textDirection: TextDirection.ltr,
+                        ),
+                        children: [
+                          PinText(item.fingerprint),
+                          TextButton.icon(
+                            onPressed: _saving ? null : () => _forget(item),
+                            icon: const Icon(Icons.link_off),
+                            label: const Text('移除信任'),
+                          ),
+                        ],
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool> confirmTrust(
+  BuildContext context,
+  String alias,
+  String pin,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('信任这台设备？'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(alias, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            const Text('请在对方的「本机设置」中核对指纹。仅在确认属于同一台设备后添加。'),
+            PinText(pin),
+            const Text('仅用于辨认设备。收发文件仍需确认，也不会开启相机或麦克风。'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('一致，添加信任'),
+          ),
+        ],
+      ),
+    ) ==
+    true;

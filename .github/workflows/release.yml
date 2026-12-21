@@ -62,6 +62,20 @@ jobs:
           else
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Identify the signing jobs for this build
+        if: steps.build.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_ID/jobs?per_page=100" > jobs.json
+          for platform in android windows; do
+            state=$(jq -er --arg job "sign-$platform" '
+              [.jobs[] | select(.name == $job) | .conclusion] |
+              if . == ["success"] or . == ["skipped"] then .[0]
+              else error("missing, failed or ambiguous signing job") end
+            ' jobs.json)
+            echo "${platform^^}_SIGNING=$state" >> "$GITHUB_ENV"
+          done
       - name: Download only the expected raw artifacts and verify SHA-256
         if: steps.build.outputs.publish == 'true'
         shell: bash
@@ -81,32 +95,53 @@ jobs:
             printf '%s  %s\n' "${digest#sha256:}" "$file" >> SHA256SUMS.txt
           done
           sha256sum --check SHA256SUMS.txt
+          unset GH_TOKEN
           [[ "$(head -c2 EasyLink-Setup-x64.exe)" == MZ ]]
           unzip -tqq EasyLink-Android.apk
           unzip -Z1 EasyLink-Android.apk > apk-files.txt
           for abi in arm64-v8a x86_64; do
             grep -Fx "lib/$abi/libeasylink_core.so" apk-files.txt
           done
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging EasyLink-Android.apk > badging.txt
+          package=$(grep '^package: ' badging.txt)
+          [[ "$package" == "package: name='io.easylinklabs.easylink' versionCode='${TAG#build-}' "* ]]
+          version=$(cut -d"'" -f6 <<< "$package")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          "$tools/apksigner" verify --print-certs EasyLink-Android.apk > certs.txt
+          fingerprint=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' certs.txt)
+          [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]]
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "APK_FINGERPRINT=$fingerprint" >> "$GITHUB_ENV"
       - name: Publish a complete pair as the latest release
         if: steps.build.outputs.publish == 'true'
         shell: bash
         run: |
           set -euo pipefail
+          title="EasyLink v$APP_VERSION 测试版 · $TAG"
+          android="临时测试签名，跨版本可能无法覆盖安装"
+          windows="未签名，请核对来源和校验值"
+          if [[ "$ANDROID_SIGNING" == success ]]; then android="已核验固定签名"; fi
+          if [[ "$WINDOWS_SIGNING" == success ]]; then windows="安装程序已核验发布者签名"; fi
           cat > notes.md <<NOTES
-          EasyLink 文件互传与音视频预览测试版。手机和电脑连接同一个可信局域网，接收端开启「允许接收文件」，发送端选择文件并查找设备。
+          EasyLink v$APP_VERSION 测试版。手机和电脑连到同一个可信局域网，接收端开启接收，发送端选择文件和设备。找不到对方时可试用扫码连接。
 
-          - [Android 7.0+ 下载 APK](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Android.apk) · ARM64 / x86_64
-          - [Windows x64 下载安装程序](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Setup-x64.exe)
+          - [Android 7.0+ 下载 APK](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Android.apk) · ARM64 / x86_64 · $android
+          - [Windows x64 下载安装程序](https://github.com/$GH_REPO/releases/download/$TAG/EasyLink-Setup-x64.exe) · $windows
 
-          这版支持传输进度、取消与重试、手机扫码发送、相册分享和电脑拖放。两端打开「音视频预览」，核对配对码后，可以在易连内测试手机摄像头或麦克风。请保持手机在前台。会议软件暂时不能直接选择易连作为系统输入。
+          安卓手机与电脑可在易连内预览摄像头和麦克风。请保持手机在前台。会议软件暂时不能直接选择易连作为系统输入。
 
-          签名方式见本次构建记录。默认预览版使用 Android 临时签名，Windows 安装程序默认未签名。若 Android 提示签名冲突，请核实来源并先另存应用内文件，再卸载旧版。
+          **Android 升级提醒**　签名冲突时请先把应用内的文件另存到其他位置，确认能打开再卸载旧版。若仍有文件仅保存在应用里，请勿卸载或清除数据。
+
+          APK 签名证书 SHA-256 为 \`$APK_FINGERPRINT\`。核对下载文件请使用附件 SHA256SUMS.txt。
 
           [官网](https://easylinklabs.github.io/EasyLink-Web/) · [构建记录](https://github.com/$GH_REPO/actions/runs/$BUILD_ID)
           NOTES
           if ! jq -e --arg tag "$TAG" 'any(.[]; .draft and .tag_name == $tag)' releases.json >/dev/null; then
-            gh release create "$TAG" --target "$BUILD_SHA" --title "EasyLink 文件互传与音视频预览测试版 · $TAG" --notes-file notes.md --draft
+            gh release create "$TAG" --target "$BUILD_SHA" --title "$title" --notes-file notes.md --draft
           fi
+          gh release view "$TAG" --json isDraft,targetCommitish |
+            jq -e --arg sha "$BUILD_SHA" '.isDraft and .targetCommitish == $sha'
           gh release upload "$TAG" EasyLink-Android.apk EasyLink-Setup-x64.exe SHA256SUMS.txt --clobber
           gh release view "$TAG" --json assets,isDraft,targetCommitish > draft.json
           jq -e --arg sha "$BUILD_SHA" '.isDraft and .targetCommitish == $sha and (.assets | length == 3)' draft.json
@@ -114,5 +149,5 @@ jobs:
             size=$(stat -c%s "$file")
             jq -e --arg name "$file" --argjson size "$size" 'any(.assets[]; .name == $name and .size == $size and .state == "uploaded")' draft.json
           done
-          gh release edit "$TAG" --draft=false --latest
+          gh release edit "$TAG" --title "$title" --notes-file notes.md --draft=false --latest
           echo "https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

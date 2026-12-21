@@ -25,6 +25,35 @@
 
 先验证 Android 安装包与 ARM64、x86_64 两套库，再由独立运行器用 Android SDK 的 apksigner 替换测试签名。密钥库仅在运行器私有临时文件内短暂存在。最终仅接受一个签名人，且证书指纹必须匹配。请离线备份原始密钥库和口令，后续更新保持相同签名身份。关闭此开关、改用其他签名或从预览签名首次切换时，旧包可能无法直接升级。
 
+#### 首次初始化 Android 签名
+
+仅在项目**尚无正式签名**时使用 [本地工具](tool/android_signing.py)。已有正式版本的项目应恢复原密钥库，换证会影响覆盖升级。本工具不会自动打开签名开关。
+
+1. 在自己管理的电脑上审阅工具。准备 Python 3.9+、JDK 17 的 `keytool`、密码管理器及一块加密离线盘。在本机私有目录和离线盘上各选一个尚不存在的子目录，避开 Git 仓库与云同步目录。两个目录须位于不同存储卷。工具不能判断磁盘是否物理独立，Windows 上还要检查父目录的访问权限。切勿在云开发环境、远程桌面、SSH、CI 或录屏期间操作。
+2. 用密码管理器生成并保存独立的随机口令，至少 20 位可打印 ASCII 字符，不含空格。口令与离线盘分开保管。先断网，进入仓库根目录，替换下列示例中的两个绝对路径。Windows 可用 `py -3` 替换 `python3`，路径例如 `C:\Users\me\private\release` 和 `E:\backup\release`。
+
+```sh
+python3 -I tool/android_signing.py create /private/keys/release /media/backup/release
+python3 -I tool/android_signing.py verify /media/backup/release
+```
+
+3. 按提示确认创建并输入口令。工具生成受口令保护的 `EasyLink.p12`，别名为 `easylink-release`，复制到备份目录，对两份文件分别执行本地签名请求测试并核对 `certificate.sha256`。签名请求不会发送。将公开指纹另存到可信记录，重新挂载并验证离线副本，确认指纹相同后断开离线盘。
+4. 联网后用有环境管理权限的 GitHub CLI 账号操作。先按前文设置环境，只允许 main 分支，保持仓库变量未设置或为 `false`。请其他管理员暂停编辑同一环境。确认机器上的 `gh` 来源可信，运行以下命令。
+
+```sh
+python3 -I tool/android_signing.py upload /private/keys/release
+```
+
+5. 核对登录账号、固定目标 `EasyLinkLabs/EasyLink`、环境和待写入名称，用备份记录中的指纹确认。工具只用标准输入向 `gh secret set` 提供内容，由 GitHub CLI 加密上传到环境密钥。此步会将签名材料托管给 GitHub Actions，获准运行的签名任务可解密使用。工具不会把口令、私钥或 Base64 写入命令参数、日志或回执。
+6. 全部登记后再按前文开启仓库变量并触发构建。首次启用及后续发布都要核对 Release 中的证书指纹。在测试机连续安装两次不同构建编号的固定签名版本，验证能覆盖升级且应用内文件仍能打开。首次从临时签名迁移前请按[安装说明](BUILDS.md)备份收件。
+
+**中断和恢复**
+
+- 写入离线盘失败时保留原目录。先用 `verify` 检查原件，再用 `python3 -I tool/android_signing.py backup /private/keys/release /media/backup/retry` 复制到新目录。若中断发生在生成指纹文件之前，保留原库，由维护者在本地用 `keytool -list -v -keystore /private/keys/release/EasyLink.p12` 交互核查别名和证书。确认是原件后，在缺失的 `certificate.sha256` 文件中保存该指纹的 64 位小写十六进制值，再验证。不要替换任何已有文件。
+- GitHub 返回 403、404 或无法完整检查环境时停止。请检查账号权限、组织授权、环境及分支规则。不要改用仓库级密钥或放宽部署规则。上传前逐项检查名称，成功后记录环境编号、公开指纹、名称和更新时间到本机 `uploaded.jsonl`。重试请使用原目录，工具只补上缺项。GitHub 写入接口可能覆盖同名值，不支持原子地仅新增，所以请勿并行操作。
+- 已有同名项、上传后未收到回执或远端记录变化时，工具会拒绝继续。保持开关关闭，核对审计记录和原件，切勿盲删或重新生成。若无法确认某项是否已写入，由环境管理员按上表人工核实、补齐，维护者确认身份和备份后再启用。GitHub 不提供密钥明文下载。
+- 工具的离线测试可运行 `python3 -B -m unittest discover -s tool -p test_android_signing.py`。测试使用模拟数据，拦截所有外部命令，不生成密钥，也不访问 GitHub。
+
 ### Windows 安装程序签名
 
 环境 `windows-signing`，仓库变量 `ENABLE_WINDOWS_SIGNING`。

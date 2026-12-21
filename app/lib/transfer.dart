@@ -7,19 +7,30 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import 'history.dart';
 import 'inbox.dart';
 import 'native_job.dart';
+
+export 'inbox.dart' show sizeLabel;
+
+String _deviceIcon(Event event) {
+  final icon = event['icon'];
+  if (icon is String && icon.trim().isNotEmpty) return icon.trim();
+  return event['mobile'] == true ? 'phone' : 'desktop';
+}
 
 class Peer {
   Peer.fromEvent(Event e)
     : alias = e['alias'] as String,
       endpoint = e['endpoint'] as String,
       fingerprint = e['fingerprint'] as String,
-      mobile = e['mobile'] as bool;
+      icon = _deviceIcon(e),
+      mobile = e['mobile'] == true;
 
   final String alias;
   final String endpoint;
   final String fingerprint;
+  final String icon;
   final bool mobile;
 }
 
@@ -28,6 +39,8 @@ class Offer {
     : id = e['id'] as String,
       alias = e['alias'] as String,
       fingerprint = e['fingerprint'] as String?,
+      icon = _deviceIcon(e),
+      mobile = e['mobile'] == true,
       files = [
         for (final file in e['files'] as List)
           (name: file['name'] as String, size: file['size'] as int),
@@ -36,18 +49,9 @@ class Offer {
   final String id;
   final String alias;
   final String? fingerprint;
+  final String icon;
+  final bool mobile;
   final List<({String name, int size})> files;
-}
-
-String sizeLabel(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  double size = bytes.toDouble();
-  int unit = 0;
-  while (size >= 1000 && unit < units.length - 1) {
-    size /= 1000;
-    unit++;
-  }
-  return '${size.toStringAsFixed(unit == 0 ? 0 : 1)} ${units[unit]}';
 }
 
 class TransferProgress {
@@ -56,16 +60,129 @@ class TransferProgress {
       bytes = e['bytes'] as int,
       total = e['total'] as int,
       name = e['name'] as String,
-      count = e['count'] as int;
+      count = e['count'] as int,
+      _fileSent =
+          e['phase'] == 'send' &&
+          e['fileTotal'] is int &&
+          e['fileBytes'] == e['fileTotal'];
+
   final String phase;
   final int bytes, total, count;
   final String name;
+  final bool _fileSent;
+  double? _rate;
+  bool _stalled = false;
+
   double? get fraction => total == 0 ? null : (bytes / total).clamp(0.0, 1.0);
   String get label => switch (phase) {
     'hash' => '正在检查文件',
     'receive' => '正在接收',
     _ => '正在发送',
   };
+
+  bool get stalled => _stalled;
+  bool get awaitingConfirmation =>
+      phase != 'hash' && (bytes >= total || _fileSent);
+  double? get bytesPerSecond => _stalled ? null : _rate;
+  int? get etaSeconds {
+    final rate = bytesPerSecond;
+    if (rate == null || total <= bytes) return null;
+    return ((total - bytes) / rate).ceil();
+  }
+
+  String? get speedLabel {
+    final rate = bytesPerSecond;
+    if (rate == null) return null;
+    return rate < 1 ? '不到 1 B/s' : '${sizeLabel(rate.round())}/s';
+  }
+
+  String? get etaLabel {
+    final seconds = etaSeconds;
+    if (seconds == null) return null;
+    if (seconds < 60) return '预计还需 $seconds 秒';
+    if (seconds < 3600) return '预计还需 ${(seconds / 60).ceil()} 分钟';
+    if (seconds >= 86400) return '预计还需至少 1 天';
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    return minutes == 0 ? '预计还需 $hours 小时' : '预计还需 $hours 小时 $minutes 分钟';
+  }
+
+  String? get detail {
+    if (awaitingConfirmation) {
+      return phase == 'receive' ? '正在校验并保存文件…' : '等待对方确认保存…';
+    }
+    if (stalled) return '暂时没有新进度，请检查两台设备的网络。';
+    if (speedLabel == null) return null;
+    return '$speedLabel · $etaLabel';
+  }
+}
+
+/// Whole-batch counters, sampled using a monotonic clock. Hashing, permission
+/// waits and writing the final file are not network throughput measurements.
+class TransferMeter {
+  final _samples = <({int us, int bytes})>[];
+  TransferProgress? _last;
+  static const _window = 3000000;
+  static const _minimum = 350000;
+
+  void reset() {
+    _last = null;
+    _samples.clear();
+  }
+
+  TransferProgress update(Event event, Duration now) {
+    final report = TransferProgress.fromEvent(event);
+    final us = now.inMicroseconds;
+    final last = _last;
+    if (report.phase == 'hash' || report.awaitingConfirmation) {
+      reset();
+      return report;
+    }
+    if (last != null &&
+        last.phase == report.phase &&
+        last.total == report.total &&
+        last.count == report.count &&
+        report.bytes == last.bytes &&
+        us >= _samples.last.us) {
+      report._rate = last._rate;
+      report._stalled = last.stalled || us - _samples.last.us >= _window;
+      return _last = report;
+    }
+    if (last == null ||
+        last.stalled ||
+        last.phase != report.phase ||
+        last.total != report.total ||
+        last.count != report.count ||
+        report.bytes < last.bytes ||
+        us < _samples.last.us ||
+        us - _samples.last.us >= _window) {
+      _samples.clear();
+    }
+    if (_samples.isEmpty || _samples.last.bytes != report.bytes) {
+      _samples.add((us: us, bytes: report.bytes));
+    }
+    while (_samples.length > 1 && us - _samples.first.us > _window) {
+      _samples.removeAt(0);
+    }
+    final elapsed = _samples.last.us - _samples.first.us;
+    if (elapsed >= _minimum) {
+      final bytes = report.bytes - _samples.first.bytes;
+      if (bytes > 0) report._rate = bytes * 1000000.0 / elapsed;
+    }
+    _last = report;
+    return report;
+  }
+
+  bool checkStall(Duration now) {
+    final last = _last;
+    if (last == null ||
+        last.stalled ||
+        now.inMicroseconds - _samples.last.us < _window) {
+      return false;
+    }
+    last._stalled = true;
+    return true;
+  }
 }
 
 // Preserve the exact approved order. A path may have the same basename as
@@ -104,23 +221,37 @@ class Transfer extends ChangeNotifier {
     NativeCore? core,
     Future<String?> Function()? chooseDirectory,
     String? deviceName,
+    this.icon,
+    this.identity,
+    this.history,
   }) : _core = core ?? NativeCore.load(),
        alias = deviceName ?? '易连 ${1000 + Random.secure().nextInt(9000)}',
        _chooseDirectory = chooseDirectory ?? _selectDirectory;
 
   final NativeCore? _core;
   final Future<String?> Function() _chooseDirectory;
-  final String alias;
+  String alias;
+  String? icon;
+  Event? identity;
+  final TransferHistory? history;
+  final _clock = Stopwatch();
+  final _meter = TransferMeter();
+  final _fileSizes = <int, int>{};
+  final _saved = <int, HistoryFile>{};
+  Offer? _incoming;
+  Peer? lastSentTo;
+  Offer? lastReceivedFrom;
+  String? get lastSavedPath => _lastPath;
   final _peers = <Peer>[];
   _Mode? _mode;
   NativeJob? _job;
   Timer? _ticker;
   bool _disposed = false;
   bool _choosing = false;
-  int _received = 0;
+  int get _received => _saved.length;
   String? _lastPath;
   String? _receivingId;
-  int _incomingCount = 0;
+
   String? _lastConfirmedPeer;
   SendBatch? _batch;
   SendBatch? retryBatch;
@@ -145,6 +276,12 @@ class Transfer extends ChangeNotifier {
   Future<void> scan() => _begin(_Mode.scan, '正在查找附近的设备…');
   Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) async {
     if (_disposed || !available || _mode != null || files.isEmpty) return;
+    lastSentTo = null;
+    if (files.length > 512) {
+      status = '一次最多发送 512 个文件，请分批选择。';
+      notifyListeners();
+      return;
+    }
     if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
       status = '收件码已过期，请重新扫码。';
       notifyListeners();
@@ -160,6 +297,7 @@ class Transfer extends ChangeNotifier {
   }
 
   void selectionChanged() {
+    lastSentTo = null;
     retryBatch = null;
     if (_mode == null) status = null;
   }
@@ -184,11 +322,22 @@ class Transfer extends ChangeNotifier {
   ]) async {
     if (_disposed || !available || _mode != null) return;
     _mode = mode;
+    _clock
+      ..reset()
+      ..start();
+    lastSentTo = null;
+    lastReceivedFrom = null;
+    _lastPath = null;
     if (scanning || receiving) _peers.clear();
     status = message;
     try {
       if (scanning) unawaited(_setMulticast(true));
-      _job = _core!.start({'action': mode.name, 'alias': alias, ...data});
+      _job = _core!.start({
+        'action': mode.name,
+        'alias': alias,
+        if (!scanning) ...{'icon': ?icon, 'identity': ?identity},
+        ...data,
+      });
       _ticker = Timer.periodic(
         const Duration(milliseconds: 80),
         (_) => _poll(),
@@ -212,17 +361,174 @@ class Transfer extends ChangeNotifier {
       _failed('传输组件响应异常，请重试。');
       changed = true;
     }
+    if (_meter.checkStall(_clock.elapsed)) changed = true;
     if (changed && !_disposed) notifyListeners();
   }
 
-  void _failed(String message) {
+  void _clearProgress() {
+    progress = null;
+    _meter.reset();
+  }
+
+  void _record({
+    required bool incoming,
+    required String peer,
+    required int total,
+    required List<HistoryFile> confirmed,
+    required HistoryResult fallback,
+  }) {
+    final log = history;
+    if (log == null) return;
+    final result = confirmed.length == total
+        ? HistoryResult.completed
+        : confirmed.isNotEmpty
+        ? HistoryResult.partial
+        : fallback;
+    unawaited(
+      log.add(
+        HistoryEntry(
+          incoming: incoming,
+          peer: peer,
+          time: DateTime.now(),
+          total: total,
+          result: result,
+          files: confirmed,
+        ),
+      ),
+    );
+  }
+
+  void _endSend(HistoryResult fallback) {
+    final batch = _batch;
+    if (batch == null) return;
+    _batch = null;
+    _record(
+      incoming: false,
+      peer: batch.peer.alias,
+      total: batch.files.length,
+      confirmed: [
+        for (final (index, file) in batch.files.indexed)
+          if (batch._confirmed.contains(index))
+            HistoryFile(name: file.name, size: _fileSizes[index]),
+      ],
+      fallback: fallback,
+    );
+    _fileSizes.clear();
+  }
+
+  void _endReceive(HistoryResult fallback) {
+    final current = _incoming;
+    if (current == null) return;
+    _record(
+      incoming: true,
+      peer: current.alias,
+      total: current.files.length,
+      confirmed: _saved.values.toList(),
+      fallback: fallback,
+    );
+    _incoming = null;
+    _receivingId = null;
+    cancelling = false;
+    _clearProgress();
+  }
+
+  String _savedSummary() {
+    final total = _incoming?.files.length;
+    if (_received == 0 || total == null) return '';
+    return '已保存 $_received/$total 个文件。';
+  }
+
+  void _failed(String message, {HistoryResult result = HistoryResult.failed}) {
     final batch = _batch;
     if (batch != null && !batch.complete) {
       retryBatch = batch;
-      message = '$message。对方已确认 ${batch.confirmed}/${batch.files.length} 个文件。';
+      if (batch.confirmed > 0) {
+        message =
+            '$message 对方已确认 ${batch.confirmed}/${batch.files.length} 个文件，仅需重传未确认的文件。';
+      }
+    } else if (batch != null) {
+      message = '对方已确认全部 ${batch.confirmed} 个文件，但连接已中断。请与对方核对。';
+    } else if (_incoming != null) {
+      message = '$message${_savedSummary()}';
     }
+    lastReceivedFrom = null;
     status = message;
-    _close();
+    _close(result);
+  }
+
+  // Keep raw native errors, file paths and transport URLs out of notices.
+  void _nativeFailure(Object? reason) {
+    if (scanning) return _failed('无法搜索，请检查局域网权限和网络连接。');
+    if (reason == '保存的文件传输身份无效，请检查安全存储或重新创建设备身份') {
+      return _failed('无法验证本机身份。请解锁设备，检查易连的安全存储权限后重试。');
+    }
+    if (reason == '无法创建设备证书' || reason == '无法初始化安全连接') {
+      return _failed('无法建立安全连接。请检查设备时间，重新打开易连后再试。');
+    }
+    if (reason == '设备名称无效') return _failed('设备名称无效。请修改本机名称后再试。');
+    if (receiving) return _failed('接收服务已中断。请检查网络并重新开启接收。');
+    if (reason == '已取消发送' || cancelling) {
+      return _failed('已取消发送。', result: HistoryResult.cancelled);
+    }
+    if (reason == '对方已拒绝或终止本次传输') {
+      return _failed('对方拒绝或停止了接收。请与对方确认后再发送。', result: HistoryResult.rejected);
+    }
+    final message = switch (reason) {
+      '等待对方确认超时，请重新发送' => '等待接收确认超时。请让对方打开接收页面后重试。',
+      '发送超时，请检查网络连接' => '发送超时。请检查两台设备的网络，核对对方已收到的文件后再重试。',
+      '对方正在接收其他文件，请稍后重试' => '对方正在接收其他文件，请稍后重试。',
+      '对方要求输入 PIN，当前版本暂不支持' => '对方要求输入 PIN，当前版本暂不支持。请让对方使用易链接收。',
+      '请求过于频繁，请稍后重试' => '请求过于频繁，请稍后再试。',
+      '文件名无效' || '文件名不适用于其他系统，请重命名后再试' => '文件名不适用于接收设备，请重命名后重新选择。',
+      '只支持普通文件' || '只支持普通文件，请勿选择文件夹或链接' => '请只选择普通文件，不要选择文件夹或快捷方式。',
+      '无法访问所选文件' ||
+      '无法打开所选文件，请检查读取权限' ||
+      '无法读取文件信息' ||
+      '无法重新读取所选文件' => '无法读取文件。请确认文件仍在原处并允许易连读取，再重新选择。',
+      '文件读取失败或已更改，请重新选择' || '文件校验失败，请重新选择并发送' => '文件可能已更改。请重新选择文件后发送。',
+      '设备校验码无效' || '对方设备指纹无效，请重新搜索' => '无法核对接收设备。请重新查找设备或重新扫码。',
+      '所选文件过大' => '所选文件过大，请分批发送。',
+      String text when text.startsWith('对方只接收了 ') => '对方只接受了部分文件。',
+      _ => '发送中断。请确认两台设备仍在同一网络，并重新核对接收设备和文件。',
+    };
+    _failed(message);
+  }
+
+  void _receiveFailure(Event event) {
+    final id = event['id'];
+    final active = downloading && id == _receivingId;
+    if (!active && id != offer?.id) return;
+    if (offer?.id == id) offer = null;
+    final message = event['message'];
+    final cancelled = message == '发送方已取消' || message == '已取消接收' || cancelling;
+    if (event['code'] == 'insufficient_space') {
+      final shortfall =
+          (event['required'] as int) - (event['available'] as int);
+      status = '还差 ${sizeLabel(shortfall)} 空间。请清理空间或更换保存位置，再让对方重发。';
+    } else {
+      status = switch (message) {
+        '发送方已取消' || '发送方已撤回请求' => '发送方已取消传输。',
+        '已取消接收' => '已取消接收。',
+        '已拒绝接收' => '已拒绝接收。',
+        '无法检查所选文件夹的剩余空间，请重新选择' ||
+        '无法在接收文件夹中创建临时文件' ||
+        '无法写入文件，请确认剩余空间' ||
+        '无法保存文件，请确认剩余空间' ||
+        '无法保存文件' ||
+        '无法保存到所选文件夹，请检查权限和剩余空间' => '无法保存文件。请检查文件夹权限和剩余空间，再让对方重发。',
+        '文件名过长或包含无效字符' || '无效文件名' => '文件名不合适，请让对方重命名后再发。',
+        '同名文件过多，请选择其他文件夹' => '同名文件过多，请更换保存位置后让对方重发。',
+        '文件校验失败，请重新发送' ||
+        '收到的数据超过声明大小' ||
+        '文件接收不完整' => '文件未通过完整性检查，未保存该文件。请让对方重新发送。',
+        '等待文件超时' || '接收文件超时' || '接收请求已过期' => '接收超时。请保持两台设备在线，再让对方重发。',
+        _ => '接收中断。请检查两台设备的网络，再让对方重发未收到的文件。',
+      };
+    }
+    if (active) {
+      status = '$status${_savedSummary()}';
+      _endReceive(cancelled ? HistoryResult.cancelled : HistoryResult.failed);
+    }
   }
 
   void _update(Event e) {
@@ -239,34 +545,57 @@ class Transfer extends ChangeNotifier {
           _peers.add(peer);
         }
       case 'offer':
+        if (downloading) return;
         offer = Offer.fromEvent(e);
-        _received = 0;
+        lastReceivedFrom = null;
+        _saved.clear();
         _lastPath = null;
         status = '请核对文件后决定是否接收。';
       case 'progress':
         if (!cancelling &&
             (sending || downloading && e['id'] == _receivingId)) {
-          progress = TransferProgress.fromEvent(e);
+          if (e case {'index': int index, 'fileTotal': int size} when sending) {
+            if (index >= 0 && index < _batch!.files.length && size >= 0) {
+              _fileSizes[index] = size;
+            }
+          }
+          progress = _meter.update(e, _clock.elapsed);
           status = '${progress!.label} · ${progress!.name}';
         }
       case 'waiting':
-        progress = null;
-        status = '等待 ${_batch!.peer.alias} 确认接收…';
+        _clearProgress();
+        if (!cancelling) status = '等待 ${_batch!.peer.alias} 确认接收…';
       case 'sending':
+        if (cancelling) return;
+        if (progress?.awaitingConfirmation == true) _clearProgress();
         status = '正在发送 ${e['name']}';
       case 'sent':
         _batch!.acknowledge(e['index'] as int);
-        status = '对方已确认 ${_batch!.confirmed} 个文件';
+        if (_batch!.complete || progress?.awaitingConfirmation == true) {
+          _clearProgress();
+        }
+        if (!cancelling) status = '对方已确认 ${_batch!.confirmed} 个文件';
       case 'received':
-        if (e['id'] != _receivingId) return;
-        _received++;
-        _lastPath = e['path'] as String;
-        status = '已保存 ${p.basename(_lastPath!)}';
+        if (!downloading || e['id'] != _receivingId) return;
+        final index = e['index'] as int;
+        final item = _incoming!.files[index];
+        if (_saved.containsKey(index)) return;
+        final path = e['path'] as String;
+        _saved[index] = HistoryFile(
+          name: p.basename(path),
+          path: path,
+          size: item.size,
+        );
+        _lastPath = path;
+        if (!cancelling) status = '已保存 ${p.basename(path)}';
       case 'done':
-        if (e['id'] != _receivingId) return;
-        _receivingId = null;
-        cancelling = false;
-        progress = null;
+        if (!downloading || e['id'] != _receivingId) return;
+        if (_received != _incoming!.files.length) {
+          _receiveFailure({'id': _receivingId, 'message': '部分文件未收到'});
+          return;
+        }
+        lastReceivedFrom = _incoming;
+        _endReceive(HistoryResult.completed);
         status = Platform.isAndroid
             ? '已收到 $_received 个文件。点「收件箱」即可打开或另存。'
             : Platform.isIOS
@@ -275,30 +604,16 @@ class Transfer extends ChangeNotifier {
             ? '已保存到 $_lastPath'
             : '已收到 $_received 个文件，保存在 $savedDirectory';
       case 'error':
-        final active = e['id'] == _receivingId;
-        if (e['id'] == offer?.id) offer = null;
-        if (active) {
-          _receivingId = null;
-          progress = null;
-          cancelling = false;
-        }
-        if (e['code'] == 'insufficient_space') {
-          final shortfall = (e['required'] as int) - (e['available'] as int);
-          status = '还差 ${sizeLabel(shortfall)} 空间。请清理空间或更换保存位置，再让对方重发。';
-        } else {
-          status = e['message'] as String;
-          if (active && _received > 0) {
-            status = '$status。已保存 $_received/$_incomingCount 个文件。';
-          }
-        }
+        _receiveFailure(e);
       case 'failed':
-        _failed(scanning ? '无法搜索，请检查局域网权限和网络连接。' : e['message'] as String);
+        _nativeFailure(e['message']);
       case 'finished':
         if (sending) {
           if (!_batch!.complete) {
-            _failed('部分文件未获接收确认');
+            _failed('部分文件未获接收确认。请与对方核对后重试。');
             return;
           }
+          lastSentTo = _batch!.peer;
           _lastConfirmedPeer = _batch!.peer.fingerprint;
           status = '发送完成，对方已接收 ${_batch!.confirmed} 个文件。';
         } else if (scanning) {
@@ -344,7 +659,8 @@ class Transfer extends ChangeNotifier {
     offer = null;
     if (ok == true && directory != null) {
       _receivingId = current.id;
-      _incomingCount = current.files.length;
+      _incoming = current;
+      _clearProgress();
     }
     status = ok != true
         ? '请求已失效，请重新发送。'
@@ -358,6 +674,7 @@ class Transfer extends ChangeNotifier {
     if (cancelling || (!sending && !downloading)) return;
     if (_job?.command({'action': 'cancel', 'id': ?_receivingId}) == true) {
       cancelling = true;
+      _clearProgress();
       status = '正在取消…';
       notifyListeners();
     } else {
@@ -370,13 +687,17 @@ class Transfer extends ChangeNotifier {
       cancelTransfer();
       return;
     }
+    lastReceivedFrom = null;
     status = scanning ? null : '已停止接收。';
     _close();
     notifyListeners();
   }
 
-  void _close() {
+  void _close([HistoryResult fallback = HistoryResult.cancelled]) {
     _ticker?.cancel();
+    _clock.stop();
+    _endSend(fallback);
+    _endReceive(fallback);
     _job?.close();
     _job = null;
     if (scanning) unawaited(_setMulticast(false));
@@ -384,10 +705,9 @@ class Transfer extends ChangeNotifier {
     fingerprint = null;
     listeningPort = null;
     offer = null;
-    progress = null;
+    _clearProgress();
     cancelling = false;
     _receivingId = null;
-    _batch = null;
   }
 
   @override

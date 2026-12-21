@@ -1,6 +1,6 @@
 # EasyLink 客户端
 
-此目录包含 Flutter 工程。调试版可加载配套的 [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core/tree/aeaa30842f97706dac5579115399207baf0f0a26)。未加载时仍可操作本地文件清单，不会显示虚构设备或发送成功提示。
+此目录包含 Flutter 工程。调试版可加载配套的 [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core/tree/2575f76da82bf7572cf3fd15f20548b7a8177f63)。未加载时仍可操作本地文件清单，不会显示虚构设备或发送成功提示。
 
 ## 开发
 
@@ -13,7 +13,7 @@ flutter test
 flutter run --debug
 ```
 
-默认测试包含文件清单、系统分享、进度和重试、收件码校验、预览配对与权限、断连清理及共享时的收件界面。没有提供原生库路径时，跨语言传输测试会跳过。
+默认测试包含设备名与指纹信任、安全存储异常回退、窄屏与桌面交互、传输记录与清理、速度估算与停滞提示、文件清单、系统分享、进度和重试、收件码校验、预览配对与权限、断连清理及共享时的收件界面。没有提供原生库路径时，跨语言传输测试会跳过。
 
 ## Linux 本机联调
 

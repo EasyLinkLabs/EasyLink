@@ -3,12 +3,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'device_profile.dart';
+import 'device_settings.dart';
+import 'history.dart';
+import 'history_view.dart';
 import 'inbox.dart';
+import 'network_help.dart';
+import 'workspace.dart';
 import 'media.dart';
 import 'pairing.dart';
 import 'shared_files.dart';
@@ -24,14 +29,6 @@ class EasyLinkApp extends StatelessWidget {
   const EasyLinkApp({super.key, required this.pickFiles});
   final FilePicker pickFiles;
 
-  ThemeData _theme(Brightness brightness) {
-    final colors = ColorScheme.fromSeed(
-      seedColor: const Color(0xff086557),
-      brightness: brightness,
-    );
-    return ThemeData(colorScheme: colors, useMaterial3: true);
-  }
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -39,15 +36,25 @@ class EasyLinkApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN')],
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
+      theme: easyTheme(Brightness.light),
+      darkTheme: easyTheme(Brightness.dark),
       home: FilePage(pickFiles: pickFiles),
     );
   }
 }
 
 class FilePage extends StatefulWidget {
-  const FilePage({super.key, required this.pickFiles});
+  const FilePage({
+    super.key,
+    required this.pickFiles,
+    this.sender,
+    this.receiver,
+    this.profile,
+  });
+  // The page owns and disposes its controllers, including test fixtures.
+  final Transfer? sender;
+  final Transfer? receiver;
+  final DeviceProfile? profile;
   final FilePicker pickFiles;
 
   @override
@@ -59,8 +66,87 @@ class _FilePageState extends State<FilePage> {
 
   final _share = SharedFiles();
   final _bookmarks = <String, Uint8List>{};
-  final _transfer = Transfer();
-  late final _receiver = Transfer(deviceName: _transfer.alias);
+  late final _profile = widget.profile ?? DeviceProfile();
+  late final _history = Platform.isLinux
+      ? TransferHistory.memory()
+      : TransferHistory();
+  late final _transfer = widget.sender ?? Transfer(history: _history);
+  late final _receiver = widget.receiver ?? Transfer(history: _history);
+  Section _section = Section.files;
+  bool _discovery = false;
+  bool _hasScanned = false;
+  String? _hiddenTx;
+  String? _hiddenRx;
+
+  void _applyProfile() {
+    for (final t in [_transfer, _receiver]) {
+      t
+        ..alias = _profile.alias
+        ..icon = _profile.icon
+        ..identity = _profile.identity;
+    }
+  }
+
+  Future<void> _initialize() async {
+    await _profile.initialize();
+    if (!mounted) return;
+    setState(_applyProfile);
+    if (_transfer.available && !_transfer.sending && !_hasScanned) _search();
+  }
+
+  void _search() {
+    if (!_transfer.available || _transfer.sending || _transfer.scanning) return;
+    _hasScanned = true;
+    _discovery = _transfer.retryBatch == null;
+    _hiddenTx = null;
+    unawaited(_transfer.scan());
+  }
+
+  Future<void> _settings() async {
+    if (!_profile.ready || _preview) return;
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DeviceSettings(
+          profile: _profile,
+          editable: !_receiver.receiving && !_locked && !_accepting,
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(_applyProfile);
+      if (changed == true) _notify('已更新本机名称和图标。');
+    }
+  }
+
+  Future<void> _trust(String name, String icon, String pin) async {
+    if (!await confirmTrust(context, name, pin) || !mounted) return;
+    final ok = await _profile.trust(alias: name, icon: icon, fingerprint: pin);
+    if (!mounted) return;
+    setState(_applyProfile);
+    _notify(ok ? '已添加信任，可在本机设置中移除。' : '未能保存，请检查设备名称和系统安全存储。');
+  }
+
+  void _select(Section section) {
+    if (section == Section.preview) {
+      if (!_profile.ready ||
+          _busy ||
+          _confirming ||
+          _accepting ||
+          _receiver.offer != null) {
+        _notify('请先完成当前操作，再进入音视频预览。');
+        return;
+      }
+      setState(() {
+        _section = Section.files;
+        _preview = true;
+      });
+      return;
+    }
+    setState(() => _section = section);
+    if (section == Section.files && _scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   bool _busy = false;
   bool _hover = false;
   bool _confirming = false;
@@ -132,13 +218,17 @@ class _FilePageState extends State<FilePage> {
       }
     }
     if (!mounted) return;
+    if (_files.isNotEmpty) {
+      _section = Section.files;
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    }
     _transfer.selectionChanged();
     if (failed > 0) _notify('有 $failed 项未加入。请选择可读取的普通文件，每次最多 512 个。');
     if (start &&
         _files.isNotEmpty &&
         _transfer.available &&
         _transfer.peers.isEmpty) {
-      unawaited(_transfer.scan());
+      _search();
     }
   }
 
@@ -175,6 +265,7 @@ class _FilePageState extends State<FilePage> {
   void initState() {
     super.initState();
     _transfer.addListener(_changed);
+    unawaited(_initialize());
     _receiver.addListener(_changed);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _share.start(onFiles: _import, onError: _notify);
@@ -188,6 +279,8 @@ class _FilePageState extends State<FilePage> {
     _transfer.dispose();
     _receiver.removeListener(_changed);
     _receiver.dispose();
+    _profile.dispose();
+    _history.dispose();
     _release(_files.keys.toList());
     _share.dispose();
     super.dispose();
@@ -195,9 +288,11 @@ class _FilePageState extends State<FilePage> {
 
   void _changed() {
     final offer = _receiver.offer;
-    if (offer != null && offer != _lastOffer && _scroll.hasClients) {
+    if (offer != null && offer != _lastOffer) {
+      _section = Section.files;
+      _hiddenRx = null;
       // Keep the decision visible even from the bottom of a narrow screen.
-      _scroll.jumpTo(0);
+      if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     _lastOffer = offer;
     setState(() {});
@@ -217,7 +312,7 @@ class _FilePageState extends State<FilePage> {
     DateTime? expiresAt,
     List<XFile>? retry,
   }) async {
-    if (_locked || _files.isEmpty) return;
+    if (!_profile.ready || _locked || _files.isEmpty) return;
     if (_transfer.scanning) _transfer.stop();
     final files = retry ?? _files.values.map((item) => item.file).toList();
     final size = files.fold<int>(0, (sum, f) => sum + _files[f.path]!.bytes);
@@ -234,12 +329,13 @@ class _FilePageState extends State<FilePage> {
             children: [
               Text(peer.alias, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 10),
+              if (_changedPin(peer.alias, peer.fingerprint)) _pinWarning(),
               if (expiresAt == null) ...[
                 const Text('与对方屏幕上的收件核对码比一比。四组都相同再发送。'),
                 ReceiverCheck(peer.fingerprint),
               ] else ...[
                 const Text('已核验二维码和设备指纹。请确认下方文件和收件设备。'),
-                _Fingerprint(peer.fingerprint),
+                PinText(peer.fingerprint),
               ],
               const Divider(height: 24),
               if (retry != null)
@@ -269,11 +365,13 @@ class _FilePageState extends State<FilePage> {
       return;
     }
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    _hiddenTx = null;
+    _discovery = false;
     await _transfer.send(peer, files, expiresAt: expiresAt);
   }
 
   Future<void> _scanCode() async {
-    if (_locked || _files.isEmpty) return;
+    if (!_profile.ready || _locked || _files.isEmpty) return;
     if (_transfer.scanning) _transfer.stop();
     final match = await scanReceiveCode(context);
     if (mounted && match != null) {
@@ -282,7 +380,7 @@ class _FilePageState extends State<FilePage> {
   }
 
   Future<void> _invitePhone([SendBatch? retry]) async {
-    if (_locked || _files.isEmpty) return;
+    if (!_profile.ready || _locked || _files.isEmpty) return;
     if (_transfer.scanning) _transfer.stop();
     final match = await invitePhone(context, _transfer.alias);
     if (!mounted || match == null) return;
@@ -303,19 +401,19 @@ class _FilePageState extends State<FilePage> {
     _notify('已连接 $name。请在电脑上确认发送，随后在这里核对文件。');
   }
 
-  Future<void> _openFolder(String directory) async {
-    try {
-      if (await launchUrl(
-        Uri.directory(directory),
-        mode: LaunchMode.externalApplication,
-      )) {
-        return;
-      }
-    } on Exception {
-      // The selectable path remains available on systems without a handler.
-    }
-    if (mounted) _notify('无法打开文件夹，请复制保存位置后在文件管理器中打开。');
-  }
+  bool _changedPin(String name, String? pin) =>
+      !_profile.isTrusted(pin) && _profile.trusted.any((d) => d.alias == name);
+
+  Widget _pinWarning() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Text(
+      '发现同名设备，但指纹与信任记录不同。请重新核对，无法确认时请取消。',
+      style: TextStyle(
+        fontWeight: FontWeight.w600,
+        color: Theme.of(context).colorScheme.error,
+      ),
+    ),
+  );
 
   Future<void> _accept(Offer offer) async {
     if (_accepting || offer != _receiver.offer) return;
@@ -342,114 +440,95 @@ class _FilePageState extends State<FilePage> {
   }
 
   Widget _fileView(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final offer = _receiver.offer;
+    if (_preview) return _filesBody(context);
+    return Workspace(
+      sections: [
+        Section.files,
+        if (Platform.isAndroid || Platform.isIOS) Section.inbox,
+        Section.history,
+        if (supportsMediaPreview) Section.preview,
+      ],
+      current: _section,
+      onSelect: _select,
+      onSettings: _profile.ready ? _settings : null,
+      profile: _profile,
+      hasRequest: _receiver.offer != null,
+      child: switch (_section) {
+        Section.inbox => InboxView(
+          embedded: true,
+          latestPath: _receiver.downloading ? null : _receiver.lastSavedPath,
+        ),
+        Section.history => HistoryView(history: _history, embedded: true),
+        _ => _filesBody(context),
+      },
+    );
+  }
 
-    return Scaffold(
-      backgroundColor: colors.surfaceContainerLow,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1032),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 760;
-                return ListView(
-                  controller: _scroll,
-                  padding: EdgeInsets.all(wide ? 28 : 16),
-                  children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      runSpacing: 8,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Image.asset(
-                              'assets/brand/easylink.png',
-                              width: 42,
-                              height: 42,
-                              excludeFromSemantics: true,
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'EasyLink',
-                                  style: theme.textTheme.headlineSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                        letterSpacing: -1,
-                                      ),
-                                ),
-                              ),
-                            ),
-                          ],
+  Widget _filesBody(BuildContext context) {
+    final offer = _receiver.offer;
+    final canTransfer = _transfer.available;
+    final selected = _files.isNotEmpty;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 750;
+            return ListView(
+              controller: _scroll,
+              padding: EdgeInsets.all(wide ? 24 : 14),
+              children: [
+                if (wide && !_preview) ...[
+                  Text(
+                    '文件互传',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
+                if (offer != null) _incoming(offer),
+                if (_receiver.status != null &&
+                    offer == null &&
+                    _receiver.status != _hiddenRx &&
+                    _receiver.status != '已停止接收。')
+                  _status(_receiver),
+                if (_transfer.status != null &&
+                    !_discovery &&
+                    _transfer.status != _hiddenTx)
+                  _status(_transfer),
+                if (wide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 6,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_dropArea(), _selection()],
                         ),
-                        if (supportsMediaPreview && !_preview)
-                          OutlinedButton.icon(
-                            onPressed:
-                                _busy ||
-                                    _confirming ||
-                                    _accepting ||
-                                    offer != null
-                                ? null
-                                : () => setState(() => _preview = true),
-                            icon: const Icon(Icons.videocam_outlined),
-                            label: const Text('音视频预览'),
-                          )
-                        else
-                          Text(
-                            '易连 · 文件互传',
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: colors.primary,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '本机 · ${_transfer.alias}　仅在可信局域网内使用',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    if (offer != null) _incoming(offer),
-                    if (_receiver.status != null && offer == null)
-                      _status(_receiver),
-                    if (_transfer.status != null) _status(_transfer),
-                    if (wide)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 5,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _receive(),
-                                if (_transfer.available) _devices(),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 18),
-                          Expanded(flex: 6, child: _dropArea()),
-                        ],
-                      )
-                    else ...[
-                      if (_transfer.available) _receive(),
-                      _dropArea(),
-                      if (_transfer.available) _devices() else _receive(),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_receive(), if (canTransfer) _devices()],
+                        ),
+                      ),
                     ],
-                  ],
-                );
-              },
-            ),
-          ),
+                  )
+                else ...[
+                  _dropArea(),
+                  if (!selected && canTransfer) _receive(),
+                  if (canTransfer) _devices(),
+                  _selection(),
+                  if (selected || !canTransfer) _receive(),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -458,16 +537,54 @@ class _FilePageState extends State<FilePage> {
   Widget _status(Transfer tx) {
     final progress = tx.progress;
     final batch = tx.retryBatch;
-    final dir = tx.savedDirectory;
+    final peer = tx.lastSentTo;
+    final sender = tx.lastReceivedFrom;
+    final pin = peer?.fingerprint ?? sender?.fingerprint;
+    final saved = tx.lastSavedPath;
+    final success = peer != null || sender != null;
     final active = tx.downloading || tx.sending;
     return _Panel(
-      tint: Theme.of(context).colorScheme.secondaryContainer,
+      tint: success ? Theme.of(context).colorScheme.primaryContainer : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(liveRegion: true, child: SelectableText(tx.status!)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (success) ...[
+                Icon(
+                  Icons.check_circle_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Semantics(
+                  liveRegion: !active,
+                  child: SelectableText(tx.status!),
+                ),
+              ),
+              if (!active && batch == null)
+                IconButton(
+                  tooltip: '收起提示',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 19),
+                  onPressed: () => setState(() {
+                    if (tx == _transfer) {
+                      _hiddenTx = tx.status;
+                    } else {
+                      _hiddenRx = tx.status;
+                    }
+                  }),
+                ),
+            ],
+          ),
           if (progress != null) ...[
             const SizedBox(height: 12),
+            if (progress.detail case final detail?) ...[
+              Text(detail),
+              const SizedBox(height: 8),
+            ],
             LinearProgressIndicator(
               value: progress.fraction,
               semanticsLabel: progress.label,
@@ -507,12 +624,35 @@ class _FilePageState extends State<FilePage> {
                   icon: const Icon(Icons.qr_code_scanner),
                   label: Text(_desktop ? '让手机重新扫码，重传未确认文件' : '重新扫码并重传未确认文件'),
                 ),
-              if (_desktop && dir != null && !active)
+              if (saved != null && !active && tx.completedFiles == 1)
+                ReceivedFileActions(path: saved),
+              if (saved != null &&
+                  !active &&
+                  tx.completedFiles > 1 &&
+                  !_preview)
                 TextButton.icon(
-                  onPressed: () => _openFolder(dir),
-                  icon: const Icon(Icons.folder_open_outlined),
-                  label: const Text('打开所在文件夹'),
+                  onPressed: () => _select(Section.history),
+                  icon: const Icon(Icons.history),
+                  label: const Text('查看已收文件'),
                 ),
+              if (success &&
+                  pin != null &&
+                  _profile.persistent &&
+                  pin != _profile.fingerprint)
+                _profile.isTrusted(pin)
+                    ? const Chip(
+                        avatar: Icon(Icons.verified_user_outlined),
+                        label: Text('已信任的设备'),
+                      )
+                    : TextButton.icon(
+                        onPressed: () => _trust(
+                          peer?.alias ?? sender!.alias,
+                          peer?.icon ?? sender!.icon,
+                          pin,
+                        ),
+                        icon: const Icon(Icons.add_moderator_outlined),
+                        label: const Text('信任此设备'),
+                      ),
             ],
           ),
         ],
@@ -535,120 +675,98 @@ class _FilePageState extends State<FilePage> {
   }
 
   Widget _dropArea() {
-    if (!_desktop) return _selection();
+    if (!_desktop) return _sendSurface();
     return DropTarget(
       enable: !_locked && ModalRoute.of(context)?.isCurrent == true,
       onDragEntered: (_) => setState(() => _hover = true),
       onDragExited: (_) => setState(() => _hover = false),
       onDragDone: (details) => _import(details.files),
-      child: _selection(),
+      child: _sendSurface(),
     );
   }
 
   Widget _selection() {
-    final theme = Theme.of(context);
     final files = _files.values.toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Panel(
-          tint: _hover
-              ? theme.colorScheme.tertiaryContainer
-              : theme.colorScheme.primaryContainer,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    if (files.isEmpty) {
+      if (_transfer.available) return const SizedBox.shrink();
+      return const Padding(
+        padding: EdgeInsets.only(bottom: 12),
+        child: Text('尚未选择文件', textAlign: TextAlign.center),
+      );
+    }
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              const _Heading(Icons.upload_file_rounded, '发送文件'),
-              const SizedBox(height: 10),
-              Text(
-                !_transfer.available
-                    ? '当前可在本机整理照片和文档。'
-                    : _hover
-                    ? '松开鼠标添加文件'
-                    : _desktop
-                    ? '把文件拖到这里，或点下方按钮选择。'
-                    : '先选文件，再从附近设备中选择接收方。',
-              ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: _locked ? null : _pick,
-                icon: const Icon(Icons.add_rounded),
-                label: Text(
-                  _busy
-                      ? '正在读取…'
-                      : files.isEmpty
-                      ? '选择文件'
-                      : '继续添加',
+              Expanded(
+                child: Text(
+                  '文件清单',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
+              ),
+              TextButton(
+                onPressed: _locked ? null : () => _remove(_files.keys.toList()),
+                child: const Text('清空列表'),
               ),
             ],
           ),
-        ),
-        if (files.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              '尚未选择文件',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          )
-        else
-          _Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        '已选 ${files.length} 个文件 · ${sizeLabel(_total)}',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _locked
-                          ? null
-                          : () => _remove(_files.keys.toList()),
-                      child: const Text('清空列表'),
-                    ),
-                  ],
+          _BoundedList(
+            count: files.length,
+            itemBuilder: (context, index) {
+              final item = files[index];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  Icons.insert_drive_file_outlined,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
-                _BoundedList(
-                  count: files.length,
-                  itemBuilder: (context, index) {
-                    final item = files[index];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.insert_drive_file_outlined),
-                      title: Text(
-                        item.file.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(sizeLabel(item.bytes)),
-                      trailing: IconButton(
-                        tooltip: '移除 ${item.file.name}',
-                        onPressed: _locked
-                            ? null
-                            : () => _remove([item.file.path]),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    );
-                  },
+                title: Text(
+                  item.file.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ],
-            ),
+                subtitle: Text(sizeLabel(item.bytes)),
+                trailing: IconButton(
+                  tooltip: '移除 ${item.file.name}',
+                  onPressed: _locked ? null : () => _remove([item.file.path]),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              );
+            },
           ),
-      ],
+        ],
+      ),
     );
   }
 
+  Widget _sendSurface() => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: SendSurface(
+      hover: _hover,
+      selected: _files.isNotEmpty,
+      description: _hover
+          ? '松开鼠标添加文件'
+          : _files.isNotEmpty
+          ? '已选 ${_files.length} 个文件 · ${sizeLabel(_total)}'
+          : !_transfer.available
+          ? '当前可在本机整理照片和文档。'
+          : _desktop
+          ? '拖入文件，或点下方按钮选择。'
+          : '先选文件，再点附近的设备。',
+      onPick: _locked ? null : _pick,
+      action: _busy
+          ? '正在读取…'
+          : _files.isEmpty
+          ? '选择文件'
+          : '继续添加',
+    ),
+  );
+
   Widget _receive() {
     final fingerprint = _receiver.fingerprint;
+
     if (!_receiver.available) {
       return const _Panel(
         child: Column(
@@ -673,7 +791,9 @@ class _FilePageState extends State<FilePage> {
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
             subtitle: Text(
-              !on
+              !_profile.ready
+                  ? '正在准备本机身份…'
+                  : !on
                   ? '开启后，附近设备可以找到你'
                   : fingerprint == null
                   ? '正在开启接收…'
@@ -682,17 +802,22 @@ class _FilePageState extends State<FilePage> {
                   : '已开启，每次收件都需要你同意。',
             ),
             value: on,
-            onChanged: _accepting || _receiver.downloading
+            onChanged:
+                !_profile.ready ||
+                    _accepting ||
+                    _receiver.downloading ||
+                    _receiver.offer != null
                 ? null
                 : (enabled) {
                     if (enabled) {
+                      _hiddenRx = null;
                       _receiver.listen();
                     } else {
                       _receiver.stop();
                     }
                   },
           ),
-          if (Platform.isAndroid) const AndroidInbox(),
+
           if (fingerprint != null) ...[
             const Divider(height: 20),
             const Text('收件核对码 · 让发送方核对这四组字符'),
@@ -718,35 +843,88 @@ class _FilePageState extends State<FilePage> {
     );
   }
 
+  Future<void> _diagnose() async {
+    final retry = await showDialog<bool>(
+      context: context,
+      builder: (_) => const NetworkHelp(),
+    );
+    if (retry == true && mounted && !_locked) {
+      if (_transfer.scanning) _transfer.stop();
+      _search();
+    }
+  }
+
+  Future<void> _choosePeer(Peer peer) async {
+    if (_files.isEmpty) await _pick();
+    if (!mounted || _files.isEmpty || _section != Section.files) return;
+    await _confirm(peer);
+  }
+
   Widget _devices() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final peers = _transfer.peers
-        .where((p) => p.fingerprint != _receiver.fingerprint)
+        .where(
+          (p) =>
+              p.fingerprint != _receiver.fingerprint &&
+              p.fingerprint != _profile.fingerprint,
+        )
         .toList();
-    final canSend = !_locked && _files.isNotEmpty;
+    final canSend = _profile.ready && !_locked;
+    final searching = _transfer.scanning;
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _Heading(Icons.devices_rounded, '附近设备'),
-          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Expanded(child: _Heading(Icons.devices_rounded, '附近设备')),
+              IconButton(
+                tooltip: searching ? '停止查找' : '重新查找',
+                onPressed: _locked
+                    ? null
+                    : searching
+                    ? _transfer.stop
+                    : _search,
+                icon: Icon(
+                  searching
+                      ? Icons.stop_circle_outlined
+                      : Icons.refresh_rounded,
+                ),
+              ),
+            ],
+          ),
+          if (searching) ...[
+            const LinearProgressIndicator(semanticsLabel: '正在查找'),
+            const SizedBox(height: 12),
+          ],
           Text(
             peers.isEmpty
-                ? '请连接同一局域网，在对方设备上开启接收。'
+                ? searching
+                      ? '正在查找，请在对方设备上开启接收。'
+                      : _discovery && _transfer.status != null
+                      ? _transfer.status!
+                      : '在同一个 Wi-Fi 或热点下，让对方打开易连并允许接收。'
                 : _files.isEmpty
-                ? '选好文件后再点设备名称。'
-                : '点设备名称，核对指纹后发送。',
+                ? '也可以先点设备，再选择文件。'
+                : '点设备名称，核对后发送。',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
           ),
           if (peers.isNotEmpty)
             _BoundedList(
               count: peers.length,
               itemBuilder: (context, index) {
                 final peer = peers[index];
+                final known = _profile.isTrusted(peer.fingerprint);
+                final changed = _changedPin(peer.alias, peer.fingerprint);
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    peer.mobile
-                        ? Icons.phone_android_rounded
-                        : Icons.computer_rounded,
+                  leading: CircleAvatar(
+                    backgroundColor: colors.primaryContainer,
+                    foregroundColor: colors.primary,
+                    child: Icon(deviceIcon(peer.icon)),
                   ),
                   title: Text(
                     peer.alias,
@@ -754,47 +932,39 @@ class _FilePageState extends State<FilePage> {
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    '收件核对码 ${ReceiverCheck.code(peer.fingerprint)}',
+                    changed
+                        ? '同名设备，指纹不同'
+                        : '${known ? "已保存的指纹 · 连接时验证" : "收件核对码"}\n${shortCode(peer.fingerprint)}',
+                    style: changed ? TextStyle(color: colors.error) : null,
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: canSend
+                      ? const Icon(Icons.chevron_right_rounded)
+                      : null,
                   enabled: canSend,
-                  onTap: canSend ? () => _confirm(peer) : null,
+                  onTap: canSend ? () => _choosePeer(peer) : null,
                 );
               },
             ),
-          const SizedBox(height: 12),
-          if (_transfer.scanning) ...[
-            const LinearProgressIndicator(semanticsLabel: '正在查找'),
-            TextButton(onPressed: _transfer.stop, child: const Text('停止查找')),
-          ] else
-            OutlinedButton.icon(
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: _locked ? null : _transfer.scan,
-              label: Text(peers.isEmpty ? '查找设备' : '重新查找'),
-            ),
-          if (_desktop && !_preview && _files.isNotEmpty)
-            TextButton.icon(
-              onPressed: canSend ? () => _invitePhone() : null,
-              icon: const Icon(Icons.qr_code),
-              label: const Text('让手机扫码接收'),
-            ),
-          if (canScanReceiveCode && !_preview)
-            TextButton.icon(
-              onPressed: canSend ? _scanCode : null,
-              icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('扫码发送'),
-            ),
-          if (!_transfer.scanning && peers.isEmpty)
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: const Text('找不到设备？'),
-              children: [
-                Text(
-                  '检查局域网访问权限，并确认对方开启了接收。访客网络可能禁止互访，请换用普通 Wi-Fi 或热点。'
-                  '${canScanReceiveCode && !_preview ? "选好文件后，也可以扫描对方的收件码。" : ""}',
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (_desktop && !_preview && _files.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: canSend ? () => _invitePhone() : null,
+                  icon: const Icon(Icons.qr_code),
+                  label: const Text('让手机扫码接收'),
                 ),
-              ],
-            ),
+              if (canScanReceiveCode && !_preview && _files.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: canSend ? _scanCode : null,
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('扫码发送'),
+                ),
+              TextButton(onPressed: _diagnose, child: const Text('找不到设备？')),
+            ],
+          ),
         ],
       ),
     );
@@ -818,8 +988,22 @@ class _FilePageState extends State<FilePage> {
           ),
           const SizedBox(height: 8),
           if (fingerprint != null) ...[
-            const Text('发送方提供的指纹，仅接收来自可信设备的文件。'),
-            _Fingerprint(fingerprint),
+            if (_profile.isTrusted(fingerprint))
+              const Text('指纹与已信任的设备一致，请核对文件。')
+            else if (_changedPin(offer.alias, fingerprint))
+              _pinWarning()
+            else
+              const Text('请确认认识对方，再接收文件。'),
+            Text(
+              '发送方核对码  ${shortCode(fingerprint)}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('查看完整指纹'),
+              children: [PinText(fingerprint)],
+            ),
           ] else
             const Text('对方未提供设备指纹，请仅接收来自可信设备的文件。'),
           _BoundedList(
@@ -869,8 +1053,8 @@ class _Panel extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 16),
     child: Material(
       color: tint ?? Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(24),
-      child: Padding(padding: const EdgeInsets.all(18), child: child),
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(padding: const EdgeInsets.all(16), child: child),
     ),
   );
 }
@@ -901,9 +1085,7 @@ class _Heading extends StatelessWidget {
 class ReceiverCheck extends StatelessWidget {
   const ReceiverCheck(this.value, {super.key});
   final String value;
-  static String code(String value) => [
-    for (int i = 0; i < 16; i += 4) value.substring(i, i + 4),
-  ].join(' ').toUpperCase();
+  static String code(String value) => shortCode(value);
 
   @override
   Widget build(BuildContext context) => Column(
@@ -927,26 +1109,9 @@ class ReceiverCheck extends StatelessWidget {
         dense: true,
         tilePadding: EdgeInsets.zero,
         title: const Text('查看完整指纹'),
-        children: [_Fingerprint(value)],
+        children: [PinText(value)],
       ),
     ],
-  );
-}
-
-class _Fingerprint extends StatelessWidget {
-  const _Fingerprint(this.value);
-  final String value;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: SelectableText(
-      value.replaceAllMapped(RegExp(r'.{8}'), (chunk) => '${chunk[0]} ').trim(),
-      style: const TextStyle(
-        fontFamily: 'monospace',
-        fontSize: 13,
-        height: 1.5,
-      ),
-    ),
   );
 }
 
