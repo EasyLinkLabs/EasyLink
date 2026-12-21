@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'language.dart';
+import 'screen_awake.dart';
 import 'strings.dart';
 import 'device_profile.dart';
 import 'device_settings.dart';
@@ -275,7 +276,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (_locked) return;
     setState(() => _busy = true);
     try {
-      final selected = await (Platform.isIOS
+      final selected = await (Platform.isAndroid
+          ? _share.pickAndroid()
+          : Platform.isIOS
           ? _share.pickOnIOS(context, widget.pickFiles)
           : widget.pickFiles());
       if (mounted) await _addFiles(selected);
@@ -428,6 +431,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _fileScreen.set(false);
     _scroll.dispose();
     _transfer.removeListener(_changed);
     _transfer.dispose();
@@ -440,7 +444,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  final _fileScreen = ScreenAwake();
   void _changed() {
+    _fileScreen.set(_transfer.sending || _receiver.downloading);
     final offer = _receiver.offer;
     if (offer != null && offer != _lastOffer) {
       _section = Section.files;

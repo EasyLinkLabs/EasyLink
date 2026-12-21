@@ -26,6 +26,7 @@ internal class ShareBridge(
     private val pending = ArrayDeque<Intent>()
     private val folder = File(context.cacheDir, "shares/${UUID.randomUUID()}")
     private val imported = mutableSetOf<String>() // worker only
+    private val external = mutableSetOf<String>() // subset from ACTION_SEND
     private var overflow = false
     private var closed = false
 
@@ -42,7 +43,7 @@ internal class ShareBridge(
                 "take" -> {
                     val intent = pending.pollFirst()
                     when {
-                        intent != null -> background(result) { importBatch(intent) }
+                        intent != null -> background(result) { importBatch(uris(intent)) }
                         overflow -> {
                             overflow = false
                             result.error("busy", null, null)
@@ -52,7 +53,10 @@ internal class ShareBridge(
                 }
                 "release" -> background(result) {
                     (call.arguments as? List<*>)?.filterIsInstance<String>()?.forEach { path ->
-                        if (imported.remove(path)) File(path).delete()
+                        if (imported.remove(path)) {
+                            external.remove(path)
+                            File(path).delete()
+                        }
                     }
                     null
                 }
@@ -102,14 +106,27 @@ internal class ShareBridge(
         return List(clip.itemCount) { requireNotNull(clip.getItemAt(it).uri) }
     }
 
-    private fun importBatch(intent: Intent): List<String> {
-        val sources = uris(intent)
+    // Document picker results may contain both data and ClipData. Process once,
+    // returning paths only. External ACTION_SEND keeps its stricter limits.
+    fun pick(intent: Intent, reply: MethodChannel.Result) = background(reply) {
+        val clip = intent.clipData
+        val sources = if (clip != null && clip.itemCount > 0) {
+            if (clip.itemCount > 512) throw ShareRejected("too_many")
+            List(clip.itemCount) { requireNotNull(clip.getItemAt(it).uri) }.distinct()
+        } else listOfNotNull(intent.data)
+        importBatch(sources, picked = true)
+    }
+
+    private fun importBatch(sources: List<Uri>, picked: Boolean = false): List<String> {
         require(sources.isNotEmpty())
-        if (imported.size + sources.size > MAX_FILES) throw ShareRejected("too_many")
+        if (imported.size + sources.size > 512 ||
+            (!picked && external.size + sources.size > MAX_FILES)) {
+            throw ShareRejected("too_many")
+        }
         check(folder.mkdirs() || folder.isDirectory)
         val batch = mutableListOf<String>()
         try {
-            var budget = MAX_BYTES - imported.sumOf { File(it).length() }
+            var budget = if (picked) Long.MAX_VALUE else MAX_BYTES - external.sumOf { File(it).length() }
             for (uri in sources) {
                 // Never let an external Intent read a file through this app's
                 // own privileges, even if it supplies an EXTRA_STREAM directly.
@@ -137,6 +154,7 @@ internal class ShareBridge(
             batch.forEach { File(it).delete() }
             throw e
         }
+        if (!picked) external.addAll(batch)
         imported.addAll(batch)
         return batch
     }

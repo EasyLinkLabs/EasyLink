@@ -20,6 +20,11 @@ import UIKit
     let settings = FlutterMethodChannel(name: "io.easylinklabs.easylink/settings",
         binaryMessenger: engineBridge.applicationRegistrar.messenger())
     settings.setMethodCallHandler { call, reply in
+      if call.method == "keepScreenOn" {
+        UIApplication.shared.isIdleTimerDisabled = (call.arguments as? Bool) == true
+        reply(nil)
+        return
+      }
       guard call.method == "open" else { reply(FlutterMethodNotImplemented); return }
       guard let url = URL(string: UIApplication.openSettingsURLString) else {
         reply(FlutterError(code: "unavailable", message: nil, details: nil))

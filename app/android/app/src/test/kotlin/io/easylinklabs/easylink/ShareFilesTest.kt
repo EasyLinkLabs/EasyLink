@@ -14,6 +14,28 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ShareFilesTest {
+    @Test fun largeDocumentUsesBoundedReadsEvenWithoutSizeMetadata() {
+        val size = 96L * 1024 * 1024 + 7
+        var remaining = size
+        var written = 0L
+        val source = object : java.io.InputStream() {
+            override fun read(): Int = error("unexpected single-byte read")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                assertTrue(b.size <= 64 * 1024)
+                if (remaining == 0L) return -1
+                val n = minOf(remaining, len.toLong()).toInt()
+                remaining -= n
+                return n
+            }
+        }
+        val sink = object : java.io.OutputStream() {
+            override fun write(b: Int) = error("unexpected single-byte write")
+            override fun write(b: ByteArray, off: Int, len: Int) { written += len }
+        }
+        assertEquals(size, copyBounded(source, sink, Long.MAX_VALUE, size))
+        assertEquals(size, written)
+    }
+
     @get:Rule val temp = TemporaryFolder()
 
     @Test fun sanitizesExternalNamesAndDoesNotOverwrite() {

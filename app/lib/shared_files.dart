@@ -48,6 +48,31 @@ class SharedFiles with WidgetsBindingObserver {
     _schedule();
   }
 
+  Future<List<XFile>> pickAndroid() async {
+    const files = MethodChannel('io.easylinklabs.easylink/files');
+    try {
+      final paths = await files.invokeListMethod<String>('pick');
+      if (paths == null || paths.isEmpty) return [];
+      if (!_valid(paths)) throw const FormatException();
+      _owned.addAll(paths);
+      if (!_active) {
+        release(paths);
+        return [];
+      }
+      return paths.map(XFile.new).toList();
+    } on PlatformException catch (e) {
+      if (_active) {
+        _onError(switch (e.code) {
+          'space' => tr('设备剩余空间不足，请清理空间后再试。'),
+          'too_many' => tr('最多选择 512 个文件。'),
+          'busy' => tr('请先完成当前的文件操作。'),
+          _ => tr('无法打开文件选择器，请重试。'),
+        });
+      }
+      return [];
+    }
+  }
+
   /// PHPicker grants access to just the selected items. Files uses the normal
   /// document picker, which imports a copy outside the shared cache.
   Future<List<XFile>> pickOnIOS(

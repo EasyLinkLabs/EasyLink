@@ -12,6 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import kotlin.concurrent.thread
 
+private const val PICK_REQUEST = 0x454E
 private const val EXPORT_REQUEST = 0x454C
 private const val APK_REQUEST = 0x454D
 private class Export(val source: File, val reply: MethodChannel.Result, val apkVersion: String? = null) {
@@ -26,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private var filesChannel: MethodChannel? = null
     private var updatesChannel: MethodChannel? = null
     private var settingsChannel: MethodChannel? = null
+    private var pendingPick: MethodChannel.Result? = null
     private var pendingExport: Export? = null
 
     private var shares: ShareBridge? = null
@@ -75,6 +77,12 @@ class MainActivity : FlutterActivity() {
         ).also { bridge ->
             bridge.setMethodCallHandler { call, reply ->
                 when (call.method) {
+                    "pick" -> pickDocuments(reply)
+                    "keepScreenOn" -> {
+                        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        if (call.arguments == true) window.addFlags(flag) else window.clearFlags(flag)
+                        reply.success(null)
+                    }
                     "export" -> exportFile(call.arguments as? String, reply)
                     "open" -> openFile(call.arguments as? String, reply)
                     else -> reply.notImplemented()
@@ -171,7 +179,35 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun pickDocuments(reply: MethodChannel.Result) {
+        if (pendingPick != null) return reply.error("busy", null, null)
+        pendingPick = reply
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, PICK_REQUEST)
+        } catch (_: Exception) {
+            pendingPick = null
+            reply.error("unavailable", null, null)
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == PICK_REQUEST) {
+            val reply = pendingPick ?: return
+            pendingPick = null
+            val importer = shares
+            when {
+                resultCode == RESULT_CANCELED -> reply.success(null)
+                resultCode != RESULT_OK || data == null || importer == null ->
+                    reply.error("unreadable", null, null)
+                else -> importer.pick(data, reply)
+            }
+            return
+        }
         if (requestCode != EXPORT_REQUEST && requestCode != APK_REQUEST) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -261,6 +297,9 @@ class MainActivity : FlutterActivity() {
         updatesChannel = null
         filesChannel?.setMethodCallHandler(null)
         filesChannel = null
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        pendingPick?.error("detached", null, null)
+        pendingPick = null
         pendingExport?.reply?.error("detached", "Activity closed", null)
         pendingExport = null
         super.cleanUpFlutterEngine(flutterEngine)

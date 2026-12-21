@@ -21,6 +21,8 @@ Starting with v0.8.3, the app follows your system language. Chinese locales use 
 
 ## Send your first file
 
+On Android, selected files are copied to temporary app storage in 64 KiB chunks. Leave enough space for the selected files. The mobile app keeps the screen awake during foreground transfers and Android camera or microphone sharing. Manually locking the phone can interrupt transfers and stops sharing.
+
 1. Connect both devices to the same trusted network. Keep EasyLink open on both.
 2. On the receiving device, turn on **Allow incoming files**.
 3. On the sender, choose **Select files**, pick a photo and tap the receiving device.

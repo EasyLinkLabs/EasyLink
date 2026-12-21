@@ -1,5 +1,6 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "最多选择 512 个文件。": "Select up to 512 files.",
   "卸载组件？": "Uninstall camera?",
   "更新或修复摄像头？": "Update or repair camera?",
   "安装虚拟摄像头？": "Install virtual camera?",

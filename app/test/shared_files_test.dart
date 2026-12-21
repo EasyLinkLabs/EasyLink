@@ -53,6 +53,32 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
   });
 
+  testWidgets(
+    'Android picker releases cached paths and reports insufficient space',
+    (tester) async {
+      const files = MethodChannel('io.easylinklabs.easylink/files');
+      take = () async => null;
+      start();
+      await tester.pump();
+      var calls = 0;
+      messenger.setMockMethodCallHandler(files, (call) async {
+        expect(call.method, 'pick');
+        if (++calls == 1) return ['/cache/test.apk'];
+        if (calls == 2) return null;
+        throw PlatformException(code: 'space');
+      });
+      final paths = await shares.pickAndroid();
+      expect(paths.single.path, '/cache/test.apk');
+      shares.release([paths.single.path, '/original.apk']);
+      expect(await shares.pickAndroid(), isEmpty);
+      expect(errors, isEmpty);
+      expect(await shares.pickAndroid(), isEmpty);
+      expect(errors.single, contains('空间不足'));
+      expect(released, ['/cache/test.apk']);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   final mobile = TargetPlatformVariant(<TargetPlatform>{
     TargetPlatform.android,
     TargetPlatform.iOS,

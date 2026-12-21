@@ -1,3 +1,4 @@
+import 'screen_awake.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -195,7 +196,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     if (_busy) _reset();
   }
 
+  final _mediaScreen = ScreenAwake();
   void _clean() {
+    _mediaScreen.set(false);
     _attempt++;
     unawaited(_windows?.stop());
     unawaited(_audio?.stop());
@@ -294,6 +297,11 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   }
 
   void _refresh() {
+    _mediaScreen.set(
+      widget.phone &&
+          (_session?.active == true ||
+              _session?.phase == PreviewPhase.connecting),
+    );
     _audio?.reconcile();
     _windows?.reconcile();
     _macAudio?.reconcile();
