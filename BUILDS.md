@@ -72,6 +72,13 @@ Get-FileHash -Algorithm SHA256 .\EasyLink-Android.apk
 - 需要补发时，在 Actions 里选择 Publish EasyLink installers，输入仍有产物的成功构建的运行 ID（构建记录 URL 的末尾数字）。已公开的相同或更高构建编号不会被覆盖。若需要重新打包，请发起一次新构建。Actions 原始产物保留 30 天，Release 附件独立保存。
 - [Windows 生命周期测试](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/windows.yml)额外检查真实窗口、同版本覆盖安装与卸载。[Android 模拟器测试](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/workflows/android.yml)在独立临时主机使用公开 APK。真机间的文件收发、硬件与系统权限仍需单独验收。
 
+### 发布草稿创建失败时
+
+如果 `Publish EasyLink installers` 已核对产物，在创建草稿时收到 HTTP 403，先确认工作流保留 `contents: write` 且组织允许发布。检查构建期间是否有其他工作流变更。不要把旧构建附到新的 main 提交上，也不要移动已有标签。
+
+1. 在构建记录中核对仓库、分支 main、成功状态、运行编号 N 和完整提交 SHA。若相同或更高编号已公开，停止补发。
+2. 有发布权限的维护者可以为该 SHA 建立 `build-N` 标签，使用相同的 SHA 作为目标创建空的发布草稿。已有同名标签或草稿时先核对目标。若不一致，停止并排查。此时保留上一个 Latest。
+3. 重新运行失败的发布任务。它会重新验证本次构建、检查草稿目标、上传并核对三份附件，全部完成后再公开。最后从官网两处按钮下载，核对版本与 SHA-256。无需向工作流添加个人令牌。
 
 ## 签名和 Apple 构建
 
