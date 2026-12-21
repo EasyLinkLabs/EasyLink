@@ -86,6 +86,6 @@ Get-FileHash -Algorithm SHA256 .\EasyLink-Android.apk
 
 [Apple 构建](.github/workflows/apple.yml)与官网两个安装包相互独立。macOS 临时签名应用、iPhone 未签名应用和模拟器应用仅用于开发验证，保留 14 天。iPhone 真机需要匹配的开发团队、共享容器和描述文件。分发 Mac 应用还需 Developer ID 和公证。详见 [Apple 构建步骤](NATIVE.md)。
 
-v0.6 增加了苹果平台的开发测试。iPhone 端支持在易连内选择照片、接收后预览、另存和分享，Mac 端可在 Finder 定位收件。Mac 系统设备需要签名扩展和独立的音频组件。Actions 的临时签名包不包含可启用的系统扩展和音频驱动，官网不提供这类开发包的安装入口。
+v0.6 增加了苹果平台的开发测试。iPhone 端支持在易连内选择照片、接收后预览、另存和分享，Mac 端可在 Finder 定位收件。Mac 系统设备需要签名扩展和独立的音频组件。Actions 的临时签名包不包含可启用的系统扩展和音频驱动，[官网苹果专区](https://easylinklabs.github.io/EasyLink-Web/#apple)提供 Mac 临时签名 ZIP 和需开发者签名的 iOS IPA。
 
 [苹果设备使用指南](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/apple.md) · [Apple 双向传输检查](.github/workflows/apple-transfer.yml) · [开发者签名与公证](SIGNING.md)
