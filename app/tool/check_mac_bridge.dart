@@ -28,7 +28,7 @@ Future<void> main() async {
     );
     for (final kind in MacKind.values) {
       check(
-        await devices.status(kind) == MacDevice.unsigned,
+        await devices.installation(kind) == MacDevice.unsigned,
         'ad hoc host denies ${kind.name} activation',
       );
       check(

@@ -297,7 +297,7 @@ void main() {
       expect(start, findsOneWidget);
       expect(plugin.commands, isEmpty);
       await tester.tap(start);
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(output.live, isTrue);
       output.dispose();
       await tester.pump(const Duration(seconds: 3));
