@@ -4,7 +4,9 @@
 
 [**官网下载**](https://easylinklabs.github.io/EasyLink-Web/) · [安卓 APK](https://github.com/EasyLinkLabs/EasyLink/releases/latest/download/EasyLink-Android.apk) · [Windows x64 安装程序](https://easylinklabs.github.io/EasyLink-Web/#windows) · [安装和升级须知](BUILDS.md)
 
-**目前公开的是 Android 和 Windows 测试版。** 安卓 v0.8.0 仍使用临时签名，Windows 安装程序未做发布者签名。升级前请把安卓收件箱中的重要文件另存到应用以外。旧版如果另存失败且没有副本，请勿卸载或清除数据。请保留原文件，不要因安装提示关闭系统安全防护。
+[隐私政策 · Privacy policy](https://easylinklabs.github.io/EasyLink-Web/privacy.html) · [代码签名政策 · Code signing policy](https://easylinklabs.github.io/EasyLink-Web/code-signing.html)
+
+**目前公开的是 Android 和 Windows 测试版。** 安卓从 v0.8.1 起使用固定签名，Windows 安装程序未做发布者签名。升级前请把安卓收件箱中的重要文件另存到应用以外。旧版如果另存失败且没有副本，请勿卸载或清除数据。请保留原文件，不要因安装提示关闭系统安全防护。
 
 | 想做什么 | 当前进展 |
 | --- | --- |
@@ -18,7 +20,7 @@
 
 - Windows 安装时可勾选「启动易连时打开会议设备设置」。也可从开始菜单打开 **EasyLink Meeting Setup**，或在易连里点「音视频预览」。打开后只检测状态，配对、采集和安装都需要你主动操作。
 - 摄像头可安装或修复。麦克风首次配置会先征求同意，再从厂商官网下载标准版 VB-CABLE 并检查文件与发布者。请在系统和原厂界面确认安装。仅传文件和试听可以跳过这些步骤。
-- Android 固定签名由维护者通过[设置向导](SIGNING.md#首次初始化-android-签名)启用。未配置前官网保留 v0.8.0 的 APK，Windows 可单独提供预览版。从临时签名切换到固定签名需要先另存收件，签名不一致无法直接覆盖安装。
+- Android 已在 v0.8.1 build-20 启用[固定签名](SIGNING.md)。从临时签名切换到固定签名需要先另存收件，签名不一致无法直接覆盖安装。
 
 ## v0.8 测试版
 
