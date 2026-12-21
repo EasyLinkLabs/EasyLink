@@ -49,6 +49,30 @@ Widget _app(Listenable controller, Widget Function() card) => MaterialApp(
 );
 
 void main() {
+  test('native pair_missing is actionable and blocks routing', () {
+    expect(
+      MicrophoneDevice.parse('pair_missing'),
+      MicrophoneDevice.pairMissing,
+    );
+  });
+  test('native port_type is actionable and blocks routing', () {
+    expect(MicrophoneDevice.parse('port_type'), MicrophoneDevice.portType);
+  });
+  test('native port_name is actionable and blocks routing', () {
+    expect(MicrophoneDevice.parse('port_name'), MicrophoneDevice.portName);
+  });
+  test('native driver_catalog is actionable and blocks routing', () {
+    expect(
+      MicrophoneDevice.parse('driver_catalog'),
+      MicrophoneDevice.driverCatalog,
+    );
+  });
+  test('native driver_identity is actionable and blocks routing', () {
+    expect(
+      MicrophoneDevice.parse('driver_identity'),
+      MicrophoneDevice.driverIdentity,
+    );
+  });
   testWidgets(
     'incomplete camera repair requires a trusted package and confirmation',
     (tester) async {

@@ -10,6 +10,11 @@ typedef MicrophoneFeed = ({MicrophoneSource source, bool muted, int muteEpoch});
 enum MicrophoneDevice {
   ready,
   missing,
+  driverIdentity,
+  driverCatalog,
+  portName,
+  portType,
+  pairMissing,
   incompatible,
   ambiguous,
   defaultOutput,
@@ -22,6 +27,11 @@ enum MicrophoneDevice {
   static MicrophoneDevice parse(String? response) => switch (response) {
     'ready' => ready,
     'missing' => missing,
+    'driver_identity' => driverIdentity,
+    'driver_catalog' => driverCatalog,
+    'port_name' => portName,
+    'port_type' => portType,
+    'pair_missing' => pairMissing,
     'incompatible' => incompatible,
     'ambiguous' => ambiguous,
     'default_output' => defaultOutput,

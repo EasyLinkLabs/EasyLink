@@ -172,6 +172,14 @@ class MicrophoneCard extends StatelessWidget {
       MicrophoneDevice.missing when allowed != null =>
         '请先结束共享，回到「会议设备设置」安装 VB-CABLE 标准版。仅试听可跳过。',
       MicrophoneDevice.missing => '会议收音需安装第三方 VB-CABLE 标准版，完成后要重启电脑。',
+      MicrophoneDevice.driverIdentity =>
+        '无法确认标准版 VB-CABLE 的设备身份或版本。请确认使用标准版并重启电脑后重新检测。',
+      MicrophoneDevice.driverCatalog =>
+        '无法核验 VB-CABLE 驱动签名目录。请核对驱动来源，保留 Windows 安全设置。',
+      MicrophoneDevice.portName => '检测到无法识别的 VB-CABLE 端口。请核对标准版端口名称。',
+      MicrophoneDevice.portType => 'CABLE Input 的类型不是扬声器。请核对标准版播放设备。',
+      MicrophoneDevice.pairMissing =>
+        '缺少配套端口。请在播放中启用 CABLE Input，在录制中启用 CABLE Output。',
       MicrophoneDevice.incompatible =>
         '未识别到配套的 CABLE Input 和 CABLE Output。请检查标准版设备是否都已启用。',
       MicrophoneDevice.ambiguous => '检测到多组虚拟音频设备。请保留一组已启用的标准版 VB-CABLE 后重新检测。',
@@ -273,6 +281,11 @@ class MicrophoneCard extends StatelessWidget {
                   children: [
                     if (switch (state.device) {
                       MicrophoneDevice.defaultOutput ||
+                      MicrophoneDevice.driverIdentity ||
+                      MicrophoneDevice.driverCatalog ||
+                      MicrophoneDevice.portName ||
+                      MicrophoneDevice.portType ||
+                      MicrophoneDevice.pairMissing ||
                       MicrophoneDevice.incompatible ||
                       MicrophoneDevice.ambiguous ||
                       MicrophoneDevice.format ||
