@@ -1,4 +1,4 @@
-# Android 和 Windows 安装包签名
+# 安装包签名和平台分发
 
 默认提供 Android 临时测试签名和未签名的 Windows x64 安装程序。无需创建环境、填写密钥或等待签名审批。Android 预览签名可能随构建更换，签名不同时请先另存应用内文件，再卸载旧版本。
 
@@ -88,3 +88,51 @@ v0.5 仅在用户自行安装 [VB-Audio 官方标准版 VB-CABLE](https://vb-aud
 - 文件的 Base64 值应为单行，不能附带 PEM 标记。Base64 不提供保密性。请在受信任的本地设备上编码并直接保存到环境密钥，注意 GitHub Actions 单个密钥的 48 KB 上限。
 - 两个指纹都使用对应公开证书 DER 的 SHA-256 摘要，填写 64 个十六进制字符，去除空格与冒号。不要填写私钥库文件或安装包的摘要。
 - 独立检查发布包时，可运行 `apksigner verify --print-certs EasyLink-Android.apk` 或 PowerShell 的 `Get-AuthenticodeSignature .\EasyLink-Setup-x64.exe`。请与维护者保管的可信证书信息对照，勿使用短期保留的 `staging-*` 中间产物分发。
+
+## v0.6 的 Mac 签名、摄像头和麦克风
+
+[Apple 编译工作流](.github/workflows/apple.yml) 没有发布签名权限。它只打包临时签名的 Mac 应用、未签名的 iPhone 真机应用和模拟器应用。只有准备好 Apple Developer 团队、证书、描述文件、公证和真实系统验收环境后，才能分发对应平台的安装包。
+
+### 维护者在 Mac 上构建
+
+使用独立构建目录与同一团队的 **Developer ID Application** 和 **Developer ID Installer** 身份，私钥保留在构建机钥匙串内。不要将证书、私钥、描述文件或公证凭据放进仓库。配置以下两份 Developer ID 分发描述文件。
+
+| 目标 | Bundle ID | 必需能力 |
+| --- | --- | --- |
+| Mac 宿主 | `io.easylinklabs.easylink` | System Extension 安装权限和团队 App Group |
+| 设备扩展 | `io.easylinklabs.easylink.Camera` | 与宿主相同的 App Group |
+
+此处的 Mac App Group 是 `TEAM_ID.io.easylinklabs.easylink`。iPhone 的主程序和分享扩展使用单独的 `group.io.easylinklabs.easylink`，要由同一 Apple 开发团队配置。iOS 测试与正式分发遵循 Xcode、TestFlight 或 App Store 签名流程。
+
+从[平台构建说明](NATIVE.md)生成 Mac 通用 Release 应用，确认同级目录的 EasyLink-Drivers 仓库已检出 `apple.yml` 中的 `MAC_DRIVERS_REV` 提交，且 macos 目录无本地改动。脚本使用环境变量 `TEAM_ID`、`APPLICATION_IDENTITY`、`INSTALLER_IDENTITY`，以及操作员提供的文件路径。需要 Xcode、Python 3、CMake 3.24 及以上。输出目录需为新目录。
+
+```sh
+bash tool/mac_package.sh \
+  app/build/macos/Build/Products/Release/easylink.app \
+  "$HOST_PROFILE" "$EXTENSION_PROFILE" "$OUTPUT"
+```
+
+脚本检查宿主描述文件、团队、App Group、扩展权限、过期时间及架构。它在隔离目录签署扩展、嵌套框架与主应用，并生成单独的 EasyLinkMicrophone.pkg。原始应用保持不变，脚本不会安装组件或上传构建。签名产物仍需公证，不能直接作为公开安装包。
+
+### 公证和发布检查
+
+仅在授权的发布机上，使用已配置的 notarytool 钥匙串配置提交应用 ZIP 和独立组件。逐项确认返回 Accepted，审核公证日志。以下命令需要有效的公证配置。
+
+```sh
+set -e
+cd "$OUTPUT"
+xcrun notarytool submit EasyLink-Mac-notary.zip --keychain-profile "$NOTARY_PROFILE" --wait
+xcrun notarytool submit EasyLinkMicrophone.pkg --keychain-profile "$NOTARY_PROFILE" --wait
+xcrun stapler staple EasyLink.app
+xcrun stapler staple EasyLinkMicrophone.pkg
+xcrun stapler validate EasyLink.app
+xcrun stapler validate EasyLinkMicrophone.pkg
+codesign --verify --strict --deep --all-architectures EasyLink.app
+pkgutil --check-signature EasyLinkMicrophone.pkg
+spctl --assess --type execute --verbose=4 EasyLink.app
+spctl --assess --type install --verbose=4 EasyLinkMicrophone.pkg
+ditto -c -k --keepParent EasyLink.app EasyLink-Mac.zip
+shasum -a 256 EasyLink-Mac.zip EasyLinkMicrophone.pkg
+```
+
+请保留新生成的附票 ZIP。公证前的 ZIP 仅用于提交。最终验收需在干净的 Mac 上依次检查 Gatekeeper、拒绝授权、更新、激活、移除、重启、断网、跨用户隔离及会议应用实际收音和画面。任何失败都应保留保护设置，停止分发。开发构建的自动检查不等于已取得 Apple 签名或公证。

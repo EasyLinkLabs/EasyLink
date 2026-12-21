@@ -54,10 +54,15 @@ flutter config --no-enable-swift-package-manager
 
 #### macOS 11 及以上
 
+v0.6 的 Mac 输出插件单独锁定在 [apple.yml](.github/workflows/apple.yml) 的 `MAC_DRIVERS_REV`。将 [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 放在与本仓库同级的目录，使用对应版本。建议在独立的 Mac 构建副本运行。先完成共用准备，再从本仓库根目录执行下列命令。
+
 ```sh
+# 校验插件与依赖锁，临时接入独立的视频和音频通路
+python3 tool/mac_plugins.py
+
 # 日常调试，只编译当前 Mac 的架构
 python3 tool/build_core.py macos
-(cd app && flutter run --debug -d macos)
+(cd app && flutter run --debug -d macos --no-pub)
 
 # 发布配置验证，合并 Apple Silicon 和 Intel 两个架构的通信库
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -66,6 +71,10 @@ python3 tool/build_core.py macos --release
 ```
 
 Debug 使用 `app/macos/native/libeasylink_core.dylib`，Release 使用其 `release/` 子目录下的同名库。Xcode 将库放入应用的 `Contents/Frameworks` 并签名。沙盒仅允许网络收发与读写用户明确选择的文件或目录。首次联网可能弹出本地网络授权。CI 构建使用本地临时签名，未经 Developer ID 签名与公证。
+
+[Mac 适配脚本](tool/mac_plugins.py)将锁定版本的 flutter_webrtc 复制到本机的 `dist/mac_plugins`，通过 `pubspec_overrides.yaml` 接入两项插件。不会修改 pub 缓存。不要把临时依赖锁或注册文件提交到 Git。切回 iPhone 或其他平台前运行 `python3 tool/mac_plugins.py --clean`，再执行共用准备。不要从临时签名产物中提取并手动加载扩展。
+
+Mac 应用的文件与预览功能可在开发构建测试。虚拟摄像头和麦克风需要 macOS 13 及以上。临时签名应用不能激活扩展或写入系统设备。开发者须使用同一团队的身份签署主应用、相机扩展和 HAL，完成公证后才能分发，见[签名和打包](SIGNING.md)。仅使用 iPhone 和 Mac 进行通话可优先用[连续互通相机](https://support.apple.com/zh-cn/102546)。
 
 #### iOS 13 及以上
 
@@ -88,13 +97,15 @@ open app/ios/Runner.xcworkspace
 ```
 
 - **签名**　给 Runner 与 EasyLinkShare 两个 target 选择同一个 Apple 开发团队，并为它们配置同一 App Group `group.io.easylinklabs.easylink`。若换团队需要重新注册标识，须同步更新两个 Bundle ID、`EasyLink.entitlements` 和 `ShareCache.swift`。未签名的真机包不能直接安装。
-- **局域网**　用户需允许本地网络访问。iOS 真机的 UDP 组播自动发现还受 [Apple 组播权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast) 限制。默认配置未申请组播权限。在可互访的网络上保持两端应用在前台。手机发出时扫描接收端二维码，电脑发出时可在电脑上点「让手机扫码接收」，由 iPhone 点「扫码收文件」。这两条路径均不要求组播。只有 Apple 批准并更新对应描述文件后，才给 Runner 启用 Multicast Networking。
-- **接收与导出**　接收的文件位于应用文档目录的 EasyLink 子目录。可在系统「文件 → 我的 iPhone → EasyLink → EasyLink」查看、复制或分享。开启文件共享会让整个 Documents 目录可见，不能在此处保存密钥、身份信息或内部缓存。
+- **局域网**　用户需允许本地网络访问。苹果客户端在系统的 `NSBonjourServices` 声明 `_easylink._tcp`，通过 Bonjour 查找另一台开启接收的苹果设备。广播已有 HTTPS 服务的端口、名称、图标和公开指纹。iOS 直接使用 LocalSend UDP 组播自动发现仍受 [Apple 组播权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast) 限制。默认配置未申请组播权限。在可互访的网络上保持两端应用在前台。手机发出时扫描接收端二维码，电脑发出时可在电脑上点「让手机扫码接收」，由 iPhone 点「扫码收文件」。这两条路径均不要求组播。只有 Apple 批准并更新对应描述文件后，才给 Runner 启用 Multicast Networking。
+- **接收与导出**　接收的文件位于应用文档目录的 EasyLink 子目录。可在收件箱里预览、另存为或分享一份临时副本。iOS 14 起可以通过 PHPicker 只导入选中的照片和视频，无需授权整个相册。可在系统「文件 → 我的 iPhone → EasyLink → EasyLink」查看、复制或分享。开启文件共享会让整个 Documents 目录可见，不能在此处保存密钥、身份信息或内部缓存。
 - **从系统分享**　在照片或文件中选择普通文件，点「分享 → EasyLink」。扩展把每批最多 100 项、总计不超过 2 GiB 的文件暂存到 App Group 缓存。准备完成后打开 EasyLink，检查文件、选择目标并确认。导入不会自动发送。移除已选项时清理对应缓存，超过一天的遗留批次在后续访问时清理。系统也可能回收缓存。
 
 #### Apple 构建产物
 
 [Apple build checks](.github/workflows/apple.yml) 独立验证 macOS、iOS 真机和模拟器。工作流检查原生入口、iOS 分享扩展及 macOS 库架构，启动临时签名 Mac 应用，在模拟器上检查安装、进程存活与卸载，将各自的 `.app` 打包为 ZIP 并输出 SHA-256。构建通过后仍需在签名真机上测试文件选择、扫码、应用间分享、接收和系统授权。模拟器不能代替相机与实际网络测试。
+
+[Apple HTTPS transfer](.github/workflows/apple-transfer.yml) 在单台 Mac 上创建两个独立的客户端进程。Mac 与 iPhone 模拟器分别用自己的 Flutter 运行器和 Rust 核心，在回环地址双向传输合成文件。测试入口只在工作流的临时目录中替换，协调程序只传递测试元数据，核对双端摘要及模拟器收件箱内容。它跳过真实设备发现和交互式文件选择，不能代替局域网、系统分享菜单和真实相机验证。
 
 ### Android
 
