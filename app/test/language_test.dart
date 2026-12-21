@@ -40,7 +40,15 @@ void main() {
     await tester.pumpWidget(EasyLinkApp(pickFiles: () async => []));
     await tester.pumpAndSettle();
     expect(find.text('Select files'), findsOneWidget);
-    lang.apply('zh');
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Device settings'), findsOneWidget);
+    await tester.tap(find.text('English').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('简体中文').last);
+    await tester.pumpAndSettle();
+    expect(find.text('本机设置'), findsOneWidget);
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('选择文件'), findsOneWidget);
     expect(tester.takeException(), isNull);

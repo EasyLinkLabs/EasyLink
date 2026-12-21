@@ -1,8 +1,8 @@
-import 'strings.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'strings.dart';
 import 'device_profile.dart';
 
 enum Section {

@@ -66,6 +66,7 @@ class LanguagePicker extends StatelessWidget {
       valueListenable: language,
       builder: (context, choice, _) => DropdownButtonFormField<String>(
         key: ValueKey(choice),
+        isExpanded: true,
         initialValue: choice,
         decoration: InputDecoration(
           labelText: '${tr("语言")} / ${useEnglish ? "语言" : "Language"}',

@@ -1,8 +1,9 @@
-import 'strings.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import 'strings.dart';
 
 enum MacKind {
   video('camera', '摄像头', 'EasyLink Camera'),

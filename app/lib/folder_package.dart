@@ -1,9 +1,10 @@
-import 'strings.dart';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
+
+import 'strings.dart';
 
 /// A private, disposable snapshot. Never write into the selected directory.
 Future<File> packFolder(String source) => Isolate.run(() async {

@@ -1,4 +1,3 @@
-import 'strings.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -9,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'strings.dart';
 import 'native_job.dart';
 
 /// Only the fingerprint identifies a pinned peer. The user-facing details are

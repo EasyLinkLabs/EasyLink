@@ -1,4 +1,3 @@
-import 'strings.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -7,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'strings.dart';
 import 'file_invite.dart';
 import 'native_job.dart';
 import 'pairing_code.dart';

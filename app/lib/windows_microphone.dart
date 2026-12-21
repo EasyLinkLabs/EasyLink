@@ -1,8 +1,9 @@
-import 'strings.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import 'strings.dart';
 
 /// A user grant never transfers to a different receiver, even with a reused ID.
 typedef MicrophoneSource = ({String connection, String track, Object identity});

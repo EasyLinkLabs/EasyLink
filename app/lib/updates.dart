@@ -1,7 +1,7 @@
-import 'strings.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'strings.dart';
 import 'update_service.dart';
 
 final _local = UpdateTarget.local == null
@@ -137,7 +137,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     try {
       if (await launchUrl(
         Uri.parse(
-          'https://easylinklabs.github.io/EasyLink-Web/${widget.update.target.apple ? '#apple' : ''}',
+          'https://easylinklabs.github.io/EasyLink-Web/${useEnglish ? "en.html" : ""}${widget.update.target.apple ? '#apple' : ''}',
         ),
         mode: LaunchMode.externalApplication,
       )) {

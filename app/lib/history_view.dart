@@ -1,6 +1,6 @@
-import 'strings.dart';
 import 'package:flutter/material.dart';
 
+import 'strings.dart';
 import 'history.dart';
 import 'inbox.dart';
 

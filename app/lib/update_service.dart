@@ -1,4 +1,3 @@
-import 'strings.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -10,6 +9,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+import 'strings.dart';
 
 // Tested against pubspec.yaml. Apple developer previews have a separate counter.
 const currentVersion = '0.8.3';

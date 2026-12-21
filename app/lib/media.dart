@@ -1,4 +1,3 @@
-import 'strings.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -8,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCVideoView;
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'strings.dart';
 import 'camera_card.dart';
 import 'mac_output.dart';
 import 'mac_output_card.dart';

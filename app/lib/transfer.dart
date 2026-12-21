@@ -1,4 +1,3 @@
-import 'strings.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -8,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import 'strings.dart';
 import 'apple_discovery.dart';
 import 'history.dart';
 import 'inbox.dart';

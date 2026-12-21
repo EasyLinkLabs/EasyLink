@@ -1,6 +1,6 @@
-import 'strings.dart';
 import 'package:flutter/material.dart';
 
+import 'strings.dart';
 import 'windows_cable_dialog.dart';
 import 'windows_cable_setup.dart';
 import 'windows_device_title.dart';

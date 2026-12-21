@@ -1,4 +1,3 @@
-import 'strings.dart';
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
@@ -6,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+
+import 'strings.dart';
 
 /// Receives files explicitly shared into EasyLink. The caller owns selection
 /// and confirmation. A share event must never start a network transfer.

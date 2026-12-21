@@ -1,5 +1,3 @@
-import 'language.dart';
-import 'strings.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -9,6 +7,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'language.dart';
+import 'strings.dart';
 import 'device_profile.dart';
 import 'device_settings.dart';
 import 'getting_started.dart';

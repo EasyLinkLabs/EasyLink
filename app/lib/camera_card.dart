@@ -1,6 +1,6 @@
-import 'strings.dart';
 import 'package:flutter/material.dart';
 
+import 'strings.dart';
 import 'windows_camera.dart';
 import 'windows_device_title.dart';
 import 'windows_meeting_link.dart';

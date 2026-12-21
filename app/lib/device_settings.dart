@@ -1,7 +1,7 @@
-import 'language.dart';
-import 'strings.dart';
 import 'package:flutter/material.dart';
 
+import 'language.dart';
+import 'strings.dart';
 import 'device_profile.dart';
 import 'updates.dart';
 import 'workspace.dart';

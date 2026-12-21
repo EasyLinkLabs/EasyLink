@@ -1,8 +1,8 @@
-import 'strings.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'strings.dart';
 import 'media_rtc.dart';
 
 enum PreviewPhase { choosing, waiting, review, ready, connecting, live, ended }
