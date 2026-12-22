@@ -27,6 +27,39 @@ internal class ShareBridge(
     private val folder = File(context.cacheDir, "shares/${UUID.randomUUID()}")
     private val imported = mutableSetOf<String>() // worker only
     private val external = mutableSetOf<String>() // subset from ACTION_SEND
+    private val descriptors = mutableMapOf<String, android.os.ParcelFileDescriptor>()
+    private fun releaseSource(key: String) {
+        val descriptor = descriptors.remove(key)
+        if (descriptor != null) runCatching { descriptor.close() } else File(key).delete()
+    }
+
+    // Confirm that Rust can reopen this exact regular file independently of
+    // the provider's current offset. Pipes and non-reopenable grants fall back.
+    private fun direct(uri: Uri, name: String): String? {
+        if (descriptors.size >= 96) return null
+        val fd = try {
+            context.contentResolver.openFileDescriptor(uri, "r")
+        } catch (_: Exception) { null } ?: return null
+        var retained = false
+        try {
+            val stat = android.system.Os.fstat(fd.fileDescriptor)
+            if (!android.system.OsConstants.S_ISREG(stat.st_mode) || stat.st_size <= 0) return null
+            val path = "/proc/self/fd/${fd.fd}"
+            java.io.FileInputStream(path).use {
+                if (it.channel.size() != stat.st_size) return null
+                it.channel.position(0)
+            }
+            val key = "$path/${stat.st_dev}/${stat.st_ino}/${stat.st_size}/$name"
+            descriptors[key] = fd
+            retained = true
+            return key
+        } catch (_: Exception) {
+            return null
+        } finally {
+            if (!retained) runCatching { fd.close() }
+        }
+    }
+
     private var overflow = false
     private var closed = false
 
@@ -55,7 +88,7 @@ internal class ShareBridge(
                     (call.arguments as? List<*>)?.filterIsInstance<String>()?.forEach { path ->
                         if (imported.remove(path)) {
                             external.remove(path)
-                            File(path).delete()
+                            releaseSource(path)
                         }
                     }
                     null
@@ -75,7 +108,10 @@ internal class ShareBridge(
         closed = true
         channel.setMethodCallHandler(null)
         pending.clear()
-        worker.execute { folder.deleteRecursively() }
+        worker.execute {
+            descriptors.keys.toList().forEach(::releaseSource)
+            folder.deleteRecursively()
+        }
     }
 
     private fun background(reply: MethodChannel.Result, block: () -> Any?) {
@@ -141,6 +177,14 @@ internal class ShareBridge(
                 val display = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
                 val destination = createShareFile(folder, display.orEmpty())
+                if (picked) {
+                    val key = direct(uri, destination.name)
+                    if (key != null) {
+                        destination.delete()
+                        batch.add(key)
+                        continue
+                    }
+                }
                 batch.add(destination.absolutePath)
                 val free = folder.usableSpace - RESERVE
                 if (free < 0) throw ShareRejected("space")
@@ -151,7 +195,7 @@ internal class ShareBridge(
                 }
             }
         } catch (e: Exception) {
-            batch.forEach { File(it).delete() }
+            batch.forEach(::releaseSource)
             throw e
         }
         if (!picked) external.addAll(batch)

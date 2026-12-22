@@ -8,6 +8,15 @@ import 'package:path/path.dart' as p;
 
 import 'strings.dart';
 
+// Android keeps the descriptor alive until the selection is removed.
+// The numeric components are checked by Rust before opening a transfer.
+class DescriptorSelection extends XFile {
+  DescriptorSelection(super.path);
+  @override
+  Future<int> length() async =>
+      int.parse(p.posix.basename(p.posix.dirname(path)));
+}
+
 /// Receives files explicitly shared into EasyLink. The caller owns selection
 /// and confirmation. A share event must never start a network transfer.
 class SharedFiles with WidgetsBindingObserver {
@@ -59,7 +68,13 @@ class SharedFiles with WidgetsBindingObserver {
         release(paths);
         return [];
       }
-      return paths.map(XFile.new).toList();
+      return paths
+          .map(
+            (path) => path.startsWith('/proc/self/fd/')
+                ? DescriptorSelection(path)
+                : XFile(path),
+          )
+          .toList();
     } on PlatformException catch (e) {
       if (_active) {
         _onError(switch (e.code) {
