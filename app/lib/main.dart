@@ -787,6 +787,22 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               Text(detail),
               const SizedBox(height: 8),
             ],
+            if (progress.count > 1 &&
+                progress.itemTotal != null &&
+                progress.itemBytes != null)
+              Text(
+                tr('当前文件 {0} / {1}', [
+                  sizeLabel(progress.itemBytes!),
+                  sizeLabel(progress.itemTotal!),
+                ]),
+              ),
+            if (progress.average != null && progress.phase != 'hash')
+              Text(
+                tr('平均 {0}/秒 · 剩余 {1} 个', [
+                  sizeLabel(progress.average!.round()),
+                  (progress.count - tx.completedFiles).clamp(0, progress.count),
+                ]),
+              ),
             LinearProgressIndicator(
               value: progress.fraction,
               semanticsLabel: progress.label,

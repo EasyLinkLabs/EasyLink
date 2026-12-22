@@ -69,6 +69,8 @@ class TransferProgress {
           e['fileTotal'] is int &&
           e['fileBytes'] == e['fileTotal'];
 
+  int? itemBytes, itemTotal;
+  double? average;
   final String phase;
   final int bytes, total, count;
   final String name;
@@ -127,17 +129,26 @@ class TransferProgress {
 class TransferMeter {
   final _samples = <({int us, int bytes})>[];
   TransferProgress? _last;
+  ({int us, int bytes})? _origin;
   static const _window = 3000000;
   static const _minimum = 350000;
 
   void reset() {
+    _origin = null;
     _last = null;
     _samples.clear();
   }
 
   TransferProgress update(Event event, Duration now) {
     final report = TransferProgress.fromEvent(event);
+    report.itemBytes = event['fileBytes'] as int?;
+    report.itemTotal = event['fileTotal'] as int?;
     final us = now.inMicroseconds;
+    if (_last?.phase != report.phase || report.bytes < (_last?.bytes ?? 0))
+      _origin = null;
+    final start = _origin ??= (us: us, bytes: report.bytes);
+    if (us - start.us >= _minimum)
+      report.average = (report.bytes - start.bytes) * 1000000 / (us - start.us);
     final last = _last;
     if (report.phase == 'hash' || report.awaitingConfirmation) {
       reset();

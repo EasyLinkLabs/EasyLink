@@ -1,5 +1,7 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "当前文件 {0} / {1}": "Current file {0} / {1}",
+  "平均 {0}/秒 · 剩余 {1} 个": "Average {0}/s \u00b7 {1} remaining",
   "诊断与反馈": "Diagnostics",
   "诊断日志不可用": "Diagnostics unavailable",
   "仅保存在本机，最多 7 天。导出包含版本、时间、错误类别和性能数据，不含文件名、设备名和地址。":
