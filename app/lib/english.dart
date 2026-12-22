@@ -1,5 +1,6 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "清空续传缓存": "Clear all checkpoints",
   "开启传输通知": "Enable transfer notifications",
   "在通知栏查看进度或取消传输。不开启也能收发文件。":
       "Check progress or cancel a transfer from notifications. Sharing works without them.",
