@@ -477,7 +477,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
                     tr('本机 · {0}', [widget.alias]),
                     style: theme.textTheme.labelLarge,
                   ),
-                const SizedBox(height: 8),
+                if (!widget.embedded) const SizedBox(height: 8),
                 if (session == null)
                   ..._pairing()
                 else if (session.ended) ...[
@@ -569,16 +569,12 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     final labels = displayNames(names);
     if (widget.embedded && host == null && !_busy) {
       return [
-        Align(
-          alignment: Alignment.centerRight,
-          child: IconButton(
-            tooltip: tr('参数设置'),
-            icon: Glyph(icon),
-            onPressed: () async {
-              await mediaOptions(context, camera);
-              applyOptions();
-            },
-          ),
+        cornerAction(
+          Semantics(label: tr('参数设置'), child: Glyph(icon, size: 24)),
+          () async {
+            await mediaOptions(context, camera);
+            applyOptions();
+          },
         ),
         const SizedBox(height: 32),
         Center(

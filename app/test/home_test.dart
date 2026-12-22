@@ -12,6 +12,26 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Transfer extends Transfer {
   int scans = 0, sends = 0;
+  @override
+  bool sending = false;
+  @override
+  bool downloading = false;
+  void simulate(bool send, bool active) {
+    sending = active && send;
+    downloading = active && !send;
+    status = active ? 'sample.zip' : 'done';
+    progress = active
+        ? TransferProgress.fromEvent({
+            'phase': send ? 'send' : 'receive',
+            'bytes': 25,
+            'total': 100,
+            'count': 1,
+            'name': 'sample.zip',
+          })
+        : null;
+    notifyListeners();
+  }
+
   final found = <Peer>[];
 
   @override
@@ -114,6 +134,35 @@ void main() {
     expect(find.text('清空记录'), findsOneWidget);
   });
 
+  for (final send in [true, false]) {
+    testWidgets('full screen, minimize, reopen and finish send=$send', (
+      tester,
+    ) async {
+      await start(tester, const Size(320, 680));
+      if (!send) {
+        await tester.tap(find.text('接收'));
+        await tester.pump();
+      }
+      final task = send ? tx : rx;
+      task.simulate(send, true);
+      await tester.pump();
+      expect(find.text('25%'), findsOneWidget);
+      expect(find.text('设置'), findsNothing);
+      expect(find.text(send ? '取消发送' : '取消接收'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.text('设置'), findsOneWidget);
+      task.simulate(send, true);
+      await tester.pump();
+      await tester.tap(find.text('查看传输进度'));
+      await tester.pump();
+      expect(find.text('25%'), findsOneWidget);
+      task.simulate(send, false);
+      await tester.pump();
+      expect(find.text('25%'), findsNothing);
+      expect(find.text('设置'), findsOneWidget);
+    });
+  }
   testWidgets('Android navigation opens distinct media presets and settings', (
     tester,
   ) async {

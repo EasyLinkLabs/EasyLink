@@ -581,7 +581,18 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   }
 
   final _fileScreen = ScreenAwake();
+  Transfer? _focused;
+  bool _wasSending = false, _wasReceiving = false;
+  void _collapse() => setState(() => _focused = null);
   void _changed() {
+    if (_transfer.sending && !_wasSending) _focused = _transfer;
+    if (_receiver.downloading && !_wasReceiving) _focused = _receiver;
+    _wasSending = _transfer.sending;
+    _wasReceiving = _receiver.downloading;
+    if (_focused != null && !_focused!.sending && !_focused!.downloading) {
+      _focused = null;
+    }
+
     final task = _transfer.sending
         ? _transfer
         : _receiver.downloading
@@ -603,6 +614,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       // Keep the decision visible even from the bottom of a narrow screen.
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
+    if (offer != null) _focused = null;
     _lastOffer = offer;
     setState(() {});
   }
@@ -808,37 +820,108 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final media = _page == 2 || _page == 3;
-    return V2Frame(
-      page: _page,
-      select: _go,
-      activeMedia: _preview ? (_videoPreset == false ? 3 : 2) : null,
-      receiving: _receiver.receiving,
-      request: _receiver.offer != null,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (_preview)
-            Offstage(
-              offstage: !media,
-              child: TickerMode(
-                enabled: media,
-                child: MediaPreviewPage(
-                  key: _mediaKey,
-                  embedded: true,
-                  alias: _transfer.alias,
-                  phone: Platform.isAndroid,
-                  videoPreset: _videoPreset,
-                  hasRequest: _receiver.offer != null,
-                  onClose: () => setState(() {
-                    _preview = false;
-                    _page = 0;
-                    _videoPreset = null;
-                  }),
-                ),
+    final focus = _focused;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: focus != null,
+          child: V2Frame(
+            collapseProgress: focus == null ? null : _collapse,
+            page: _page,
+            select: _go,
+            activeMedia: _preview ? (_videoPreset == false ? 3 : 2) : null,
+            receiving: _receiver.receiving,
+            request: _receiver.offer != null,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_preview)
+                  Offstage(
+                    offstage: !media,
+                    child: TickerMode(
+                      enabled: media,
+                      child: MediaPreviewPage(
+                        key: _mediaKey,
+                        embedded: true,
+                        alias: _transfer.alias,
+                        phone: Platform.isAndroid,
+                        videoPreset: _videoPreset,
+                        hasRequest: _receiver.offer != null,
+                        onClose: () => setState(() {
+                          _preview = false;
+                          _page = 0;
+                          _videoPreset = null;
+                        }),
+                      ),
+                    ),
+                  ),
+                if (!media) _page == 4 ? _preferences() : _filesBody(context),
+              ],
+            ),
+          ),
+        ),
+        if (focus != null) _progressPage(focus),
+      ],
+    );
+  }
+
+  Widget _progressPage(Transfer task) {
+    final send = task == _transfer;
+    final fraction = task.progress?.fraction;
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: tr('收起进度页'),
+          icon: const Icon(Icons.keyboard_arrow_down),
+          onPressed: _collapse,
+        ),
+        title: Text(send ? tr('正在发送') : tr('正在接收')),
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox.square(
+                    dimension: 156,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      fit: StackFit.expand,
+                      children: [
+                        CircularProgressIndicator(
+                          value: fraction,
+                          strokeWidth: 9,
+                          strokeCap: StrokeCap.round,
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.primaryContainer,
+                        ),
+                        Center(
+                          child: fraction == null
+                              ? Glyph(send ? 'upload' : 'download', size: 48)
+                              : Text(
+                                  '${(fraction * 100).floor()}%',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.headlineLarge,
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 36),
+                  if (task.status != null) _status(task),
+                ],
               ),
             ),
-          if (!media) _page == 4 ? _preferences() : _filesBody(context),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -854,18 +937,19 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       controller: _scroll,
       padding: pageInsets(context),
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: SizedBox.square(
-            dimension: 48,
-            child: IconButton(
-              icon: Icon(Icons.history, semanticLabel: tr('传输历史')),
-              onPressed: _historyPage,
-            ),
-          ),
+        cornerAction(
+          Icon(Icons.history, semanticLabel: tr('传输历史')),
+          _historyPage,
         ),
+        if (offer == null && (receiving ? rx.downloading : tx.sending))
+          FilledButton.tonalIcon(
+            onPressed: () => setState(() => _focused = receiving ? rx : tx),
+            icon: const Icon(Icons.open_in_full),
+            label: Text(tr('查看传输进度')),
+          ),
         if (offer != null) _incoming(offer),
         if (receiving &&
+            !rx.downloading &&
             rx.status != null &&
             offer == null &&
             rx.status != _hiddenRx &&
@@ -873,6 +957,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             (!rx.receiving || rx.downloading || rx.completedFiles > 0))
           _status(rx),
         if (!receiving &&
+            !tx.sending &&
             tx.status != null &&
             !_discovery &&
             tx.status != _hiddenTx)
@@ -1135,8 +1220,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               ),
           ],
         ),
-        const SizedBox(height: 12),
-        Center(child: ReceiverCheck(pin)),
       ],
       Center(
         child: TextButton(
@@ -1216,10 +1299,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   (progress.count - tx.completedFiles).clamp(0, progress.count),
                 ]),
               ),
-            LinearProgressIndicator(
-              value: progress.fraction,
-              semanticsLabel: progress.label,
-            ),
+            if (!active)
+              LinearProgressIndicator(
+                value: progress.fraction,
+                semanticsLabel: progress.label,
+              ),
             const SizedBox(height: 8),
             Text(
               tr('{0} / {1} · 已完成 {2}/{3} 个', [
@@ -1284,7 +1368,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   tx.completedFiles > 1 &&
                   !_preview)
                 TextButton.icon(
-                  onPressed: () => _select(Section.history),
+                  onPressed: _historyPage,
                   icon: const Icon(Icons.history),
                   label: Text(tr('查看已收文件')),
                 ),

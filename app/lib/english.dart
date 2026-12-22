@@ -1,5 +1,7 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "查看传输进度": "View progress",
+  "收起进度页": "Minimize transfer",
   "接收文件": "Accept files",
   "附近手机": "Nearby phones",
   "请先处理收件请求": "Respond to the incoming transfer first",

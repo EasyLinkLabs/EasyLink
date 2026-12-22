@@ -207,10 +207,12 @@ class V2Frame extends StatelessWidget {
     required this.receiving,
     required this.child,
     this.activeMedia,
+    this.collapseProgress,
     this.request = false,
   });
   final int page;
   final int? activeMedia;
+  final VoidCallback? collapseProgress;
   final ValueChanged<int> select;
   final Widget child;
   final bool receiving, request;
@@ -275,9 +277,14 @@ class V2Frame extends StatelessWidget {
     }
 
     return PopScope(
-      canPop: page == 0,
+      canPop: page == 0 && collapseProgress == null,
       onPopInvokedWithResult: (pop, _) {
-        if (!pop) select(0);
+        if (pop) return;
+        if (collapseProgress != null) {
+          collapseProgress!();
+        } else {
+          select(0);
+        }
       },
       child: Scaffold(
         backgroundColor: c.surface,
@@ -342,6 +349,14 @@ class V2Frame extends StatelessWidget {
     );
   }
 }
+
+Widget cornerAction(Widget icon, VoidCallback onTap) => Align(
+  alignment: Alignment.centerRight,
+  child: SizedBox.square(
+    dimension: 48,
+    child: IconButton(padding: EdgeInsets.zero, onPressed: onTap, icon: icon),
+  ),
+);
 
 EdgeInsets pageInsets(BuildContext context) {
   final w = MediaQuery.sizeOf(context).width;

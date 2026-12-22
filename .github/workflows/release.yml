@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.10.0 ]]; then
+          if [[ "$APP_VERSION" == 0.10.1 ]]; then
+            changes="**本轮更新**　发送和接收使用独立全屏进度页，可以收起再查看。接收主页不再常驻显示指纹，统一四个页面右上角按钮的位置。"
+            news="Full-screen transfer progress with minimize and reopen controls. A cleaner receive screen and aligned toolbar buttons."
+          elif [[ "$APP_VERSION" == 0.10.0 ]]; then
             changes="**本轮更新**　全新发送、接收、摄像头、麦克风和设置五页布局。可单独选择文件或媒体，点击附近电脑配对。新增 214 个天体头像，随机换名时同步更换头像。升级保留原设备名。"
             news="Five tabs for sending, receiving, camera, microphone and settings. Pick files or media, tap a nearby computer to pair on Android and choose from 214 celestial names with matching portraits. Upgrades preserve your existing device name."
           elif [[ "$APP_VERSION" == 0.9.9 ]]; then
