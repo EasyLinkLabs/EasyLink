@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.9.7 ]]; then
+          if [[ "$APP_VERSION" == 0.9.8 ]]; then
+            changes="**本轮更新**　新版首页整合发送、手机摄像头和麦克风入口，支持切换明暗模式，首页可查看最近传输。"
+            news="A redesigned home screen with file sharing, phone camera and microphone shortcuts, a theme switch and recent transfers."
+          elif [[ "$APP_VERSION" == 0.9.7 ]]; then
             changes="**本轮更新**　首页新增三项快捷操作。安卓预览支持轻点对焦和变焦，具体取决于手机。可分别删除续传缓存、给可信设备添加备注。Windows 新增托盘入口、发送到菜单和会议设备检查。"
             news="Quick actions for files, camera and microphone. Try tap focus and zoom on supported Android cameras, manage individual checkpoints, nickname trusted devices and check meeting inputs on Windows."
           elif [[ "$APP_VERSION" == 0.8.5 ]]; then

@@ -5,8 +5,24 @@ import 'package:flutter/material.dart';
 import 'strings.dart';
 import 'device_profile.dart';
 
+final appearance = ValueNotifier(ThemeMode.system);
+
+class ThemeSwitch extends StatelessWidget {
+  const ThemeSwitch({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return IconButton(
+      tooltip: tr('切换明暗模式'),
+      icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+      onPressed: () =>
+          appearance.value = dark ? ThemeMode.light : ThemeMode.dark,
+    );
+  }
+}
+
 enum Section {
-  files(Icons.swap_vert_rounded, '文件互传'),
+  files(Icons.home_outlined, '文件互传'),
   inbox(Icons.inbox_outlined, '收件箱'),
   history(Icons.history_rounded, '传输记录'),
   preview(Icons.videocam_outlined, '音视频预览');
@@ -34,7 +50,7 @@ ThemeData easyTheme(Brightness brightness) {
     onSurface: light ? const Color(0xff162c28) : const Color(0xffeef6f3),
     onSurfaceVariant: light ? const Color(0xff516660) : const Color(0xffb1c6c1),
     surfaceContainerLow: light
-        ? const Color(0xfff3f6f5)
+        ? const Color(0xfff5f7f9)
         : const Color(0xff101a18),
     surfaceContainer: light ? const Color(0xffe9efec) : const Color(0xff253732),
     primaryContainer: light ? const Color(0xffd5f4e8) : const Color(0xff18483f),
@@ -252,6 +268,7 @@ class Workspace extends StatelessWidget {
                               Flexible(child: _brand(context)),
                               const SizedBox(width: 12),
                               Flexible(child: _settings(context, false)),
+                              const ThemeSwitch(),
                             ],
                           ),
                         ),

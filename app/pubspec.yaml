@@ -1,7 +1,7 @@
 name: easylink
 description: "EasyLink 易连 · 局域网文件互传与音视频预览"
 publish_to: 'none'
-version: 0.9.7+1
+version: 0.9.8+1
 
 environment:
   sdk: ^3.11.5
@@ -33,3 +33,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brand/easylink.png
+    - assets/brand/folder.png

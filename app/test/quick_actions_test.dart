@@ -1,10 +1,43 @@
 import 'package:easylink/main.dart';
+import 'package:easylink/strings.dart';
 import 'package:easylink/quick_actions.dart';
 import 'package:easylink/meeting_check.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Home actions fit English phone and desktop widths', (
+    tester,
+  ) async {
+    useEnglish = true;
+    addTearDown(() => useEnglish = false);
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    for (final width in [320.0, 360.0, 720.0, 1040.0]) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(1.14)),
+                child: QuickActions(
+                  desktop: width >= 720,
+                  files: () {},
+                  media: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Select files').hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.mic_none_rounded).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   test('Send To accepts explicit local files only', () {
     const args = [
       '--send',

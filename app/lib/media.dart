@@ -866,11 +866,22 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       ],
       if (phone && s.microphone && s.active) ...[
         const SizedBox(height: 12),
-        FilledButton.tonalIcon(
-          onPressed: s.busy ? null : s.toggleMute,
-          icon: Icon(s.muted ? Icons.mic : Icons.mic_off),
-          label: Text(s.muted ? tr('取消静音') : tr('静音')),
-        ),
+        if (!s.camera)
+          Center(
+            child: IconButton.filled(
+              iconSize: 54,
+              padding: const EdgeInsets.all(24),
+              tooltip: s.muted ? tr('取消静音') : tr('静音'),
+              onPressed: s.busy ? null : s.toggleMute,
+              icon: Icon(s.muted ? Icons.mic_off : Icons.mic),
+            ),
+          )
+        else
+          FilledButton.tonalIcon(
+            onPressed: s.busy ? null : s.toggleMute,
+            icon: Icon(s.muted ? Icons.mic : Icons.mic_off),
+            label: Text(s.muted ? tr('取消静音') : tr('静音')),
+          ),
         if (s.allowMicrophone)
           OutlinedButton.icon(
             icon: const Icon(Icons.voice_over_off_outlined),

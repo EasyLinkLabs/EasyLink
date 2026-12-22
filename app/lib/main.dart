@@ -87,9 +87,10 @@ class EasyLinkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<String>(
-      valueListenable: AppLanguage.instance,
-      builder: (context, _, child) => MaterialApp(
+    return ListenableBuilder(
+      listenable: Listenable.merge([AppLanguage.instance, appearance]),
+      builder: (context, child) => MaterialApp(
+        themeMode: appearance.value,
         locale: AppLanguage.instance.locale,
         title: 'EasyLink',
         debugShowCheckedModeBanner: false,
@@ -747,11 +748,17 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               padding: EdgeInsets.all(wide ? 24 : 14),
               children: [
                 if (wide && !_preview) ...[
-                  Text(
-                    tr('文件互传'),
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          tr('首页'),
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      const ThemeSwitch(),
+                    ],
                   ),
                   const SizedBox(height: 18),
                 ],
@@ -776,23 +783,34 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     !_discovery &&
                     _transfer.status != _hiddenTx)
                   _status(_transfer),
-                if (!_preview &&
-                    supportsMediaPreview &&
-                    offer == null &&
-                    !selected)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: QuickActions(
-                      files: _locked ? null : _pick,
-                      media: (video) {
-                        _select(Section.preview);
-                        if (_preview) {
-                          _videoPreset = video;
-                        }
-                      },
-                    ),
+                if (!_preview && !selected && offer == null) ...[
+                  QuickActions(
+                    files: _locked ? null : _pick,
+                    media: (video) {
+                      _select(Section.preview);
+                      if (_preview) {
+                        _videoPreset = video;
+                      }
+                    },
+                    desktop: _desktop,
+                    hover: _hover,
+                    busy: _busy,
+                    wrapDrop: _wrapDrop,
+                    showMedia: supportsMediaPreview && !_receiver.receiving,
                   ),
-                if (wide)
+                  if (_desktop)
+                    TextButton.icon(
+                      onPressed: _locked ? null : _folder,
+                      icon: const Icon(Icons.folder_zip_outlined),
+                      label: Text(_packing ? tr('正在打包文件夹…') : tr('添加文件夹（ZIP）')),
+                    ),
+
+                  const SizedBox(height: 12),
+                  if (!canTransfer) _selection(),
+                  _receive(),
+                  if (canTransfer) _devices(),
+                  _recent(),
+                ] else if (wide)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1006,14 +1024,55 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _dropArea() {
-    if (!_desktop) return _sendSurface();
+  Widget _recent() => ListenableBuilder(
+    listenable: _history,
+    builder: (context, child) {
+      if (_history.entries.isEmpty) return const SizedBox.shrink();
+      void open() => _select(Section.history);
+      return _Panel(
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tr('最近传输'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                TextButton(onPressed: open, child: Text(tr('查看全部'))),
+              ],
+            ),
+            for (final entry in _history.entries.take(3))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(
+                  child: Icon(
+                    entry.incoming ? Icons.south_west : Icons.north_east,
+                  ),
+                ),
+                title: Text(
+                  entry.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text('${entry.peer} · ${entry.resultLabel}'),
+                onTap: open,
+              ),
+          ],
+        ),
+      );
+    },
+  );
+  Widget _dropArea() => _wrapDrop(_sendSurface());
+  Widget _wrapDrop(Widget surface) {
+    if (!_desktop) return surface;
     return DropTarget(
       enable: !_locked && ModalRoute.of(context)?.isCurrent == true,
       onDragEntered: (_) => setState(() => _hover = true),
       onDragExited: (_) => setState(() => _hover = false),
       onDragDone: (details) => _import(details.files),
-      child: _sendSurface(),
+      child: surface,
     );
   }
 
@@ -1307,29 +1366,32 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 final known = _profile.isTrusted(peer.fingerprint);
                 final note = _profile.noteFor(peer.fingerprint);
                 final changed = _changedPin(peer.alias, peer.fingerprint);
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    backgroundColor: colors.primaryContainer,
-                    foregroundColor: colors.primary,
-                    child: Icon(deviceIcon(peer.icon)),
+                return Card.filled(
+                  color: colors.surfaceContainerLow,
+                  margin: const EdgeInsets.only(top: 10),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: colors.primaryContainer,
+                      foregroundColor: colors.primary,
+                      child: Icon(deviceIcon(peer.icon)),
+                    ),
+                    title: Text(
+                      note.isEmpty ? peer.alias : '$note · ${peer.alias}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      changed
+                          ? tr('同名设备，指纹不同')
+                          : '${known ? tr('已保存的指纹 · 连接时验证') : tr('收件核对码')}\n${shortCode(peer.fingerprint)}',
+                      style: changed ? TextStyle(color: colors.error) : null,
+                    ),
+                    trailing: canSend
+                        ? const Icon(Icons.chevron_right_rounded)
+                        : null,
+                    enabled: canSend,
+                    onTap: canSend ? () => _choosePeer(peer) : null,
                   ),
-                  title: Text(
-                    note.isEmpty ? peer.alias : '$note · ${peer.alias}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    changed
-                        ? tr('同名设备，指纹不同')
-                        : '${known ? tr('已保存的指纹 · 连接时验证') : tr('收件核对码')}\n${shortCode(peer.fingerprint)}',
-                    style: changed ? TextStyle(color: colors.error) : null,
-                  ),
-                  trailing: canSend
-                      ? const Icon(Icons.chevron_right_rounded)
-                      : null,
-                  enabled: canSend,
-                  onTap: canSend ? () => _choosePeer(peer) : null,
                 );
               },
             ),

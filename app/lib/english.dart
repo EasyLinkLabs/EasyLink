@@ -1,5 +1,12 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "选择文件，或拖到这里": "Choose files or drop them here",
+  "将手机变成电脑镜头": "Use your phone as a webcam",
+  "让电脑使用手机收音": "Use your phone as a mic",
+  "最近传输": "Recent transfers",
+  "查看全部": "View all",
+  "首页": "Home",
+  "切换明暗模式": "Toggle dark mode",
   "共享时调暗屏幕": "Dim display while sharing",
   "手机温度偏高，已请求降低视频码率。请注意散热。":
       "Your device is hot. A lower video bitrate was requested. Let your phone cool down.",
