@@ -144,11 +144,13 @@ class TransferMeter {
     report.itemBytes = event['fileBytes'] as int?;
     report.itemTotal = event['fileTotal'] as int?;
     final us = now.inMicroseconds;
-    if (_last?.phase != report.phase || report.bytes < (_last?.bytes ?? 0))
+    if (_last?.phase != report.phase || report.bytes < (_last?.bytes ?? 0)) {
       _origin = null;
+    }
     final start = _origin ??= (us: us, bytes: report.bytes);
-    if (us - start.us >= _minimum)
+    if (us - start.us >= _minimum) {
       report.average = (report.bytes - start.bytes) * 1000000 / (us - start.us);
+    }
     final last = _last;
     if (report.phase == 'hash' || report.awaitingConfirmation) {
       reset();

@@ -1,5 +1,16 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "后台共享已开启，可从通知栏停止。":
+      "Background sharing is on. Stop it from the notification.",
+  "电脑已同意。确认后将使用{0}，并向这台电脑发送实时内容。":
+      "Computer approved. Confirm to stream {0} to this computer.",
+  "本次允许后台和锁屏期间继续共享":
+      "Continue sharing in the background and while locked for this session",
+  "需开启通知。系统可能限制摄像头，退出预览仍会停止。":
+      "Requires notifications. Android may limit the camera. Leaving Preview stops sharing.",
+  "请先开启通知权限": "Allow notifications first",
+  "文件传输 {0}% ": "Transferring {0}% ",
+  "取消传输": "Cancel transfer",
   "当前文件 {0} / {1}": "Current file {0} / {1}",
   "平均 {0}/秒 · 剩余 {1} 个": "Average {0}/s \u00b7 {1} remaining",
   "诊断与反馈": "Diagnostics",

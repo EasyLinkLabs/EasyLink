@@ -1,3 +1,4 @@
+import 'background.dart';
 import 'screen_awake.dart';
 import 'dart:async';
 import 'dart:io';
@@ -186,8 +187,35 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached ||
         (state == AppLifecycleState.hidden && widget.phone)) {
+      if (state != AppLifecycleState.detached &&
+          _backgroundConsent &&
+          ForegroundTasks.mediaReady &&
+          _session?.active == true) {
+        return;
+      }
       _suspend();
     }
+  }
+
+  bool _backgroundConsent = false;
+  void _notification(String action) {
+    if (!mounted) return;
+    final session = _session;
+    if (action == 'stopMedia' || action == 'stopAll') session?.end();
+    if (action == 'mute' && session != null && !session.muted) {
+      unawaited(session.toggleMute());
+    }
+    if (action == 'cameraOff' && session != null && session.camera) {
+      unawaited(session.stopOne(video: true));
+    }
+    if (action == 'unavailable' && _backgroundConsent) {
+      _backgroundConsent = false;
+      ForegroundTasks.media(0, false);
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        _suspend();
+      }
+    }
+    if (mounted) setState(() {});
   }
 
   void _suspend() {
@@ -198,6 +226,11 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
 
   final _mediaScreen = ScreenAwake();
   void _clean() {
+    if (widget.phone) {
+      _backgroundConsent = false;
+      ForegroundTasks.mediaAction = null;
+      ForegroundTasks.media(0, false);
+    }
     _mediaScreen.set(false);
     _attempt++;
     unawaited(_windows?.stop());
@@ -302,6 +335,18 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           (_session?.active == true ||
               _session?.phase == PreviewPhase.connecting),
     );
+    if (widget.phone) {
+      final s = _session;
+      ForegroundTasks.mediaAction = _notification;
+      if (s != null && s.active && _backgroundConsent) {
+        ForegroundTasks.media(
+          (s.camera ? 2 : 0) | (s.microphone ? 4 : 0),
+          s.muted,
+        );
+      } else {
+        ForegroundTasks.media(0, false);
+      }
+    }
     _audio?.reconcile();
     _windows?.reconcile();
     _macAudio?.reconcile();
@@ -400,7 +445,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                 ],
                 const SizedBox(height: 20),
                 Text(
-                  tr('手机切到后台或退出预览会停止共享。重新连接需要再次确认。'),
+                  phone && ForegroundTasks.mediaReady
+                      ? tr('后台共享已开启，可从通知栏停止。')
+                      : tr('手机切到后台或退出预览会停止共享。重新连接需要再次确认。'),
                   style: theme.textTheme.bodySmall,
                 ),
                 if (_mac != null)
@@ -683,7 +730,25 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         const SizedBox(height: 14),
         FilledButton(onPressed: s.approve, child: Text(tr('配对码一致，允许预览'))),
       ] else if (s.phase == PreviewPhase.ready && s.phone) ...[
-        Text(tr('电脑已同意。确认后将使用{0}，并向这台电脑发送实时内容。切到后台会停止共享。', [s.sources])),
+        Text(tr('电脑已同意。确认后将使用{0}，并向这台电脑发送实时内容。', [s.sources])),
+        if (Platform.isAndroid)
+          CheckboxListTile(
+            value: _backgroundConsent,
+            title: Text(tr('本次允许后台和锁屏期间继续共享')),
+            subtitle: Text(tr('需开启通知。系统可能限制摄像头，退出预览仍会停止。')),
+            onChanged: (value) async {
+              final ok = value == true && await ForegroundTasks.permission();
+              if (!mounted || _session != s || s.phase != PreviewPhase.ready) {
+                return;
+              }
+              setState(() => _backgroundConsent = ok);
+              if (value == true && !ok) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(tr('请先开启通知权限'))));
+              }
+            },
+          ),
         if (s.allowCamera) Text(tr('你已允许电脑将画面提供给其他应用。共享后可以单独撤销授权。')),
         if (s.allowMicrophone) Text(tr('你已允许电脑将声音提供给其他应用。撤销麦克风授权会停止手机采集声音。')),
         const SizedBox(height: 14),

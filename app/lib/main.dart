@@ -1,3 +1,4 @@
+import 'background.dart';
 import 'diagnostics.dart';
 import 'dart:async';
 import 'dart:io';
@@ -35,6 +36,7 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLanguage.instance.initialize();
   await initDiagnostics();
+  ForegroundTasks.init();
   runApp(
     EasyLinkApp(
       pickFiles: () => openFiles(),
@@ -393,6 +395,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ForegroundTasks.cancelFiles = () {
+      if (_transfer.sending) _transfer.cancelTransfer();
+      if (_receiver.downloading) _receiver.cancelTransfer();
+    };
     _transfer.addListener(_changed);
     unawaited(_initialize());
     unawaited(_loadHint());
@@ -433,6 +439,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ForegroundTasks.cancelFiles = null;
+    ForegroundTasks.transfer(null);
     _fileScreen.set(false);
     _scroll.dispose();
     _transfer.removeListener(_changed);
@@ -448,7 +456,19 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   final _fileScreen = ScreenAwake();
   void _changed() {
-    _fileScreen.set(_transfer.sending || _receiver.downloading);
+    final task = _transfer.sending
+        ? _transfer
+        : _receiver.downloading
+        ? _receiver
+        : null;
+    _fileScreen.set(task != null);
+    ForegroundTasks.transfer(
+      task == null
+          ? null
+          : task.progress?.phase == 'hash'
+          ? 0
+          : ((task.progress?.fraction ?? 0) * 100).floor(),
+    );
     final offer = _receiver.offer;
     if (offer != null && offer != _lastOffer) {
       _section = Section.files;

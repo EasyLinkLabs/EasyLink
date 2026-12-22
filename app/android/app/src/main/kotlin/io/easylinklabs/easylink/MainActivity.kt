@@ -22,6 +22,7 @@ private class Export(val source: File, val reply: MethodChannel.Result, val apkV
 
 class MainActivity : FlutterActivity() {
     private var multicastRequested = false
+    private var notifications: MethodChannel.Result? = null
     private var foreground = false
     private var lock: WifiManager.MulticastLock? = null
     private var channel: MethodChannel? = null
@@ -69,6 +70,24 @@ class MainActivity : FlutterActivity() {
                     reply.success(null)
                 } catch (_: Exception) {
                     reply.error("unavailable", "Unable to open app settings", null)
+                }
+            }
+        }
+        SessionService.bridge = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "easylink/tasks").also {
+            it.setMethodCallHandler { call, reply ->
+                when (call.method) {
+                    "update" -> SessionService.update(this, call.arguments as Map<*, *>, foreground, reply)
+                    "permission" -> {
+                        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            if (notifications != null) reply.success(false)
+                            else {
+                                notifications = reply
+                                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0x4550)
+                            }
+                        } else reply.success(getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled())
+                    }
+                    else -> reply.notImplemented()
                 }
             }
         }
@@ -327,6 +346,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == 0x4550) {
+            notifications?.success(grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            notifications = null
+        } else super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun onStart() {
         super.onStart()
         foreground = true
@@ -344,6 +370,11 @@ class MainActivity : FlutterActivity() {
         updateLock()
         vault?.close()
         vault = null
+        notifications?.success(false)
+        notifications = null
+        SessionService.bridge?.setMethodCallHandler(null)
+        SessionService.bridge = null
+        SessionService.shutdown(this)
         shares?.close()
         shares = null
         settingsChannel?.setMethodCallHandler(null)
