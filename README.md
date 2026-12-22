@@ -2,6 +2,8 @@
 
 English · [简体中文](README.zh-CN.md)
 
+[Development plan](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/roadmap-v1.md) · [v0.9.2 test notes](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/development-092.md)
+
 Share files between phones and computers on the same Wi-Fi network or hotspot. You can also use an Android phone as a webcam or microphone for a Windows meeting. No account is required.
 
 **[Download EasyLink](https://easylinklabs.github.io/EasyLink-Web/en.html)** · [Release history](https://github.com/EasyLinkLabs/EasyLink/releases) · [Privacy](https://easylinklabs.github.io/EasyLink-Web/privacy.html#english) · [Code signing](https://easylinklabs.github.io/EasyLink-Web/code-signing.html#english)

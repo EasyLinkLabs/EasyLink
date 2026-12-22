@@ -2,6 +2,8 @@
 
 [English](README.md) · 简体中文
 
+[开发计划](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/roadmap-v1.md) · [v0.9.2 开发与验收记录](https://github.com/EasyLinkLabs/EasyLink-Docs/blob/main/development-092.md)
+
 从 v0.8.3 起，易连默认跟随系统语言。可在「本机设置 → 语言」中切换简体中文和 English。
 
 在同一个局域网里传文件、看安卓手机画面和试听麦克风。Windows 11 x64 可试用手机摄像头与会议麦克风。v0.6 开发构建增加了苹果设备文件互传和安卓手机连接 Mac 的音视频支持。手机和电脑各安装一次易连，无需账号。
