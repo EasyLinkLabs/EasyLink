@@ -136,10 +136,11 @@ void main() {
     ) async {
       await start(tester, Size(width, 840));
       expect(tx.scans, 1);
-      expect(find.text('允许接收文件'), findsOneWidget);
+      expect(find.text('接收'), findsOneWidget);
       expect(rx.receiving, isFalse);
-      if (width < 500) await tap(tester, '选择文件');
+      if (width < 500) await tap(tester, '文件');
       await tap(tester, '书房电脑');
+      if (width >= 500) await tap(tester, '文件');
       expect(find.text('确认发送'), findsOneWidget);
       expect(tx.sends, 0);
       expect(profile.additions, 0);
@@ -153,13 +154,14 @@ void main() {
       await tap(tester, '信任此设备');
       await tap(tester, '一致，添加信任');
       expect(profile.additions, 1);
-      await tap(tester, '传输记录');
+      await tap(tester, '设置');
       rx.request();
       await tester.pumpAndSettle();
       expect(find.text('收到文件请求'), findsOneWidget);
-      expect(find.text('接收'), findsOneWidget);
+      expect(find.text('接收文件'), findsOneWidget);
       expect(rx.downloading, isFalse);
       await tap(tester, '拒绝');
+      await tap(tester, '发送');
       expect(find.text('照片.png'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

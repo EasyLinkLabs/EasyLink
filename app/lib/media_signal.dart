@@ -232,7 +232,9 @@ class MediaHost {
 
   // Discovery is just a hint. Both people must compare the TLS identity and
   // phone code before the Android client will ever request capture permissions.
-  static Future<String?> pickComputer(BuildContext context) async {
+  static Future<Map<String, String>> discoverComputers(
+    BuildContext context,
+  ) async {
     final results = <String, String>{};
     RawDatagramSocket? udp;
     try {
@@ -274,6 +276,11 @@ class MediaHost {
     } finally {
       udp?.close();
     }
+    return results;
+  }
+
+  static Future<String?> pickComputer(BuildContext context) async {
+    final results = await discoverComputers(context);
     if (!context.mounted) return null;
     return showDialog<String>(
       context: context,

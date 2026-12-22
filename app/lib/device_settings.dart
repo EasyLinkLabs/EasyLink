@@ -38,7 +38,9 @@ class DeviceSettings extends StatefulWidget {
     required this.profile,
     required this.editable,
     this.onGettingStarted,
+    this.trustFirst = false,
   });
+  final bool trustFirst;
   final DeviceProfile profile;
   final bool editable;
   final VoidCallback? onGettingStarted;
@@ -158,10 +160,81 @@ class _DeviceSettingsState extends State<DeviceSettings> {
       'desktop': tr('台式机'),
     };
     final editable = widget.editable && !_saving;
+    final options = <Widget>[
+      const LanguagePicker(),
+      const SizedBox(height: 20),
+      Text(tr('附近的人会看到'), style: title),
+      const SizedBox(height: 16),
+      TextField(
+        controller: _name,
+        enabled: editable,
+        decoration: InputDecoration(
+          labelText: tr('设备名称'),
+          hintText: tr('例如，我的手机'),
+          errorText: _error,
+          errorMaxLines: 3,
+          prefixIcon: Icon(deviceIcon(_icon)),
+        ),
+        onSubmitted: (_) => _save(),
+      ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final icon in DeviceProfile.icons)
+            ChoiceChip(
+              showCheckmark: false,
+              selected: _icon == icon,
+              label: Text(labels[icon]!),
+              avatar: Icon(deviceIcon(icon), size: 18),
+              onSelected: editable ? (_) => setState(() => _icon = icon) : null,
+            ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      if (!widget.editable)
+        Text(tr('请先完成传输并关闭「允许接收文件」，再修改名称和图标。'))
+      else
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(tr('保存设置')),
+        ),
+      const Divider(height: 40),
+      if (widget.onGettingStarted != null)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          enabled: !_saving,
+          leading: const Icon(Icons.help_outline_rounded),
+          title: Text(tr('新手指南与自检')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: widget.onGettingStarted,
+        ),
+      const UpdateSettings(),
+      if (Platform.isAndroid)
+        ListTile(
+          leading: const Icon(Icons.notifications_outlined),
+          title: Text(tr('开启传输通知')),
+          subtitle: Text(tr('在通知栏查看进度或取消传输。不开启也能收发文件。')),
+          onTap: () async {
+            final ok = await ForegroundTasks.permission();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(ok ? tr('已允许通知') : tr('通知未开启，可在系统设置中允许通知。')),
+                ),
+              );
+            }
+          },
+        ),
+      const DiagnosticsTile(),
+      const CheckpointsTile(),
+      const Divider(height: 40),
+    ];
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: Text(tr('本机设置'))),
+        appBar: AppBar(title: Text(tr(widget.trustFirst ? '可信设备' : '本机设置'))),
         body: SafeArea(
           child: Align(
             alignment: Alignment.topCenter,
@@ -170,79 +243,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                 children: [
-                  const LanguagePicker(),
-                  const SizedBox(height: 20),
-                  Text(tr('附近的人会看到'), style: title),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _name,
-                    enabled: editable,
-                    decoration: InputDecoration(
-                      labelText: tr('设备名称'),
-                      hintText: tr('例如，我的手机'),
-                      errorText: _error,
-                      errorMaxLines: 3,
-                      prefixIcon: Icon(deviceIcon(_icon)),
-                    ),
-                    onSubmitted: (_) => _save(),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final icon in DeviceProfile.icons)
-                        ChoiceChip(
-                          showCheckmark: false,
-                          selected: _icon == icon,
-                          label: Text(labels[icon]!),
-                          avatar: Icon(deviceIcon(icon), size: 18),
-                          onSelected: editable
-                              ? (_) => setState(() => _icon = icon)
-                              : null,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  if (!widget.editable)
-                    Text(tr('请先完成传输并关闭「允许接收文件」，再修改名称和图标。'))
-                  else
-                    FilledButton(
-                      onPressed: _saving ? null : _save,
-                      child: Text(tr('保存设置')),
-                    ),
-                  const Divider(height: 40),
-                  if (widget.onGettingStarted != null)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      enabled: !_saving,
-                      leading: const Icon(Icons.help_outline_rounded),
-                      title: Text(tr('新手指南与自检')),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: widget.onGettingStarted,
-                    ),
-                  const UpdateSettings(),
-                  if (Platform.isAndroid)
-                    ListTile(
-                      leading: const Icon(Icons.notifications_outlined),
-                      title: Text(tr('开启传输通知')),
-                      subtitle: Text(tr('在通知栏查看进度或取消传输。不开启也能收发文件。')),
-                      onTap: () async {
-                        final ok = await ForegroundTasks.permission();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                ok ? tr('已允许通知') : tr('通知未开启，可在系统设置中允许通知。'),
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  const DiagnosticsTile(),
-                  const CheckpointsTile(),
-                  const Divider(height: 40),
+                  if (!widget.trustFirst) ...options,
                   Text(tr('文件传输身份'), style: title),
                   const SizedBox(height: 8),
                   if (!profile.persistent || profile.fingerprint == null)
@@ -302,6 +303,8 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                         ],
                       ),
                   ],
+                  if (widget.trustFirst)
+                    ExpansionTile(title: Text(tr('本机设置')), children: options),
                 ],
               ),
             ),

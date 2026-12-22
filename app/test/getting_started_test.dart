@@ -41,7 +41,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('hint is optional, dismissible and reachable in settings', (
+  testWidgets('help lives in settings and never interrupts sending', (
     tester,
   ) async {
     final prefs = _Preference();
@@ -60,26 +60,21 @@ void main() {
     }
 
     await start();
-    expect(find.text('选择文件').hitTestable(), findsOneWidget);
-    expect(find.byType(GettingStarted), findsNothing);
-    await tap(
-      tester,
-      find.descendant(
-        of: find.byType(GuideHint),
-        matching: find.byType(IconButton),
-      ),
-    );
-    expect(prefs.hidden, isTrue);
-    await start();
+    expect(find.text('文件').hitTestable(), findsOneWidget);
     expect(find.byType(GuideHint), findsNothing);
-    await tap(tester, find.byIcon(Icons.tune_rounded));
-    await tap(tester, find.text('新手指南与自检'));
+    await tap(tester, find.text('设置'));
+    await tester.scrollUntilVisible(
+      find.text('使用帮助'),
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tap(tester, find.text('使用帮助'));
     expect(find.byType(GettingStarted), findsOneWidget);
     await tester.pageBack();
     // Let the real interface lookup reach its bounded timeout under fake time.
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(find.text('本机设置'), findsOneWidget);
+    expect(find.text('使用帮助'), findsOneWidget);
   });
 
   testWidgets(

@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'sky.dart';
 import 'strings.dart';
 import 'native_job.dart';
 
@@ -96,7 +97,7 @@ class DeviceProfile extends ChangeNotifier {
       ? input.toUpperCase()
       : null;
 
-  String _alias = tr('易连 {0}', [1000 + Random.secure().nextInt(9000)]);
+  String _alias = nextName();
   String _icon = Platform.isAndroid || Platform.isIOS ? 'phone' : 'desktop';
   Event? _identity;
   Map<String, TrustedDevice> _devices = {};

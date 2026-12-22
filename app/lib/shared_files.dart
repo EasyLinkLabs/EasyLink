@@ -57,10 +57,12 @@ class SharedFiles with WidgetsBindingObserver {
     _schedule();
   }
 
-  Future<List<XFile>> pickAndroid() async {
+  Future<List<XFile>> pickAndroid({bool media = false}) async {
     const files = MethodChannel('io.easylinklabs.easylink/files');
     try {
-      final paths = await files.invokeListMethod<String>('pick');
+      final paths = await files.invokeListMethod<String>(
+        media ? 'pickMedia' : 'pick',
+      );
       if (paths == null || paths.isEmpty) return [];
       if (!_valid(paths)) throw const FormatException();
       _owned.addAll(paths);
@@ -92,35 +94,38 @@ class SharedFiles with WidgetsBindingObserver {
   /// document picker, which imports a copy outside the shared cache.
   Future<List<XFile>> pickOnIOS(
     BuildContext context,
-    Future<List<XFile>> Function() pickFiles,
-  ) async {
-    final photos = await showModalBottomSheet<bool>(
-      context: context,
-      useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
-                title: Text(tr('照片或视频')),
-                onTap: () => Navigator.pop(context, true),
+    Future<List<XFile>> Function() pickFiles, {
+    bool? media,
+  }) async {
+    final photos =
+        media ??
+        await showModalBottomSheet<bool>(
+          context: context,
+          useSafeArea: true,
+          builder: (context) => SafeArea(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: Text(tr('照片或视频')),
+                    onTap: () => Navigator.pop(context, true),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.folder_open_outlined),
+                    title: Text(tr('文件')),
+                    onTap: () => Navigator.pop(context, false),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(tr('取消')),
+                  ),
+                ],
               ),
-              ListTile(
-                leading: const Icon(Icons.folder_open_outlined),
-                title: Text(tr('文件')),
-                onTap: () => Navigator.pop(context, false),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(tr('取消')),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
-    );
+        );
     if (photos == null || !_active) return [];
     if (!photos) return pickFiles();
     try {

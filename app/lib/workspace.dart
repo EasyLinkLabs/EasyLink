@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'strings.dart';
 import 'device_profile.dart';
 
-final appearance = ValueNotifier(ThemeMode.light);
+final appearance = ValueNotifier(ThemeMode.system);
 
 class ThemeSwitch extends StatelessWidget {
   const ThemeSwitch({super.key});
@@ -45,19 +45,30 @@ ThemeData easyTheme(Brightness brightness) {
   final colors = ColorScheme.fromSeed(
     seedColor: const Color(0xff086557),
     brightness: brightness,
-    primary: light ? const Color(0xff087967) : const Color(0xff83dcc5),
-    surface: light ? Colors.white : const Color(0xff182422),
-    onSurface: light ? const Color(0xff162c28) : const Color(0xffeef6f3),
-    onSurfaceVariant: light ? const Color(0xff516660) : const Color(0xffb1c6c1),
+    primary: light ? const Color(0xff007966) : const Color(0xff74e1c7),
+    surface: light ? Colors.white : const Color(0xff182426),
+    onSurface: light ? const Color(0xff132f36) : const Color(0xffeefaf7),
+    onSurfaceVariant: light ? const Color(0xff61747b) : const Color(0xffabc5c0),
     surfaceContainerLow: light
-        ? const Color(0xfff5f7f9)
-        : const Color(0xff101a18),
+        ? const Color(0xfff5f8f9)
+        : const Color(0xff111b1c),
     surfaceContainer: light ? const Color(0xffe9efec) : const Color(0xff253732),
-    primaryContainer: light ? const Color(0xffd5f4e8) : const Color(0xff18483f),
-    outlineVariant: light ? const Color(0xffdce6e1) : const Color(0xff344841),
+    primaryContainer: light ? const Color(0xffdcf6ee) : const Color(0xff153d36),
+    outlineVariant: light ? const Color(0xffe2ebea) : const Color(0xff314343),
   );
   return ThemeData(
-    colorScheme: colors,
+    colorScheme: colors.copyWith(onPrimary: colors.surface),
+    scaffoldBackgroundColor: colors.surface,
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: colors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    ),
     useMaterial3: true,
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: colors.surface,

@@ -1,0 +1,519 @@
+import 'device_profile.dart';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'sky.dart';
+import 'strings.dart';
+import 'workspace.dart';
+
+final v2Prefs = Preferences();
+
+class Preferences {
+  int height = 720;
+  bool noise = true;
+  Future<File> file() async =>
+      File('${(await getApplicationSupportDirectory()).path}/v2.txt');
+  Future<void> load() async {
+    try {
+      final data = await (await file()).readAsLines();
+      final h = int.tryParse(data[1]);
+      if ([480, 720, 1080].contains(h)) height = h!;
+      noise = data[2] != 'off';
+      appearance.value = ThemeMode.values.byName(data[0]);
+    } catch (_) {
+      /* use defaults */
+    }
+  }
+
+  Future<bool> save() async {
+    try {
+      await (await file()).writeAsString(
+        '${appearance.value.name}\n$height\n${noise ? "on" : "off"}',
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+class Glyph extends StatelessWidget {
+  const Glyph(this.id, {super.key, this.size = 22, this.color});
+  final String id;
+  final double size;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/v2/$id.png',
+    width: size,
+    height: size,
+    color:
+        color ??
+        IconTheme.of(context).color ??
+        Theme.of(context).colorScheme.onSurface,
+    excludeFromSemantics: true,
+  );
+}
+
+class Portrait extends StatelessWidget {
+  const Portrait(this.name, {super.key, this.size = 46, this.kind});
+  final String name;
+  final double size;
+  final String? kind;
+  @override
+  Widget build(BuildContext context) {
+    final index = portraitIndex(name);
+    final scheme = Theme.of(context).colorScheme;
+    final symbol = switch (kind) {
+      'tablet' => 'tablet',
+      'phone' => 'smartphone',
+      'laptop' => 'laptop',
+      _ => 'monitor',
+    };
+    final label = switch (kind) {
+      'tablet' => tr('平板'),
+      'phone' => tr('手机'),
+      _ => tr('电脑'),
+    };
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Image.asset(
+            index < 0 ? 'assets/brand/easylink.png' : 'assets/v2/p$index.png',
+            width: index < 0 ? size * .74 : size,
+            excludeFromSemantics: true,
+          ),
+          if (kind != null)
+            Positioned(
+              right: 1,
+              bottom: 1,
+              child: Semantics(
+                label: label,
+                child: Container(
+                  width: 29,
+                  height: 29,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: scheme.surface,
+                    border: Border.all(color: scheme.outlineVariant),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x180f2436),
+                        blurRadius: 6,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: RotatedBox(
+                    quarterTurns: kind == 'tablet' ? 1 : 0,
+                    child: Glyph(symbol, size: 17, color: scheme.onSurface),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class NearbyCard extends StatelessWidget {
+  const NearbyCard({
+    super.key,
+    required this.name,
+    required this.label,
+    required this.kind,
+    required this.onTap,
+    this.trusted = false,
+    this.changed = false,
+  });
+  final String name, label, kind;
+  final bool trusted, changed;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final mobile = MediaQuery.sizeOf(context).width <= 760;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: mobile ? 6 : 20, horizontal: 2),
+        child: Column(
+          children: [
+            Portrait(name, kind: kind, size: mobile ? 74 : 86),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: mobile ? 13 : 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              changed
+                  ? tr('同名设备，指纹不同')
+                  : '●  ${trusted ? tr("已信任") : tr("在线")}',
+              style: TextStyle(
+                fontSize: 12,
+                color: changed ? c.error : c.primary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class NearbyGrid extends StatelessWidget {
+  const NearbyGrid(this.cards, {super.key});
+  final List<Widget> cards;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final gap = box.maxWidth > 500 ? 16.0 : 2.0;
+      final columns = box.maxWidth < MediaQuery.textScalerOf(context).scale(250)
+          ? 2
+          : 3;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final card in cards)
+            SizedBox(
+              width: (box.maxWidth - gap * (columns - 1)) / columns,
+              child: card,
+            ),
+        ],
+      );
+    },
+  );
+}
+
+class V2Frame extends StatelessWidget {
+  const V2Frame({
+    super.key,
+    required this.page,
+    required this.select,
+    required this.receiving,
+    required this.child,
+    this.activeMedia,
+    this.request = false,
+  });
+  final int page;
+  final int? activeMedia;
+  final ValueChanged<int> select;
+  final Widget child;
+  final bool receiving, request;
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width > 760;
+    final c = Theme.of(context).colorScheme;
+    final items = [
+      (tr('发送'), 'upload'),
+      (tr('接收'), 'download'),
+      (tr('摄像头'), 'video'),
+      (tr('麦克风'), 'mic'),
+      (tr('设置'), 'settings'),
+    ];
+    Widget item(int i) {
+      final active = i == page;
+      final color = active ? c.primary : c.onSurfaceVariant;
+      final label = Text(
+        items[i].$1,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: wide ? 15 : 12,
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+      final icon = Badge(
+        isLabelVisible: i == 1 && receiving || i == activeMedia,
+        backgroundColor: request && i == 1 ? c.error : const Color(0xff14bf92),
+        child: Glyph(items[i].$2, color: color),
+      );
+      return Semantics(
+        selected: active,
+        button: true,
+        child: Material(
+          color: active ? c.primaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => select(i),
+            child: Padding(
+              padding: wide
+                  ? const EdgeInsets.symmetric(horizontal: 20, vertical: 15)
+                  : const EdgeInsets.symmetric(vertical: 8),
+              child: wide
+                  ? Row(
+                      children: [
+                        icon,
+                        const SizedBox(width: 15),
+                        Expanded(child: label),
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [icon, const SizedBox(height: 4), label],
+                    ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return PopScope(
+      canPop: page == 0,
+      onPopInvokedWithResult: (pop, _) {
+        if (!pop) select(0);
+      },
+      child: Scaffold(
+        backgroundColor: c.surface,
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (wide)
+                Container(
+                  width: 216,
+                  decoration: BoxDecoration(
+                    border: Border(right: BorderSide(color: c.outlineVariant)),
+                  ),
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 30,
+                    ),
+                    children: [
+                      for (int i = 0; i < 5; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: item(i),
+                        ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1072),
+                    child: child,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: wide
+            ? null
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: c.outlineVariant)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.all(6),
+                  child: Row(
+                    children: [
+                      for (int i = 0; i < 5; i++)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 1),
+                            child: item(i),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+EdgeInsets pageInsets(BuildContext context) {
+  final w = MediaQuery.sizeOf(context).width;
+  return w > 760
+      ? EdgeInsets.fromLTRB(
+          (w * .06).clamp(32, 96),
+          28,
+          (w * .06).clamp(32, 96),
+          50,
+        )
+      : EdgeInsets.fromLTRB(w < 351 ? 12 : 18, 12, w < 351 ? 12 : 18, 30);
+}
+
+class Beacon extends StatefulWidget {
+  const Beacon(this.active, {super.key});
+  final bool active;
+  @override
+  State<Beacon> createState() => _BeaconState();
+}
+
+class _BeaconState extends State<Beacon> with SingleTickerProviderStateMixin {
+  late final controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animate = widget.active && !MediaQuery.disableAnimationsOf(context);
+    if (animate && !controller.isAnimating) {
+      controller.repeat(reverse: true);
+    } else if (!animate) {
+      controller.stop();
+    }
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      height: 195,
+      child: Center(
+        child: AnimatedBuilder(
+          animation: controller,
+          child: Image.asset(
+            'assets/v2/link-${dark ? 'dark' : 'light'}.png',
+            width: 128,
+            color: widget.active ? null : Colors.grey,
+          ),
+          builder: (context, child) {
+            final t = animate
+                ? Curves.easeInOut.transform(controller.value)
+                : .6;
+            return Opacity(
+              opacity: widget.active ? 0.72 + .28 * t : .45,
+              child: Transform.scale(scale: .88 + .20 * t, child: child),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+String modeLabel(ThemeMode mode) => switch (mode) {
+  ThemeMode.system => tr('跟随系统'),
+  ThemeMode.dark => tr('深色'),
+  ThemeMode.light => tr('浅色'),
+};
+String qualityLabel(int h) => switch (h) {
+  480 => tr('流畅'),
+  1080 => tr('超清'),
+  _ => tr('高清'),
+};
+Future<void> mediaOptions(BuildContext context, bool video) async {
+  final choice = await showDialog<int>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text(video ? tr('画质') : tr('环境降噪')),
+      children: [
+        for (final item in video ? [480, 720, 1080] : [1, 0])
+          ListTile(
+            title: Text(
+              video
+                  ? qualityLabel(item)
+                  : item == 1
+                  ? tr('降噪开启')
+                  : tr('降噪关闭'),
+            ),
+            trailing:
+                (video ? v2Prefs.height == item : v2Prefs.noise == (item == 1))
+                ? const Icon(Icons.check)
+                : null,
+            onTap: () => Navigator.pop(ctx, item),
+          ),
+      ],
+    ),
+  );
+  if (choice == null) return;
+  if (video) {
+    v2Prefs.height = choice;
+  } else {
+    v2Prefs.noise = choice == 1;
+  }
+  if (!await v2Prefs.save() && context.mounted) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(tr('无法保存偏好，本次修改仅在当前运行时生效。'))));
+  }
+}
+
+class AliasDialog extends StatefulWidget {
+  const AliasDialog(this.initial, {super.key});
+  final String initial;
+  @override
+  State<AliasDialog> createState() => _AliasDialogState();
+}
+
+class _AliasDialogState extends State<AliasDialog> {
+  late final input = TextEditingController(text: widget.initial);
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: Row(
+      children: [
+        Expanded(child: Text(tr('设备名称'))),
+        IconButton(
+          onPressed: () => Navigator.pop(context),
+          icon: const Glyph('x'),
+        ),
+      ],
+    ),
+    content: SizedBox(
+      width: 380,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Portrait(input.text, size: 104),
+          const SizedBox(height: 18),
+          TextField(
+            controller: input,
+            maxLength: 32,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: tr('设备名称'), counterText: ''),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton.icon(
+                icon: const Glyph('refresh-cw'),
+                onPressed: () =>
+                    setState(() => input.text = nextName(input.text)),
+                label: Text(tr('随机换名')),
+              ),
+              FilledButton(
+                onPressed: DeviceProfile.validAlias(input.text)
+                    ? () => Navigator.pop(context, input.text.trim())
+                    : null,
+                child: Text(tr('保存')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}

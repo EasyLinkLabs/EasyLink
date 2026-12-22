@@ -1,3 +1,6 @@
+import 'v2.dart';
+import 'sky.dart';
+import 'dart:convert';
 import 'background.dart';
 import 'screen_awake.dart';
 import 'dart:async';
@@ -29,24 +32,58 @@ class MediaPreviewPage extends StatefulWidget {
     required this.alias,
     required this.phone,
     this.files,
+    this.embedded = false,
     this.videoPreset,
     this.hasRequest = false,
     this.onClose,
   });
   final bool? videoPreset;
   final Widget? files;
+  final bool embedded;
   final bool hasRequest;
   final VoidCallback? onClose;
   final String alias;
   final bool phone;
 
   @override
-  State<MediaPreviewPage> createState() => _MediaPreviewPageState();
+  State<MediaPreviewPage> createState() => MediaPreviewPageState();
 }
 
-class _MediaPreviewPageState extends State<MediaPreviewPage>
+class MediaPreviewPageState extends State<MediaPreviewPage>
     with WidgetsBindingObserver {
   int _attempt = 0;
+  bool get engaged =>
+      _busy || _settingUp || (_session != null && !_session!.ended);
+  bool _finding = false;
+  Map<String, String> _computers = {};
+  Future<void> _discover() async {
+    if (_finding || !widget.phone || !widget.embedded) return;
+    setState(() => _finding = true);
+    try {
+      final found = await MediaHost.discoverComputers(context);
+      if (mounted) setState(() => _computers = found);
+    } finally {
+      if (mounted) setState(() => _finding = false);
+    }
+  }
+
+  void applyOptions() {
+    if (!mounted || engaged) return;
+    setState(() {
+      _height = v2Prefs.height;
+      _noise = v2Prefs.noise;
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant MediaPreviewPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoPreset != widget.videoPreset && !engaged) {
+      _reset();
+      unawaited(_discover());
+    }
+  }
+
   bool _busy = false;
   bool _camera = false;
   bool _outputCamera = false;
@@ -80,6 +117,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   @override
   void initState() {
     super.initState();
+    _height = v2Prefs.height;
+    _noise = v2Prefs.noise;
+    if (widget.phone && widget.embedded) unawaited(_discover());
     _camera = widget.phone && widget.videoPreset == true;
     _microphone = widget.phone && widget.videoPreset == false;
     WidgetsBinding.instance.addObserver(this);
@@ -279,19 +319,21 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     setState(() {
       _error = null;
       _busy = false;
-      _camera = false;
+      _camera = widget.phone && widget.videoPreset == true;
       _outputCamera = false;
       _height = 720;
-      _microphone = false;
+      _microphone = widget.phone && widget.videoPreset == false;
       _outputMicrophone = false;
-      _noise = _echo = _gain = true;
+      _noise = v2Prefs.noise;
+      _height = v2Prefs.height;
+      _echo = _gain = true;
     });
   }
 
   Future<String?> _selectComputer(bool scan) =>
       scan ? scanQrText(context) : MediaHost.pickComputer(context);
 
-  Future<void> _pair({bool scan = false}) async {
+  Future<void> _pair({bool scan = false, String? invitation}) async {
     if (_busy || _session != null || _settingUp) return;
     final attempt = ++_attempt;
     setState(() {
@@ -302,7 +344,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     try {
       final MediaSignal signal;
       if (widget.phone) {
-        final code = await _selectComputer(scan);
+        final code = invitation ?? await _selectComputer(scan);
         if (code == null || cancelled()) return;
         signal = await MediaSignal.connect(code, alias: widget.alias);
       } else {
@@ -407,6 +449,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     final sharing = session != null && !session.ended;
     final phone = widget.phone;
     return PreviewWorkspace(
+      embedded: widget.embedded,
       files: widget.files,
       hasRequest: widget.hasRequest,
       onClose: () {
@@ -423,14 +466,17 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
       preview: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 660),
+            constraints: BoxConstraints(
+              maxWidth: session == null && widget.embedded ? 1072 : 720,
+            ),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              padding: pageInsets(context),
               children: [
-                Text(
-                  tr('本机 · {0}', [widget.alias]),
-                  style: theme.textTheme.labelLarge,
-                ),
+                if (!widget.embedded)
+                  Text(
+                    tr('本机 · {0}', [widget.alias]),
+                    style: theme.textTheme.labelLarge,
+                  ),
                 const SizedBox(height: 8),
                 if (session == null)
                   ..._pairing()
@@ -461,18 +507,20 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                   else
                     ..._confirm(session),
                 ],
-                const SizedBox(height: 20),
-                Text(
-                  phone && ForegroundTasks.mediaReady
-                      ? tr('后台共享已开启，可从通知栏停止。')
-                      : tr('手机切到后台或退出预览会停止共享。重新连接需要再次确认。'),
-                  style: theme.textTheme.bodySmall,
-                ),
-                if (_mac != null)
+                if (session != null || !widget.embedded) ...[
+                  const SizedBox(height: 20),
                   Text(
-                    tr('可以切到会议软件。隐藏、最小化或关闭易连窗口会断开共享。'),
+                    phone && ForegroundTasks.mediaReady
+                        ? tr('后台共享已开启，可从通知栏停止。')
+                        : tr('手机切到后台或退出预览会停止共享。重新连接需要再次确认。'),
                     style: theme.textTheme.bodySmall,
                   ),
+                  if (_mac != null)
+                    Text(
+                      tr('可以切到会议软件。隐藏、最小化或关闭易连窗口会断开共享。'),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ],
               ],
             ),
           ),
@@ -511,6 +559,113 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   List<Widget> _pairing() {
     final host = _host;
     final phone = widget.phone;
+    final camera = widget.videoPreset != false;
+    final icon = camera ? 'video' : 'mic';
+    final c = Theme.of(context).colorScheme;
+    final offers = _computers.values.toList();
+    final names = [
+      for (final offer in offers) (jsonDecode(offer) as Map)['alias'] as String,
+    ];
+    final labels = displayNames(names);
+    if (widget.embedded && host == null && !_busy) {
+      return [
+        Align(
+          alignment: Alignment.centerRight,
+          child: IconButton(
+            tooltip: tr('参数设置'),
+            icon: Glyph(icon),
+            onPressed: () async {
+              await mediaOptions(context, camera);
+              applyOptions();
+            },
+          ),
+        ),
+        const SizedBox(height: 32),
+        Center(
+          child: Container(
+            width: 182,
+            height: 182,
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: c.surfaceContainerLow,
+            ),
+            child: Container(
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: c.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Glyph(icon, size: 62, color: c.primary),
+            ),
+          ),
+        ),
+        const SizedBox(height: 34),
+        Text(
+          phone
+              ? (camera ? tr('手机变成电脑摄像头') : tr('手机变成电脑麦克风'))
+              : (camera ? tr('使用手机摄像头') : tr('使用手机麦克风')),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
+        const SizedBox(height: 40),
+        if (_error != null) Text(_error!, style: TextStyle(color: c.error)),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                phone ? tr('附近电脑') : tr('附近手机'),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+            ),
+            if (phone)
+              IconButton(
+                tooltip: tr('重新查找'),
+                onPressed: _finding ? null : _discover,
+                icon: const Glyph('refresh-cw'),
+              ),
+          ],
+        ),
+        if (phone) ...[
+          if (_finding) const LinearProgressIndicator(),
+          NearbyGrid([
+            for (final (i, name) in names.indexed)
+              NearbyCard(
+                name: name,
+                label: labels[i],
+                kind: 'laptop',
+                onTap: () => _pair(invitation: offers[i]),
+              ),
+          ]),
+          if (!_finding && names.isEmpty)
+            Text(
+              tr('请连接同一网络，并在电脑上打开音视频配对页。也可以扫码连接。'),
+              style: TextStyle(color: c.onSurfaceVariant),
+            ),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => _pair(scan: true),
+              icon: const Glyph('scan-line'),
+              label: Text(tr('扫码连接')),
+            ),
+          ),
+        ] else ...[
+          const SizedBox(height: 12),
+          Center(
+            child: FilledButton(
+              onPressed: _settingUp ? null : _pair,
+              child: Text(tr('允许手机配对')),
+            ),
+          ),
+          const SizedBox(height: 20),
+          if (_windows != null)
+            ExpansionTile(title: Text(tr('会议设备设置')), children: _meetingCards()),
+        ],
+      ];
+    }
     return [
       Text(
         widget.videoPreset == null
@@ -568,63 +723,69 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
           const SizedBox(height: 8),
           Text(tr('扫码需要相机权限。共享画面或声音还需单独确认。')),
         ],
-        if (_windows case final windows?) ...[
-          const SizedBox(height: 20),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(tr('会议设备设置'), style: Theme.of(context).textTheme.titleLarge),
-              TextButton.icon(
-                onPressed: windows.idle && _audio!.idle
-                    ? _checkWindowsDevices
-                    : null,
-                icon: const Icon(Icons.refresh),
-                label: Text(tr('全部检测')),
-              ),
-            ],
-          ),
-          Text(tr('按需安装，配对后再开启。只传文件、看画面或试听时可跳过。')),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final video = CameraCard(camera: windows);
-              final audio = MicrophoneCard(
-                microphone: _audio!,
-                allowInstall: !_settingUp,
+        ..._meetingCards(),
+      ],
+    ];
+  }
+
+  List<Widget> _meetingCards() {
+    return [
+      if (_windows case final windows?) ...[
+        const SizedBox(height: 20),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(tr('会议设备设置'), style: Theme.of(context).textTheme.titleLarge),
+            TextButton.icon(
+              onPressed: windows.idle && _audio!.idle
+                  ? _checkWindowsDevices
+                  : null,
+              icon: const Icon(Icons.refresh),
+              label: Text(tr('全部检测')),
+            ),
+          ],
+        ),
+        Text(tr('按需安装，配对后再开启。只传文件、看画面或试听时可跳过。')),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final video = CameraCard(camera: windows);
+            final audio = MicrophoneCard(
+              microphone: _audio!,
+              allowInstall: !_settingUp,
+            );
+            if (constraints.maxWidth >= 580 &&
+                MediaQuery.textScalerOf(context).scale(16) <= 20) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: video),
+                  const SizedBox(width: 12),
+                  Expanded(child: audio),
+                ],
               );
-              if (constraints.maxWidth >= 580 &&
-                  MediaQuery.textScalerOf(context).scale(16) <= 20) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: video),
-                    const SizedBox(width: 12),
-                    Expanded(child: audio),
-                  ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [video, const SizedBox(height: 12), audio],
-              );
-            },
-          ),
-        ],
-        if (_mac != null) ...[
-          const SizedBox(height: 16),
-          const MacIPhoneGuide(),
-          const SizedBox(height: 16),
-          Text(
-            tr('在会议软件中使用安卓手机'),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          Text(tr('以下组件按需启用。只在易连里预览或试听，无需安装。')),
-          const SizedBox(height: 12),
-          MacOutputCard(output: _macCamera!),
-          const SizedBox(height: 12),
-          MacOutputCard(output: _macAudio!),
-        ],
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [video, const SizedBox(height: 12), audio],
+            );
+          },
+        ),
+      ],
+      if (_mac != null) ...[
+        const SizedBox(height: 16),
+        const MacIPhoneGuide(),
+        const SizedBox(height: 16),
+        Text(
+          tr('在会议软件中使用安卓手机'),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        Text(tr('以下组件按需启用。只在易连里预览或试听，无需安装。')),
+        const SizedBox(height: 12),
+        MacOutputCard(output: _macCamera!),
+        const SizedBox(height: 12),
+        MacOutputCard(output: _macAudio!),
       ],
     ];
   }
@@ -704,7 +865,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
             _microphone = v;
             if (!v) {
               _outputMicrophone = false;
-              _noise = _echo = _gain = true;
+              _noise = v2Prefs.noise;
+              _height = v2Prefs.height;
+              _echo = _gain = true;
             }
           }),
         ),
@@ -1095,6 +1258,7 @@ class PreviewWorkspace extends StatefulWidget {
     required this.preview,
     this.liveLabel,
     this.files,
+    this.embedded = false,
     this.controls,
   });
 
@@ -1104,6 +1268,7 @@ class PreviewWorkspace extends StatefulWidget {
   final String? liveLabel;
   final Widget preview;
   final Widget? files;
+  final bool embedded;
   final Widget? controls;
 
   @override
@@ -1131,6 +1296,14 @@ class _PreviewWorkspaceState extends State<PreviewWorkspace> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (widget.embedded) {
+      return Column(
+        children: [
+          Expanded(child: widget.preview),
+          ?widget.controls,
+        ],
+      );
+    }
     final notice = _files
         ? widget.liveLabel
         : widget.hasRequest

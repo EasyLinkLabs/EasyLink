@@ -72,7 +72,7 @@ void main() {
   );
   const android = UpdateTarget.android;
   const mac = UpdateTarget.mac;
-  final example = AvailableUpdate.fromFeed(android, release(android, '0.10.0'));
+  final example = AvailableUpdate.fromFeed(android, release(android, '0.11.0'));
   test('client version tracks pubspec and compares numerically', () {
     expect(
       File('pubspec.yaml')
@@ -261,7 +261,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('检查更新'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('可更新至 v0.10.0'));
+      await tester.tap(find.text('可更新至 v0.11.0'));
       await tester.pumpAndSettle();
       expect(find.text('支持安装向导。'), findsOneWidget);
       expect(find.textContaining('立即更新'), findsOneWidget);
@@ -269,7 +269,7 @@ void main() {
       expect(find.textContaining('请勿直接卸载'), findsOneWidget);
       await tester.tap(find.text('跳过此版本'));
       await tester.pumpAndSettle();
-      expect(find.text('可更新至 v0.10.0'), findsNothing);
+      expect(find.text('可更新至 v0.11.0'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

@@ -135,6 +135,7 @@ class MainActivity : FlutterActivity() {
             bridge.setMethodCallHandler { call, reply ->
                 when (call.method) {
                     "pick" -> pickDocuments(reply)
+                    "pickMedia" -> pickDocuments(reply, true)
                     "keepScreenOn" -> {
                         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                         if (call.arguments == true) window.addFlags(flag) else window.clearFlags(flag)
@@ -266,13 +267,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun pickDocuments(reply: MethodChannel.Result) {
+    private fun pickDocuments(reply: MethodChannel.Result, media: Boolean = false) {
         if (pendingPick != null) return reply.error("busy", null, null)
         pendingPick = reply
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
+                if (media) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }, PICK_REQUEST)
