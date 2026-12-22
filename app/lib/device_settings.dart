@@ -80,6 +80,40 @@ class _DeviceSettingsState extends State<DeviceSettings> {
     }
   }
 
+  Future<void> _annotate(TrustedDevice item) async {
+    var value = item.note;
+    final note = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(tr('设备备注')),
+        content: TextFormField(
+          initialValue: value,
+          autofocus: true,
+          maxLength: 24,
+          onChanged: (v) => value = v,
+          decoration: InputDecoration(hintText: item.alias),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('取消'))),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, value),
+            child: Text(tr('保存设置')),
+          ),
+        ],
+      ),
+    );
+    if (note == null || !mounted) return;
+    setState(() => _saving = true);
+    final saved = await widget.profile.annotate(item, note);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (!saved) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tr('无法保存备注，请检查名称或重试。'))));
+    }
+  }
+
   Future<void> _forget(TrustedDevice device) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -243,7 +277,9 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                         tilePadding: EdgeInsets.zero,
                         leading: Icon(deviceIcon(item.icon)),
                         title: Text(
-                          item.alias,
+                          item.note.isEmpty
+                              ? item.alias
+                              : '${item.note} · ${item.alias}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -253,6 +289,11 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                         ),
                         children: [
                           PinText(item.fingerprint),
+                          TextButton.icon(
+                            onPressed: _saving ? null : () => _annotate(item),
+                            icon: const Icon(Icons.edit_outlined),
+                            label: Text(tr('设备备注')),
+                          ),
                           TextButton.icon(
                             onPressed: _saving ? null : () => _forget(item),
                             icon: const Icon(Icons.link_off),

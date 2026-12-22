@@ -1,5 +1,9 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "设备备注": "Device nickname",
+  "无法保存备注，请检查名称或重试。":
+      "Could not save the nickname. Check the name and try again.",
+  "已跳过文件夹或无法读取的文件。": "Skipped folders or unreadable files.",
   "当前镜头不支持此操作": "This camera does not support that control.",
   "轻点画面对焦": "Tap the preview to focus",
   "恢复自动对焦": "Reset autofocus",

@@ -149,6 +149,7 @@ void main() {
       );
       expect(await first.update(alias: '  书房 🖥  ', icon: 'tablet'), isTrue);
       expect(await trust(first, _peer), isTrue);
+      expect(await first.annotate(first.trusted.single, '书房'), isTrue);
       final file = (await support.list().toList()).single as File;
       expect(jsonDecode(await file.readAsString()), {
         'alias': '书房 🖥',
@@ -162,6 +163,7 @@ void main() {
       expect(second.fingerprint, first.fingerprint);
       expect(second.isTrusted(_peer.toLowerCase()), isTrue);
       expect(second.trusted.single.alias, '同名电脑');
+      expect(second.noteFor(_peer), '书房');
       expect(second.trusted.single.icon, 'laptop');
     },
   );

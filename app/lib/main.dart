@@ -50,10 +50,25 @@ Future<void> main(List<String> args) async {
   ForegroundTasks.init();
   runApp(
     EasyLinkApp(
+      initialFiles: windowsSelection(args, windows: Platform.isWindows),
       pickFiles: () => openFiles(),
       meetingSetup: openMeetingSetup(args, windows: Platform.isWindows),
     ),
   );
+}
+
+List<String> windowsSelection(List<String> args, {required bool windows}) {
+  if (!windows || args.isEmpty || args.first != '--send' || args.length > 513) {
+    return const [];
+  }
+  return args
+      .skip(1)
+      .where(
+        (path) =>
+            RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) &&
+            !path.substring(2).contains(':'),
+      )
+      .toList();
 }
 
 typedef FilePicker = Future<List<XFile>> Function();
@@ -63,8 +78,10 @@ class EasyLinkApp extends StatelessWidget {
     super.key,
     required this.pickFiles,
     this.meetingSetup = false,
+    this.initialFiles = const [],
   });
   final bool meetingSetup;
+  final List<String> initialFiles;
   final FilePicker pickFiles;
 
   @override
@@ -79,7 +96,11 @@ class EasyLinkApp extends StatelessWidget {
         supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
         theme: easyTheme(Brightness.light),
         darkTheme: easyTheme(Brightness.dark),
-        home: FilePage(pickFiles: pickFiles, meetingSetup: meetingSetup),
+        home: FilePage(
+          initialFiles: initialFiles,
+          pickFiles: pickFiles,
+          meetingSetup: meetingSetup,
+        ),
       ),
     );
   }
@@ -90,6 +111,7 @@ class FilePage extends StatefulWidget {
     super.key,
     required this.pickFiles,
     this.meetingSetup = false,
+    this.initialFiles = const [],
     this.sender,
     this.receiver,
     this.profile,
@@ -97,6 +119,7 @@ class FilePage extends StatefulWidget {
   });
   // The page owns and disposes its controllers, including test fixtures.
   final bool meetingSetup;
+  final List<String> initialFiles;
   final Transfer? sender;
   final Transfer? receiver;
   final DeviceProfile? profile;
@@ -138,6 +161,23 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     await _profile.initialize();
     if (!mounted) return;
     setState(_applyProfile);
+    if (widget.initialFiles.isNotEmpty) {
+      final items = <XFile>[];
+      for (final path in widget.initialFiles) {
+        if (await FileSystemEntity.type(path, followLinks: false) ==
+            FileSystemEntityType.file) {
+          items.add(XFile(path));
+        }
+      }
+      if (!mounted) return;
+      if (items.isNotEmpty) {
+        await _import(items);
+      }
+      if (!mounted) return;
+      if (items.length != widget.initialFiles.length) {
+        _notify(tr('已跳过文件夹或无法读取的文件。'));
+      }
+    }
     if (widget.meetingSetup &&
         _section == Section.files &&
         !_preview &&
@@ -1244,6 +1284,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               itemBuilder: (context, index) {
                 final peer = peers[index];
                 final known = _profile.isTrusted(peer.fingerprint);
+                final note = _profile.noteFor(peer.fingerprint);
                 final changed = _changedPin(peer.alias, peer.fingerprint);
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1253,7 +1294,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     child: Icon(deviceIcon(peer.icon)),
                   ),
                   title: Text(
-                    peer.alias,
+                    note.isEmpty ? peer.alias : '$note · ${peer.alias}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),

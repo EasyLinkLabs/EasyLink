@@ -1,6 +1,23 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <shellapi.h>
+#include "resource.h"
+
+namespace {
+constexpr UINT kTrayMessage = WM_APP + 0x53B;
+void Tray(HWND window, DWORD operation) {
+  NOTIFYICONDATAW icon{};
+  icon.cbSize = sizeof(icon);
+  icon.hWnd = window;
+  icon.uID = 1;
+  icon.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+  icon.uCallbackMessage = kTrayMessage;
+  icon.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  wcscpy_s(icon.szTip, L"EasyLink");
+  Shell_NotifyIconW(operation, &icon);
+}
+}  // namespace
 
 #include "camera_channel.h"
 #include "flutter/generated_plugin_registrant.h"
@@ -32,6 +49,7 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
+    Tray(GetHandle(), NIM_ADD);
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -55,6 +73,16 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  static const UINT recreated = RegisterWindowMessageW(L"TaskbarCreated");
+  if (message == WM_DESTROY) Tray(hwnd, NIM_DELETE);
+  if (message == recreated && recreated != 0) Tray(hwnd, NIM_ADD);
+  if (message == kTrayMessage) {
+    if (lparam == WM_LBUTTONUP || lparam == WM_RBUTTONUP) {
+      ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+      SetForegroundWindow(hwnd);
+    }
+    return 0;
+  }
   if (message == CameraChannel::kReady) {
     if (camera_channel_) {
       camera_channel_->Deliver();

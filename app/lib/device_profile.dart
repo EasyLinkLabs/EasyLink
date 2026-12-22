@@ -15,7 +15,13 @@ import 'native_job.dart';
 /// a snapshot from confirmation time, never permission to transfer files.
 @immutable
 class TrustedDevice {
-  const TrustedDevice._(this.fingerprint, this.alias, this.icon);
+  const TrustedDevice._(
+    this.fingerprint,
+    this.alias,
+    this.icon, [
+    this.note = '',
+  ]);
+  final String note;
 
   final String fingerprint;
   final String alias;
@@ -264,7 +270,13 @@ class DeviceProfile extends ChangeNotifier {
             pin != local &&
             validAlias(name) &&
             icons.contains(symbol)) {
-          devices[pin] = TrustedDevice._(pin, name.trim(), symbol);
+          final note = record['note'];
+          devices[pin] = TrustedDevice._(
+            pin,
+            name.trim(),
+            symbol,
+            note is String && validAlias(note) ? note.trim() : '',
+          );
         }
       }
     }
@@ -282,6 +294,19 @@ class DeviceProfile extends ChangeNotifier {
       return false;
     }
     return _change(pin, TrustedDevice._(pin, alias.trim(), icon));
+  }
+
+  String noteFor(String fingerprint) => _devices[_pin(fingerprint)]?.note ?? '';
+  Future<bool> annotate(TrustedDevice device, String value) async {
+    final note = value.trim();
+    if (_devices[device.fingerprint] != device ||
+        note.isNotEmpty && !validAlias(note)) {
+      return false;
+    }
+    return _change(
+      device.fingerprint,
+      TrustedDevice._(device.fingerprint, device.alias, device.icon, note),
+    );
   }
 
   Future<bool> revoke(String fingerprint) async {
@@ -307,7 +332,12 @@ class DeviceProfile extends ChangeNotifier {
         _deviceKey(local),
         jsonEncode([
           for (final d in devices.values)
-            {'fingerprint': d.fingerprint, 'alias': d.alias, 'icon': d.icon},
+            {
+              'fingerprint': d.fingerprint,
+              'alias': d.alias,
+              'icon': d.icon,
+              if (d.note.isNotEmpty) 'note': d.note,
+            },
         ]),
       );
       if (_disposed) return false;

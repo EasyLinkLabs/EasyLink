@@ -66,7 +66,10 @@ zhCN.MeetingSetup=启动易连时打开会议设备设置（可选）
 en.MeetingShortcut=Check or set up the camera and microphone for meetings
 zhCN.MeetingShortcut=检测、安装或修复会议摄像头和麦克风
 
+en.AutoStart=Start EasyLink when I sign in
+zhCN.AutoStart=登录 Windows 时启动易连
 [Tasks]
+Name: "autostart"; Description: "{cm:AutoStart}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "meeting"; Description: "{cm:MeetingSetup}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
@@ -80,9 +83,14 @@ Source: "{#Bundle}\*"; Excludes: "*.pdb,*.exp,*.lib,*.exe,*.sys,*.inf,*.cat,*.ca
 Source: "{#CameraSetup}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{userstartup}\EasyLinkLabs.EasyLink"; Filename: "{app}\easylink.exe"; Tasks: autostart
+Name: "{userappdata}\Microsoft\Windows\SendTo\EasyLink"; Filename: "{app}\easylink.exe"; Parameters: "--send"
 Name: "{userprograms}\EasyLink"; Filename: "{app}\easylink.exe"
 Name: "{userprograms}\EasyLink Meeting Setup"; Filename: "{app}\easylink.exe"; Parameters: "--meeting-setup"; Comment: "{cm:MeetingShortcut}"
 Name: "{userdesktop}\EasyLink"; Filename: "{app}\easylink.exe"; Tasks: desktopicon
+
+[InstallDelete]
+Type: files; Name: "{userstartup}\EasyLinkLabs.EasyLink.lnk"; Tasks: not autostart
 
 [Run]
 Filename: "{app}\easylink.exe"; Parameters: "{code:StartOptions}"; Description: "{cm:LaunchProgram,EasyLink}"; Flags: nowait postinstall skipifsilent
