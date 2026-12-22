@@ -439,7 +439,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: EasyLinkLabs/EasyLink-Docs
-          ref: 6cdb3813a25ee4bdba94f4296780dc61153d5ecb
+          ref: 9120fced972c05b738814ce69373efd5068a6274
           persist-credentials: false
       - name: Verify and stage this build's Android installer
         env:

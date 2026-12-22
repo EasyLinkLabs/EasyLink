@@ -103,6 +103,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('history accessibility target opens the history route', (
+    tester,
+  ) async {
+    await start(tester, const Size(480, 1066));
+    final button = find.bySemanticsLabel('传输历史');
+    expect(tester.getSize(button).width, lessThanOrEqualTo(48));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('清空记录'), findsOneWidget);
+  });
+
   testWidgets('Android navigation opens distinct media presets and settings', (
     tester,
   ) async {

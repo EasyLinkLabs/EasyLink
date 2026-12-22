@@ -856,14 +856,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       children: [
         Align(
           alignment: Alignment.centerRight,
-          child: Semantics(
-            button: true,
-            excludeSemantics: true,
-            label: tr('传输历史'),
-            onTap: _historyPage,
+          child: SizedBox.square(
+            dimension: 48,
             child: IconButton(
-              tooltip: tr('传输历史'),
-              icon: const Icon(Icons.history),
+              icon: Icon(Icons.history, semanticLabel: tr('传输历史')),
               onPressed: _historyPage,
             ),
           ),
@@ -1539,6 +1535,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               if (leading != null) ...[leading, const SizedBox(width: 10)],
               Expanded(
                 child: Semantics(
+                  container: leading != null,
                   identifier: leading == null ? null : "local-device-alias",
                   child: Text(
                     label,
