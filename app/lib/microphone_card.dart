@@ -1,3 +1,4 @@
+import 'meeting_check.dart';
 import 'package:flutter/material.dart';
 
 import 'strings.dart';
@@ -146,6 +147,7 @@ class MicrophoneCard extends StatelessWidget {
     super.key,
     required this.microphone,
     this.allowed,
+    this.level,
     this.monitoring = false,
     this.muted = false,
     this.ready = false,
@@ -155,6 +157,7 @@ class MicrophoneCard extends StatelessWidget {
   final WindowsMicrophone microphone;
   // null before pairing, false in a preview-only session.
   final bool? allowed;
+  final double? level;
   final bool monitoring;
   final bool muted;
   final bool ready;
@@ -265,6 +268,13 @@ class MicrophoneCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(_description()),
+            if (allowed == true)
+              MeetingCheck(
+                video: false,
+                live: live,
+                muted: muted,
+                level: level,
+              ),
             if (state.message case final message?) ...[
               const SizedBox(height: 8),
               Text(message, style: TextStyle(color: theme.colorScheme.error)),

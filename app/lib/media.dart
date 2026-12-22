@@ -800,6 +800,7 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         const SizedBox(height: 12),
         MicrophoneCard(
           microphone: _audio!,
+          level: level,
           allowed: s.allowMicrophone,
           monitoring: s.monitor || s.monitorBusy,
           muted: s.muted,

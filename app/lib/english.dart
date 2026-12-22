@@ -1,5 +1,22 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "检查会议画面": "Check meeting video",
+  "检查会议收音": "Check meeting audio",
+  "手机已静音": "Phone muted",
+  "等待手机电平数据": "Waiting for a phone level reading",
+  "手机传来的音量 {0}% ": "Incoming phone level {0}%",
+  "先对手机说话。这里测到的是手机声音，会议软件的输入需单独验证。":
+      "Speak into your phone. This meter shows the incoming track. Check your meeting input separately.",
+  "易连已开启虚拟设备": "Virtual output is on",
+  "易连尚未开启虚拟设备": "Virtual output is off",
+  "在会议软件中选择 EasyLink Camera。若没有画面，检查相机权限并重新打开会议软件。":
+      "Choose EasyLink Camera in the meeting app. For a blank picture, check camera access and reopen the meeting app.",
+  "会议麦克风选 CABLE Output，扬声器选耳机。不要选 CABLE Input 或 16ch。在 Windows 声音设置中选择 CABLE Output 并开始麦克风测试。":
+      "Choose CABLE Output as the meeting microphone and headphones for playback. Avoid CABLE Input and 16ch. In Windows Sound, select CABLE Output and start the microphone test.",
+  "测试系统输入": "Test Windows input",
+  "检查访问权限": "Check permissions",
+  "Windows 设置 → 隐私和安全性 → 麦克风":
+      "Windows Settings \u2192 Privacy & security \u2192 Microphone",
   "设备备注": "Device nickname",
   "无法保存备注，请检查名称或重试。":
       "Could not save the nickname. Check the name and try again.",

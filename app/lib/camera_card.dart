@@ -1,3 +1,4 @@
+import 'meeting_check.dart';
 import 'package:flutter/material.dart';
 
 import 'strings.dart';
@@ -131,6 +132,7 @@ class CameraCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(description),
+            if (allowed == true) MeetingCheck(video: true, live: live),
             if (camera.message case final message?) ...[
               const SizedBox(height: 8),
               Text(message, style: TextStyle(color: theme.colorScheme.error)),
