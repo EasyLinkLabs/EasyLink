@@ -6,6 +6,7 @@ import android.net.wifi.WifiManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.provider.DocumentsContract
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -134,6 +135,11 @@ class MainActivity : FlutterActivity() {
         ).also { bridge ->
             bridge.setMethodCallHandler { call, reply ->
                 when (call.method) {
+                    "folder" -> reply.success(folderPrefs.getString("title", null))
+                    "chooseFolder" -> chooseFolder(reply)
+                    "resetFolder" -> { replaceFolder(null); reply.success(null) }
+                    "copyToFolder" -> copyToFolder(call.arguments as? String, reply)
+                    "share" -> shareFile(call.arguments as? String, reply)
                     "pick" -> pickDocuments(reply)
                     "pickMedia" -> pickDocuments(reply, true)
                     "keepScreenOn" -> {
@@ -174,6 +180,73 @@ class MainActivity : FlutterActivity() {
     } catch (_: Exception) {
         reply.error("source_invalid", "Received file unavailable", null)
         null
+    }
+
+    private val folderPrefs by lazy { getSharedPreferences("destination", Context.MODE_PRIVATE) }
+    private var folderReply: MethodChannel.Result? = null
+    private val copyWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun shareFile(name: String?, reply: MethodChannel.Result) {
+        val source = resolveSource(name, reply) ?: return
+        try {
+            val uri = Uri.Builder().scheme("content").authority("$packageName.inbox")
+                .appendPath(source.name).build()
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = receivedMime(source)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, null))
+            reply.success(true)
+        } catch (_: Exception) { reply.error("share", "Share unavailable", null) }
+    }
+
+    private fun chooseFolder(reply: MethodChannel.Result) {
+        if (folderReply != null) return reply.error("busy", "Picker active", null)
+        folderReply = reply
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }, 0x4550)
+        } catch (_: Exception) {
+            folderReply = null
+            reply.error("folder", "Folder picker unavailable", null)
+        }
+    }
+
+    private fun replaceFolder(uri: Uri?): String? {
+        val old = folderPrefs.getString("uri", null)
+        val title = uri?.let { DocumentsContract.getTreeDocumentId(it).substringAfter(':').ifBlank { it.lastPathSegment } }
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        if (uri != null) contentResolver.takePersistableUriPermission(uri, flags)
+        folderPrefs.edit().putString("uri", uri?.toString()).putString("title", title).apply()
+        if (old != null && old != uri?.toString()) {
+            runCatching { contentResolver.releasePersistableUriPermission(Uri.parse(old), flags) }
+        }
+        return title
+    }
+
+    private fun copyToFolder(name: String?, reply: MethodChannel.Result) {
+        val target = folderPrefs.getString("uri", null) ?: return reply.success(true)
+        copyWorker.execute {
+            val ok = runCatching {
+                val source = receivedFile(applicationContext, requireNotNull(name))
+                val tree = Uri.parse(target)
+                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                val dest = requireNotNull(DocumentsContract.createDocument(contentResolver, parent, receivedMime(source), source.name))
+                try {
+                    source.inputStream().use { input ->
+                        requireNotNull(contentResolver.openOutputStream(dest)).use { output ->
+                            check(input.copyTo(output) == source.length())
+                        }
+                    }
+                } catch (failure: Exception) {
+                    runCatching { DocumentsContract.deleteDocument(contentResolver, dest) }
+                    throw failure
+                }
+            }.isSuccess
+            runOnUiThread { reply.success(ok) }
+        }
     }
 
     private fun openFile(name: String?, reply: MethodChannel.Result) {
@@ -285,6 +358,15 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == 0x4550) {
+            val result = folderReply ?: return
+            folderReply = null
+            val folder = data?.data
+            if (resultCode != RESULT_OK || folder == null) return result.success(null)
+            try { result.success(replaceFolder(folder)) }
+            catch (_: Exception) { result.error("folder", "Folder not writable", null) }
+            return
+        }
         if (requestCode == INSTALL_SETTINGS) {
             if (!awaitingInstallPermission) return
             awaitingInstallPermission = false
@@ -404,6 +486,7 @@ class MainActivity : FlutterActivity() {
         SessionService.bridge?.setMethodCallHandler(null)
         SessionService.bridge = null
         SessionService.shutdown(this)
+        copyWorker.shutdown()
         shares?.close()
         shares = null
         settingsChannel?.setMethodCallHandler(null)

@@ -532,3 +532,95 @@ class _AliasDialogState extends State<AliasDialog> {
     ),
   );
 }
+
+class NearbyHeader extends StatefulWidget {
+  const NearbyHeader({
+    super.key,
+    required this.title,
+    required this.searching,
+    required this.refresh,
+    required this.scan,
+    required this.scanLabel,
+  });
+  final String title, scanLabel;
+  final bool searching;
+  final VoidCallback? scan, refresh;
+  @override
+  State<NearbyHeader> createState() => _NearbyHeaderState();
+}
+
+class _NearbyHeaderState extends State<NearbyHeader>
+    with SingleTickerProviderStateMixin {
+  late final spin = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+  @override
+  void initState() {
+    super.initState();
+    if (widget.searching) spin.repeat();
+  }
+
+  @override
+  void didUpdateWidget(NearbyHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.searching != widget.searching) {
+      if (widget.searching) {
+        spin.repeat();
+      } else {
+        spin.reset();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          widget.title,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
+      ),
+      IconButton(
+        tooltip: widget.scanLabel,
+        onPressed: widget.scan,
+        icon: Semantics(
+          label: widget.scanLabel,
+          child: const Glyph('scan-line'),
+        ),
+      ),
+      IconButton(
+        tooltip: tr('重新查找'),
+        onPressed: widget.searching ? null : widget.refresh,
+        icon: RotationTransition(turns: spin, child: const Glyph('refresh-cw')),
+      ),
+    ],
+  );
+}
+
+class EmptyNearby extends StatelessWidget {
+  const EmptyNearby(this.help, {super.key});
+  final VoidCallback help;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 32),
+    child: Column(
+      children: [
+        Text(
+          tr('暂未发现设备'),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        TextButton(onPressed: help, child: Text(tr('找不到设备？'))),
+      ],
+    ),
+  );
+}

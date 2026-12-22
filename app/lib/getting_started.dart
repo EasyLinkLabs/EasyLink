@@ -76,7 +76,9 @@ class GuideHint extends StatelessWidget {
 }
 
 class GettingStarted extends StatefulWidget {
+  final Widget? advanced;
   const GettingStarted({
+    this.advanced,
     super.key,
     required this.coreAvailable,
     this.checkNetwork = hasLanAddress,
@@ -204,25 +206,23 @@ class _GettingStartedState extends State<GettingStarted> {
                 const SizedBox(height: 20),
                 Text(tr('试发一个文件'), style: theme.textTheme.titleMedium),
                 const SizedBox(height: 8),
-                Text(tr('1.  接收方打开「允许接收文件」，保持易连在前台。')),
+                Text(tr('1.  接收方进入「接收」，保持易连在前台。')),
                 const SizedBox(height: 8),
-                Text(tr('2.  发送方点「选择文件」，选一张照片，点对方设备名。')),
+                Text(tr('2.  发送方点「媒体」，选一张照片，点对方设备名。')),
                 const SizedBox(height: 8),
-                Text(tr('3.  双方核对四组字符。一致后点「发送」，接收方确认文件再点「接收」。')),
+                Text(tr('3.  发送前核对设备。接收方确认发送者和文件后点「接收文件」。')),
                 const SizedBox(height: 12),
                 _Topic(
                   title: tr('找不到对方？'),
                   icon: Icons.wifi_find,
                   children: [
-                    Text(tr('回到「文件互传」点「找不到设备？」重新查找。访客网络和部分热点会禁止设备互访，换一个网络再试。')),
+                    Text(tr('在「发送」点刷新。访客网络和部分热点会禁止设备互访，换一个网络再试。')),
                     Text(
                       mobile
                           ? tr(
-                              '选好文件后点「扫码发送」，扫描接收方的收件码。接收电脑的文件时，先允许接收，再点「扫码收文件」。',
+                              '点「附近设备」旁的扫码图标，扫描接收方的二维码。接收电脑的文件也可点「接收 → 找不到设备？ → 扫码收文件」。',
                             )
-                          : tr(
-                              '电脑接收时点「显示收件码」，让手机扫码发送。电脑发给手机时，选好文件后点「让手机扫码接收」。',
-                            ),
+                          : tr('电脑接收时点「二维码」。发给手机时，选好文件后点「附近设备」旁的扫码图标。'),
                     ),
                   ],
                 ),
@@ -231,9 +231,7 @@ class _GettingStartedState extends State<GettingStarted> {
                     icon: Icons.videocam_outlined,
                     title: tr('用安卓手机当摄像头或麦克风'),
                     children: [
-                      Text(
-                        tr('两端进入「音视频预览」。电脑点「允许手机配对」，手机点「查找电脑」。只用麦克风可以跳过扫码。'),
-                      ),
+                      Text(tr('两端进入「摄像头」或「麦克风」。电脑点「允许手机配对」，手机点附近电脑或扫码。')),
                       Text(
                         tr(
                           '核对配对码，手机选择要共享的内容，点「提交预览请求」。电脑允许后，手机确认开始共享。手机保持前台，结束时点「停止共享」。',
@@ -282,6 +280,7 @@ class _GettingStartedState extends State<GettingStarted> {
                     }),
                   ],
                 ),
+                ?widget.advanced,
               ],
             ),
           ),

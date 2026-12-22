@@ -275,6 +275,8 @@ class Transfer extends ChangeNotifier {
   Offer? lastReceivedFrom;
   String? get lastSavedPath => _lastPath;
   final _peers = <Peer>[];
+  final _seen = <String>{};
+  Timer? _scanTimer;
   _Mode? _mode;
   NativeJob? _job;
   Timer? _ticker;
@@ -384,7 +386,15 @@ class Transfer extends ChangeNotifier {
     lastSentTo = null;
     lastReceivedFrom = null;
     _lastPath = null;
-    if (scanning || receiving) _peers.clear();
+    if (receiving) _peers.clear();
+    if (scanning) {
+      _seen.clear();
+      _scanTimer = Timer(const Duration(seconds: 4), () {
+        if (!scanning || _disposed) return;
+        _update({'type': 'finished'});
+        notifyListeners();
+      });
+    }
     status = message;
     try {
       if (scanning) unawaited(_setMulticast(true));
@@ -549,12 +559,13 @@ class Transfer extends ChangeNotifier {
     );
     if (scanning && _discovery != null) {
       // iOS multicast can fail immediately even when Bonjour is permitted.
-      // Give DNS-SD the rest of the normal eight-second discovery window.
+      // Give DNS-SD the rest of the normal four-second discovery window.
       _job?.close();
       _job = null;
-      _bonjourDeadline = Timer(const Duration(seconds: 8) - _clock.elapsed, () {
+      _scanTimer?.cancel();
+      _bonjourDeadline = Timer(const Duration(seconds: 4) - _clock.elapsed, () {
         if (!scanning || _disposed) return;
-        if (_peers.isEmpty) {
+        if (_seen.isEmpty) {
           _failed(tr('没有找到设备。请允许易连访问本地网络，或尝试扫码。'));
         } else {
           _update({'type': 'finished'});
@@ -661,10 +672,9 @@ class Transfer extends ChangeNotifier {
         status = null;
       case 'peer':
         final peer = Peer.fromEvent(e);
-        if (_peers.length >= 128 ||
-            _peers.any((known) => known.fingerprint == peer.fingerprint)) {
-          return;
-        }
+        if (!_seen.add(peer.fingerprint)) return;
+        _peers.removeWhere((e) => e.fingerprint == peer.fingerprint);
+        if (_peers.length >= 128) _peers.removeLast();
         if (peer.fingerprint == _lastConfirmedPeer) {
           _peers.insert(0, peer);
         } else {
@@ -732,6 +742,13 @@ class Transfer extends ChangeNotifier {
           size: item.size,
         );
         _lastPath = path;
+        if (Platform.isAndroid || Platform.isIOS) {
+          unawaited(
+            copyToFolder(p.basename(path)).then((ok) {
+              if (!ok && !_disposed) copyFailed?.call();
+            }),
+          );
+        }
         if (!cancelling) status = tr('已保存 {0}', [p.basename(path)]);
       case 'done':
         if (!downloading || e['id'] != _receivingId) return;
@@ -741,10 +758,8 @@ class Transfer extends ChangeNotifier {
         }
         lastReceivedFrom = _incoming;
         _endReceive(HistoryResult.completed);
-        status = Platform.isAndroid
-            ? tr('已收到 {0} 个文件。点「收件箱」即可打开或另存。', [_received])
-            : Platform.isIOS
-            ? tr('已收到 {0} 个文件。点「收件箱」即可预览、另存或分享。', [_received])
+        status = Platform.isAndroid || Platform.isIOS
+            ? tr('已收到 {0} 个文件，可在传输历史中查看。', [_received])
             : _received == 1
             ? tr('已保存到 {0}', [_lastPath])
             : tr('已收到 {0} 个文件，保存在 {1}', [_received, savedDirectory]);
@@ -762,6 +777,7 @@ class Transfer extends ChangeNotifier {
           _lastConfirmedPeer = _batch!.peer.fingerprint;
           status = tr('发送完成，对方已接收 {0} 个文件。', [_batch!.confirmed]);
         } else if (scanning) {
+          _peers.removeWhere((peer) => !_seen.contains(peer.fingerprint));
           status = peers.isEmpty
               ? tr('没有找到设备。请确认两端在同一网络，且对方已开启接收。')
               : tr('找到 {0} 台设备，请核对后发送。', [peers.length]);
@@ -773,6 +789,7 @@ class Transfer extends ChangeNotifier {
   }
 
   String? preferredDirectory;
+  VoidCallback? copyFailed;
   Future<void> accept() async {
     final current = offer;
     if (current == null || _choosing) return;
@@ -853,7 +870,11 @@ class Transfer extends ChangeNotifier {
     _bonjourDeadline?.cancel();
     _bonjourDeadline = null;
     if (receiving) _discovery?.unpublish();
-    if (scanning) _discovery?.stopBrowsing();
+    _scanTimer?.cancel();
+    if (scanning) {
+      _peers.removeWhere((p) => !_seen.contains(p.fingerprint));
+      _discovery?.stopBrowsing();
+    }
     _ticker?.cancel();
     _clock.stop();
     _endSend(fallback);

@@ -373,7 +373,7 @@ class _ReceiveDialogState extends State<_ReceiveDialog>
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('收件码')),
+    title: Text(tr('二维码')),
     scrollable: true,
     insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
     content: SizedBox(width: 320, child: _content()),

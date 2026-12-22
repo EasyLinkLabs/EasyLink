@@ -131,6 +131,9 @@ void main() {
     expect(tester.getSize(button).width, lessThanOrEqualTo(48));
     await tester.tap(button);
     await tester.pumpAndSettle();
+    expect(find.byTooltip('历史选项'), findsOneWidget);
+    await tester.tap(find.byTooltip('历史选项'));
+    await tester.pumpAndSettle();
     expect(find.text('清空记录'), findsOneWidget);
   });
 
@@ -163,6 +166,27 @@ void main() {
       expect(find.text('设置'), findsOneWidget);
     });
   }
+  testWidgets(
+    'settings use aligned values, language dialog and dedicated trust page',
+    (tester) async {
+      await start(tester, const Size(390, 880));
+      await tap(tester, '设置');
+      final values = find.text('跟随系统');
+      expect(values, findsNWidgets(2));
+      expect(
+        tester.getTopRight(values.first).dx,
+        tester.getTopRight(find.text('0')).dx,
+      );
+      await tap(tester, '语言');
+      expect(find.byType(SimpleDialog), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, '可信设备');
+      expect(find.text('本机设置'), findsNothing);
+      expect(find.text('暂无可信设备'), findsOneWidget);
+    },
+  );
   testWidgets('Android navigation opens distinct media presets and settings', (
     tester,
   ) async {

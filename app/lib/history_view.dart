@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 
 import 'strings.dart';
@@ -25,10 +27,17 @@ enum _Scope {
 
 /// The workspace owns [history] and supplies a bounded area when embedded.
 class HistoryView extends StatefulWidget {
-  const HistoryView({super.key, required this.history, this.embedded = false});
+  const HistoryView({
+    super.key,
+    required this.history,
+    this.embedded = false,
+    this.unified = false,
+    this.directory,
+  });
 
   final TransferHistory history;
-  final bool embedded;
+  final bool embedded, unified;
+  final String? directory;
 
   @override
   State<HistoryView> createState() => _HistoryViewState();
@@ -108,7 +117,7 @@ class _HistoryViewState extends State<HistoryView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (showDate) _DateLabel(entry.time),
-                    _EntryCard(entry),
+                    _EntryCard(entry, compact: widget.unified),
                   ],
                 );
               },
@@ -119,7 +128,50 @@ class _HistoryViewState extends State<HistoryView> {
     );
     if (widget.embedded) return body;
     return Scaffold(
-      appBar: AppBar(title: Text(tr('传输记录'))),
+      appBar: AppBar(
+        title: Text(tr(widget.unified ? '传输历史' : '传输记录')),
+        actions: [
+          if (widget.unified)
+            PopupMenuButton<String>(
+              tooltip: tr('历史选项'),
+              icon: Icon(Icons.more_vert, semanticLabel: tr('历史选项')),
+              onSelected: (key) async {
+                if (key == 'clear') {
+                  await _clear();
+                  return;
+                }
+                if (Platform.isAndroid || Platform.isIOS) {
+                  await showInbox(context);
+                  return;
+                }
+                try {
+                  if (await launchUrl(Uri.directory(widget.directory!))) return;
+                } catch (_) {}
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(tr('无法打开文件夹，请复制路径后在文件管理器中查看。'))),
+                  );
+                }
+              },
+              itemBuilder: (_) => [
+                if (Platform.isIOS ||
+                    Platform.isAndroid ||
+                    widget.directory != null)
+                  PopupMenuItem(
+                    value: 'folder',
+                    child: Text(
+                      tr(
+                        Platform.isIOS || Platform.isAndroid
+                            ? '已收文件'
+                            : '打开保存目录',
+                      ),
+                    ),
+                  ),
+                PopupMenuItem(value: 'clear', child: Text(tr('清空记录'))),
+              ],
+            ),
+        ],
+      ),
       body: SafeArea(child: body),
     );
   }
@@ -135,33 +187,35 @@ class _HistoryViewState extends State<HistoryView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                widget.embedded ? tr('传输记录') : tr('本机记录'),
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
+        if (!widget.unified) ...[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  widget.embedded ? tr('传输记录') : tr('本机记录'),
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-            TextButton.icon(
-              onPressed: canClear ? _clear : null,
-              icon: const Icon(Icons.delete_outline_rounded, size: 19),
-              label: Text(_clearing ? tr('正在清空…') : tr('清空记录')),
-            ),
-          ],
-        ),
-        Text(
-          tr('仅保存在这台设备上，收发各保留最近 {0} 条。', [TransferHistory.limitPerDirection]),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+              TextButton.icon(
+                onPressed: canClear ? _clear : null,
+                icon: const Icon(Icons.delete_outline_rounded, size: 19),
+                label: Text(_clearing ? tr('正在清空…') : tr('清空记录')),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(height: 12),
+          Text(
+            tr('仅保存在这台设备上，收发各保留最近 {0} 条。', [TransferHistory.limitPerDirection]),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Wrap(
           spacing: 8,
           children: [
@@ -251,7 +305,8 @@ String _direction(HistoryEntry entry) =>
     entry.incoming ? tr('来自 {0}', [entry.peer]) : tr('发往 {0}', [entry.peer]);
 
 class _EntryCard extends StatelessWidget {
-  const _EntryCard(this.entry);
+  const _EntryCard(this.entry, {required this.compact});
+  final bool compact;
   final HistoryEntry entry;
 
   @override
@@ -276,6 +331,35 @@ class _EntryCard extends StatelessWidget {
       if (only?.size != null) sizeLabel(only!.size!),
       if (incoming && only != null && only.path == null) tr('保存位置不可用'),
     ];
+    if (compact) {
+      final subtitle = '${_direction(entry)} · ${entry.resultLabel} · $time';
+      if (incoming && only?.path != null) {
+        return ReceivedFileActions(
+          path: only!.path!,
+          expectedName: only.name,
+          expectedSize: only.size,
+          compactSubtitle: subtitle,
+          identifier: 'transfer-incoming-${entry.result.name}',
+        );
+      }
+      void showDetails() => Navigator.of(
+        context,
+      ).push<void>(MaterialPageRoute(builder: (_) => _BatchView(entry)));
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          incoming ? Icons.south_west : Icons.north_east,
+          color: tone,
+        ),
+        title: Text(entry.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text(subtitle),
+        trailing: IconButton(
+          icon: const Icon(Icons.more_vert),
+          onPressed: showDetails,
+        ),
+        onTap: showDetails,
+      );
+    }
     return Card.outlined(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(

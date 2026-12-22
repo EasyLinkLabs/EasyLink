@@ -1,5 +1,48 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "与对方「使用帮助 → 高级选项 → 文件传输身份」中的指纹前四组核对，一致后再发送。":
+      "Compare the first four groups in Help \u2192 Advanced \u2192 Transfer identity on the other device before sending.",
+  "暂未发现设备": "No devices found",
+  "二维码": "QR code",
+  "网络检查": "Network check",
+  "请确认两端连接同一网络。如果电脑无法扫码，请在电脑发送页点扫码图标，再用手机扫描。":
+      "Connect both devices to the same network. On a computer without a scanner, tap the QR icon in Send, then scan with this phone.",
+  "请等待接收完成": "Wait for the transfer to finish.",
+  "新收到的文件会自动复制到所选目录，应用内保留一份。":
+      "New files will be copied to this folder. The app keeps the original.",
+  "自动另存失败，文件已保留在应用内。请检查目录授权和剩余空间。":
+      "Copy failed. The app kept the file. Check folder permissions and free space.",
+  "应用内 / EasyLink": "In app / EasyLink",
+  "恢复默认位置": "Reset location",
+  "高级选项": "Advanced",
+  "暂无可信设备": "No trusted devices yet",
+  "请在对方的「使用帮助 → 高级选项 → 文件传输身份」中核对指纹。":
+      "Check the fingerprint in Help \u2192 Advanced \u2192 Transfer identity on the other device.",
+  "已收到 {0} 个文件，可在传输历史中查看。": "Received {0} file(s). See transfer history.",
+  "历史选项": "History options",
+  "打开保存目录": "Open save folder",
+  "文件详情": "File details",
+  "删除应用内文件？": "Delete the app copy?",
+  "删除": "Delete",
+  "已删除应用内文件，传输记录仍保留。": "App copy deleted. History retained.",
+  "操作失败，请重试。": "Action failed. Try again.",
+  "文件操作": "File actions",
+  "1.  接收方进入「接收」，保持易连在前台。":
+      "1. Open Receive and keep EasyLink in the foreground.",
+  "2.  发送方点「媒体」，选一张照片，点对方设备名。":
+      "2. On the sending device, tap Media, pick a photo and tap the recipient.",
+  "3.  发送前核对设备。接收方确认发送者和文件后点「接收文件」。":
+      "3. Verify the recipient. Check the sender and files before accepting.",
+  "在「发送」点刷新。访客网络和部分热点会禁止设备互访，换一个网络再试。":
+      "Refresh in Send. Some guest networks and hotspots isolate devices. Try another network.",
+  "点「附近设备」旁的扫码图标，扫描接收方的二维码。接收电脑的文件也可点「接收 → 找不到设备？ → 扫码收文件」。":
+      "Use the scan icon next to Nearby devices. To scan a computer, open Receive \u2192 Cannot find devices? \u2192 Scan to receive.",
+  "电脑接收时点「二维码」。发给手机时，选好文件后点「附近设备」旁的扫码图标。":
+      "Tap QR code in Receive. To send to a phone, select files and tap the QR icon next to Nearby devices.",
+  "两端进入「摄像头」或「麦克风」。电脑点「允许手机配对」，手机点附近电脑或扫码。":
+      "Open Camera or Microphone on both devices. Allow pairing on the computer, then tap the computer or scan its code.",
+  "手机发送时，点附近设备旁的扫码图标，扫描接收方的二维码。电脑发送时，点同一位置的图标，手机点「接收 → 找不到设备？ → 扫码收文件」。":
+      "Tap the QR icon beside Nearby devices. If sending from a computer, scan its code via Receive \u2192 Cannot find devices? \u2192 Scan to receive.",
   "查看传输进度": "View progress",
   "收起进度页": "Minimize transfer",
   "接收文件": "Accept files",

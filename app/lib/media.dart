@@ -55,15 +55,34 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
   bool get engaged =>
       _busy || _settingUp || (_session != null && !_session!.ended);
   bool _finding = false;
+  int _generation = 0;
+  void _stopSearch() {
+    _generation++;
+    _finding = false;
+  }
+
   Map<String, String> _computers = {};
   Future<void> _discover() async {
     if (_finding || !widget.phone || !widget.embedded) return;
+    final generation = ++_generation;
     setState(() => _finding = true);
     try {
-      final found = await MediaHost.discoverComputers(context);
-      if (mounted) setState(() => _computers = found);
+      final found = await MediaHost.discoverComputers(
+        context,
+        active: () => mounted && generation == _generation,
+        onFound: (id, offer) {
+          if (mounted && generation == _generation) {
+            setState(() => _computers[id] = offer);
+          }
+        },
+      );
+      if (mounted && generation == _generation) {
+        setState(() => _computers = found);
+      }
     } finally {
-      if (mounted) setState(() => _finding = false);
+      if (mounted && generation == _generation) {
+        setState(() => _finding = false);
+      }
     }
   }
 
@@ -79,6 +98,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
   void didUpdateWidget(covariant MediaPreviewPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoPreset != widget.videoPreset && !engaged) {
+      _stopSearch();
       _reset();
       unawaited(_discover());
     }
@@ -334,6 +354,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
       scan ? scanQrText(context) : MediaHost.pickComputer(context);
 
   Future<void> _pair({bool scan = false, String? invitation}) async {
+    _stopSearch();
     if (_busy || _session != null || _settingUp) return;
     final attempt = ++_attempt;
     setState(() {
@@ -606,27 +627,15 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
         ),
         const SizedBox(height: 40),
         if (_error != null) Text(_error!, style: TextStyle(color: c.error)),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                phone ? tr('附近电脑') : tr('附近手机'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                ),
-              ),
-            ),
-            if (phone)
-              IconButton(
-                tooltip: tr('重新查找'),
-                onPressed: _finding ? null : _discover,
-                icon: const Glyph('refresh-cw'),
-              ),
-          ],
-        ),
         if (phone) ...[
-          if (_finding) const LinearProgressIndicator(),
+          NearbyHeader(
+            title: tr('附近电脑'),
+            searching: _finding,
+            refresh: _discover,
+            scanLabel: tr('扫码连接'),
+            scan: () => _pair(scan: true),
+          ),
+          const SizedBox(height: 8),
           NearbyGrid([
             for (final (i, name) in names.indexed)
               NearbyCard(
@@ -637,18 +646,26 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
               ),
           ]),
           if (!_finding && names.isEmpty)
-            Text(
-              tr('请连接同一网络，并在电脑上打开音视频配对页。也可以扫码连接。'),
-              style: TextStyle(color: c.onSurfaceVariant),
+            EmptyNearby(
+              () => showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text(tr('找不到设备？')),
+                  content: Text(tr('请连接同一网络，并在电脑上打开音视频配对页。也可以扫码连接。')),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(tr('知道了')),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          Center(
-            child: TextButton.icon(
-              onPressed: () => _pair(scan: true),
-              icon: const Glyph('scan-line'),
-              label: Text(tr('扫码连接')),
-            ),
-          ),
         ] else ...[
+          Text(
+            tr('附近手机'),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
           const SizedBox(height: 12),
           Center(
             child: FilledButton(

@@ -44,13 +44,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Language'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('English').last);
-    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialog), findsOneWidget);
     await tester.tap(find.text('简体中文').last);
     await tester.pumpAndSettle();
     expect(find.text('简体中文'), findsWidgets);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialog), findsNothing);
     await tester.tap(find.text('发送'));
     await tester.pumpAndSettle();
     expect(find.text('文件'), findsOneWidget);

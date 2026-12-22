@@ -1,3 +1,4 @@
+import 'v2.dart';
 import 'dart:io';
 import 'background.dart';
 import 'checkpoints.dart';
@@ -244,67 +245,71 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                 children: [
                   if (!widget.trustFirst) ...options,
-                  Text(tr('文件传输身份'), style: title),
-                  const SizedBox(height: 8),
-                  if (!profile.persistent || profile.fingerprint == null)
-                    Text(tr('本机暂时无法安全保存身份。可继续用临时核对码传文件，暂不保存信任关系。'))
-                  else ...[
-                    Text(tr('本机核对码保存在系统安全存储中。仅在可信网络中开启接收。')),
-                    const SizedBox(height: 10),
-                    Text(
-                      shortCode(profile.fingerprint!),
-                      textDirection: TextDirection.ltr,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
+                  if (!widget.trustFirst) ...[
+                    Text(tr('文件传输身份'), style: title),
+                    const SizedBox(height: 8),
+                    if (!profile.persistent || profile.fingerprint == null)
+                      Text(tr('本机暂时无法安全保存身份。可继续用临时核对码传文件，暂不保存信任关系。'))
+                    else ...[
+                      Text(tr('本机核对码保存在系统安全存储中。仅在可信网络中开启接收。')),
+                      const SizedBox(height: 10),
+                      Text(
+                        shortCode(profile.fingerprint!),
+                        textDirection: TextDirection.ltr,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    ExpansionTile(
-                      title: Text(tr('查看完整指纹')),
-                      tilePadding: EdgeInsets.zero,
-                      children: [PinText(profile.fingerprint!)],
-                    ),
-                    const SizedBox(height: 24),
+                      ExpansionTile(
+                        title: Text(tr('查看完整指纹')),
+                        tilePadding: EdgeInsets.zero,
+                        children: [PinText(profile.fingerprint!)],
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                  ],
+                  if (widget.trustFirst && profile.trusted.isEmpty)
+                    Center(child: Text(tr('暂无可信设备'))),
+                  if (!widget.trustFirst) ...[
                     Text(
                       tr('信任的设备 · {0}', [profile.trusted.length]),
                       style: title,
                     ),
                     const SizedBox(height: 8),
                     Text(tr('传输成功后可以手动添加。每次收发仍需确认，摄像头和麦克风需另行授权。')),
-                    for (final item in profile.trusted)
-                      ExpansionTile(
-                        key: ValueKey(item.fingerprint),
-                        tilePadding: EdgeInsets.zero,
-                        leading: Icon(deviceIcon(item.icon)),
-                        title: Text(
-                          item.note.isEmpty
-                              ? item.alias
-                              : '${item.note} · ${item.alias}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          shortCode(item.fingerprint),
-                          textDirection: TextDirection.ltr,
-                        ),
-                        children: [
-                          PinText(item.fingerprint),
-                          TextButton.icon(
-                            onPressed: _saving ? null : () => _annotate(item),
-                            icon: const Icon(Icons.edit_outlined),
-                            label: Text(tr('设备备注')),
-                          ),
-                          TextButton.icon(
-                            onPressed: _saving ? null : () => _forget(item),
-                            icon: const Icon(Icons.link_off),
-                            label: Text(tr('移除信任')),
-                          ),
-                        ],
-                      ),
                   ],
-                  if (widget.trustFirst)
-                    ExpansionTile(title: Text(tr('本机设置')), children: options),
+                  for (final item in profile.trusted)
+                    ExpansionTile(
+                      key: ValueKey(item.fingerprint),
+                      tilePadding: EdgeInsets.zero,
+                      leading: Portrait(item.alias, kind: item.icon, size: 46),
+                      title: Text(
+                        item.note.isEmpty
+                            ? item.alias
+                            : '${item.note} · ${item.alias}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        shortCode(item.fingerprint),
+                        textDirection: TextDirection.ltr,
+                      ),
+                      children: [
+                        PinText(item.fingerprint),
+                        TextButton.icon(
+                          onPressed: _saving ? null : () => _annotate(item),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: Text(tr('设备备注')),
+                        ),
+                        TextButton.icon(
+                          onPressed: _saving ? null : () => _forget(item),
+                          icon: const Icon(Icons.link_off),
+                          label: Text(tr('移除信任')),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -330,7 +335,7 @@ Future<bool> confirmTrust(
           children: [
             Text(alias, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            Text(tr('请在对方的「本机设置」中核对指纹。仅在确认属于同一台设备后添加。')),
+            Text(tr('请在对方的「使用帮助 → 高级选项 → 文件传输身份」中核对指纹。')),
             PinText(pin),
             Text(tr('仅用于辨认设备。收发文件仍需确认，也不会开启相机或麦克风。')),
           ],
@@ -348,3 +353,34 @@ Future<bool> confirmTrust(
       ),
     ) ==
     true;
+
+class AdvancedTools extends StatelessWidget {
+  const AdvancedTools({super.key, this.pin});
+  final String? pin;
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    title: Text(tr('高级选项')),
+    children: [
+      if (pin != null)
+        ExpansionTile(title: Text(tr('文件传输身份')), children: [PinText(pin!)]),
+      if (Platform.isAndroid)
+        ListTile(
+          leading: const Icon(Icons.notifications_outlined),
+          title: Text(tr('开启传输通知')),
+          subtitle: Text(tr('在通知栏查看进度或取消传输。不开启也能收发文件。')),
+          onTap: () async {
+            final ok = await ForegroundTasks.permission();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(ok ? tr('已允许通知') : tr('通知未开启，可在系统设置中允许通知。')),
+                ),
+              );
+            }
+          },
+        ),
+      const DiagnosticsTile(),
+      const CheckpointsTile(),
+    ],
+  );
+}

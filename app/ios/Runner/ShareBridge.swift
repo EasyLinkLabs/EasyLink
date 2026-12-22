@@ -13,6 +13,7 @@ final class ShareBridge: NSObject {
   // read-only snapshot live until it finishes, including interactive dismissal.
   private var pending: FlutterResult?
   private var sheet: UIViewController?
+  private var folderPicker: UIDocumentPickerViewController?
   private var snapshot: URL?
   private var batch: ShareBatch?
 
@@ -45,6 +46,46 @@ final class ShareBridge: NSObject {
     }
     files.setMethodCallHandler { [weak self] call, reply in
       guard let self = self else { reply(nil); return }
+      switch call.method {
+      case "folder": reply(UserDefaults.standard.string(forKey: "folderTitle")); return
+      case "resetFolder":
+        UserDefaults.standard.removeObject(forKey: "destinationBookmark")
+        UserDefaults.standard.removeObject(forKey: "folderTitle")
+        reply(nil)
+        return
+      case "chooseFolder":
+        guard self.pending == nil, let root = self.presenter else { reply(Self.error("busy")); return }
+        let picker = UIDocumentPickerViewController(documentTypes: ["public.folder"], in: .open)
+        self.pending = reply
+        self.folderPicker = picker
+        picker.delegate = self
+        self.show(picker, from: root)
+        return
+      case "copyToFolder":
+        guard let data = UserDefaults.standard.data(forKey: "destinationBookmark") else { reply(true); return }
+        guard let name = call.arguments as? String, ShareCache.safeName(name) else { reply(false); return }
+        self.worker.async {
+          do {
+            var stale = false
+            let folder = try URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+            guard !stale, folder.startAccessingSecurityScopedResource() else { throw CocoaError(.fileWriteNoPermission) }
+            defer { folder.stopAccessingSecurityScopedResource() }
+            let fm = FileManager.default
+            let docs = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            let inbox = docs.appendingPathComponent("EasyLink", isDirectory: true)
+            if folder.standardizedFileURL != inbox.standardizedFileURL {
+              let snapshot = try InboxSnapshot.create(name: name, inbox: inbox, cache: ShareCache.folder(shared: false))
+              defer { try? fm.removeItem(at: snapshot.deletingLastPathComponent()) }
+              var dest = folder.appendingPathComponent(name)
+              if fm.fileExists(atPath: dest.path) { dest = folder.appendingPathComponent(UUID().uuidString + "-" + name) }
+              try fm.copyItem(at: snapshot, to: dest)
+            }
+            DispatchQueue.main.async { reply(true) }
+          } catch { DispatchQueue.main.async { reply(false) } }
+        }
+        return
+      default: break
+      }
       guard ["preview", "share", "export"].contains(call.method) else {
         reply(FlutterMethodNotImplemented)
         return
@@ -137,6 +178,7 @@ final class ShareBridge: NSObject {
 
   private func finish(_ result: Any?) {
     let reply = pending
+    folderPicker = nil
     pending = nil
     sheet = nil
     batch = nil
@@ -269,11 +311,22 @@ extension ShareBridge: PHPickerViewControllerDelegate {
 
 extension ShareBridge: UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    if folderPicker === controller, let url = urls.first {
+      guard url.startAccessingSecurityScopedResource() else { finish(Self.error("folder")); return }
+      defer { url.stopAccessingSecurityScopedResource() }
+      do {
+        let data = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+        UserDefaults.standard.set(data, forKey: "destinationBookmark")
+        UserDefaults.standard.set(url.lastPathComponent, forKey: "folderTitle")
+        finish(url.lastPathComponent)
+      } catch { finish(Self.error("folder")) }
+      return
+    }
     if sheet === controller { finish(!urls.isEmpty) }
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    if sheet === controller { finish(false) }
+    if sheet === controller { if folderPicker === controller { finish(nil) } else { finish(false) } }
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {

@@ -91,18 +91,20 @@ class ReceivedFileActions extends StatefulWidget {
     super.key,
     required this.path,
     this.expectedName,
+    this.compactSubtitle,
+    this.identifier,
     this.expectedSize,
   });
 
   final String path;
-  final String? expectedName;
+  final String? expectedName, compactSubtitle, identifier;
   final int? expectedSize;
 
   @override
   State<ReceivedFileActions> createState() => _ReceivedFileActionsState();
 }
 
-enum _Action { open, preview, share, export, locate, copy }
+enum _Action { open, preview, share, export, locate, copy, details, remove }
 
 class _ReceivedFileActionsState extends State<ReceivedFileActions> {
   _Action? _pending;
@@ -120,6 +122,55 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
     final platform = defaultTargetPlatform;
     final mobile =
         platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+    if (action == _Action.details) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          title: Text(tr('文件详情')),
+          content: SelectableText(
+            [
+              widget.expectedName!,
+              widget.compactSubtitle!,
+              if (widget.expectedSize != null) sizeLabel(widget.expectedSize!),
+              if (!mobile) p.dirname(path),
+            ].join('\n'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(tr('关闭')),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (action == _Action.remove) {
+      if (!mobile) return;
+      if (await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text(tr('删除应用内文件？')),
+                  content: Text(widget.expectedName!),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: Text(tr('取消')),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(tr('删除')),
+                    ),
+                  ],
+                ),
+              ) !=
+              true ||
+          !mounted ||
+          path != widget.path) {
+        return;
+      }
+    }
     setState(() => _pending = action);
     try {
       final valid = await matchesReceivedFile(
@@ -134,7 +185,10 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
         return;
       }
       final name = p.basename(path);
-      if (action == _Action.copy) {
+      if (action == _Action.remove) {
+        await File(path).delete();
+        _notify(tr('已删除应用内文件，传输记录仍保留。'));
+      } else if (action == _Action.copy) {
         await Clipboard.setData(
           ClipboardData(text: mobile ? name : p.dirname(path)),
         );
@@ -196,6 +250,7 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
 
   String _issue(_Action action) => switch (action) {
     _Action.copy => tr('复制失败，请稍后重试。'),
+    _Action.details || _Action.remove => tr('操作失败，请重试。'),
     _Action.export => tr('暂时无法另存，请检查存储空间和文件权限。'),
     _Action.open => tr('无法打开文件，请试试另存为。'),
     _Action.preview => tr('暂时无法预览，请试试另存为。'),
@@ -215,11 +270,64 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
   @override
   Widget build(BuildContext context) {
     final platform = defaultTargetPlatform;
+    if (widget.compactSubtitle != null) {
+      final android = platform == TargetPlatform.android,
+          ios = platform == TargetPlatform.iOS;
+      final mobile = android || ios;
+      final actions = <_Action, String>{
+        if (mobile) _Action.share: tr('分享'),
+        if (mobile) _Action.export: tr('另存为'),
+        if (!mobile) _Action.locate: tr('打开所在文件夹'),
+        if (!mobile) _Action.copy: tr('复制路径'),
+        _Action.details: tr('文件详情'),
+        if (mobile) _Action.remove: tr('删除'),
+      };
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          Icons.south_west,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        title: Semantics(
+          container: true,
+          child: Text(
+            widget.expectedName!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        subtitle: Semantics(
+          container: true,
+          identifier: widget.identifier,
+          child: Text(widget.compactSubtitle!),
+        ),
+        onTap: _pending != null
+            ? null
+            : () => _perform(
+                android
+                    ? _Action.open
+                    : ios
+                    ? _Action.preview
+                    : _Action.locate,
+              ),
+        trailing: PopupMenuButton<_Action>(
+          enabled: _pending == null,
+          tooltip: tr('文件操作'),
+          icon: Icon(Icons.more_vert, semanticLabel: tr('文件操作')),
+          onSelected: _perform,
+          itemBuilder: (_) => [
+            for (final e in actions.entries)
+              PopupMenuItem(value: e.key, child: Text(e.value)),
+          ],
+        ),
+      );
+    }
     final actions = Wrap(
       spacing: 4,
       children: [
         if (platform == TargetPlatform.android) ...[
           _button(_Action.open, Icons.open_in_new_rounded, tr('打开')),
+          _button(_Action.share, Icons.share_outlined, tr('分享')),
           _button(_Action.export, Icons.save_alt_rounded, tr('另存为')),
         ] else if (platform == TargetPlatform.iOS) ...[
           _button(_Action.preview, Icons.visibility_outlined, tr('预览')),
@@ -569,4 +677,14 @@ String _fileTime(DateTime time) {
     pad(time.hour),
     pad(time.minute),
   ]);
+}
+
+Future<String?> mobileFolder(String method) =>
+    _files.invokeMethod<String>(method);
+Future<bool> copyToFolder(String name) async {
+  try {
+    return await _files.invokeMethod<bool>('copyToFolder', name) ?? false;
+  } catch (_) {
+    return false;
+  }
 }

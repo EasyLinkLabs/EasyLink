@@ -233,8 +233,10 @@ class MediaHost {
   // Discovery is just a hint. Both people must compare the TLS identity and
   // phone code before the Android client will ever request capture permissions.
   static Future<Map<String, String>> discoverComputers(
-    BuildContext context,
-  ) async {
+    BuildContext context, {
+    bool Function()? active,
+    void Function(String, String)? onFound,
+  }) async {
     final results = <String, String>{};
     RawDatagramSocket? udp;
     try {
@@ -258,12 +260,17 @@ class MediaHost {
             final local = jsonDecode(text) as Map;
             local['hosts'] = [d.address.address];
             results[offer.pin] = jsonEncode(local);
+            onFound?.call(offer.pin, results[offer.pin]!);
           }
         } on FormatException {
           /* Ignore unrelated packets. */
         }
       }, onError: (_) {});
-      for (int i = 0; i < 3 && context.mounted; i++) {
+      for (
+        int i = 0;
+        i < 6 && context.mounted && (active?.call() ?? true);
+        i++
+      ) {
         s.send(
           utf8.encode(_protocol),
           InternetAddress('255.255.255.255'),

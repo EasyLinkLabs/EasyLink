@@ -245,13 +245,19 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => GettingStarted(
           coreAvailable: _transfer.available && _receiver.available,
+          advanced: AdvancedTools(pin: _profile.fingerprint),
         ),
       ),
     );
   }
 
   void _search() {
-    if (!_transfer.available || _transfer.sending || _transfer.scanning) return;
+    if (_page != 0 ||
+        !_transfer.available ||
+        _transfer.sending ||
+        _transfer.scanning) {
+      return;
+    }
     _hasScanned = true;
     _discovery = _transfer.retryBatch == null;
     _hiddenTx = null;
@@ -513,6 +519,40 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   final _scroll = ScrollController();
   Offer? _lastOffer;
+  String? _destination;
+  Future<void> _loadDestination() async {
+    if (!Platform.isIOS && !Platform.isAndroid) return;
+    try {
+      final value = await mobileFolder('folder');
+      if (mounted) setState(() => _destination = value);
+    } catch (_) {
+      if (mounted) _notify(tr('无法选择文件夹，请检查权限。'));
+    }
+  }
+
+  Future<void> _pickDestination() async {
+    if (_accepting || _receiver.downloading) {
+      _notify(tr('请等待接收完成'));
+      return;
+    }
+    try {
+      if (_desktop) {
+        final value = await getDirectoryPath(confirmButtonText: tr('保存到这里'));
+        if (mounted && value != null) {
+          setState(() => _receiver.preferredDirectory = value);
+        }
+        return;
+      }
+      final value = await mobileFolder('chooseFolder');
+      if (value != null && mounted) {
+        setState(() => _destination = value);
+        _notify(tr('新收到的文件会自动复制到所选目录，应用内保留一份。'));
+      }
+    } catch (_) {
+      if (mounted) _notify(tr('无法选择文件夹，请检查权限。'));
+    }
+  }
+
   bool _accepting = false;
   bool _preview = false;
 
@@ -528,6 +568,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     unawaited(_initialize());
 
     _receiver.addListener(_changed);
+    _receiver.copyFailed = () {
+      if (mounted) _notify(tr('自动另存失败，文件已保留在应用内。请检查目录授权和剩余空间。'));
+    };
+    unawaited(_loadDestination());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _share.start(
@@ -571,6 +615,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     _scroll.dispose();
     _transfer.removeListener(_changed);
     _transfer.dispose();
+    _receiver.copyFailed = null;
     _receiver.removeListener(_changed);
     _receiver.dispose();
     _profile.dispose();
@@ -655,7 +700,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               const SizedBox(height: 10),
               if (_changedPin(peer.alias, peer.fingerprint)) _pinWarning(),
               if (expiresAt == null) ...[
-                Text(tr('与对方屏幕上的收件核对码比一比。四组都相同再发送。')),
+                Text(tr('与对方「使用帮助 → 高级选项 → 文件传输身份」中的指纹前四组核对，一致后再发送。')),
                 ReceiverCheck(peer.fingerprint),
               ] else ...[
                 Text(tr('已核验二维码和设备指纹。请确认下方文件和收件设备。')),
@@ -766,6 +811,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         _notify(tr('请先断开当前连接'));
         return;
       }
+      if (_transfer.scanning) _transfer.stop();
       if (!_preview) _select(Section.preview);
       if (_preview) {
         setState(() {
@@ -775,6 +821,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       }
       return;
     }
+    if (i != 0 && _transfer.scanning) _transfer.stop();
     setState(() {
       _page = i;
       _section = Section.files;
@@ -789,29 +836,16 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         _profile.ready) {
       _toggle?.call(true);
     }
-    if (i == 0 && _transfer.peers.isEmpty && !_locked) _search();
+    if (i == 0 && !_locked) _search();
   }
 
   void _historyPage() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (ctx) => Scaffold(
-          appBar: AppBar(
-            title: Text(tr('传输历史')),
-            actions: [
-              if (Platform.isAndroid || Platform.isIOS)
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          InboxView(latestPath: _receiver.lastSavedPath),
-                    ),
-                  ),
-                  child: Text(tr('收件箱')),
-                ),
-            ],
-          ),
-          body: HistoryView(history: _history, embedded: true),
+        builder: (ctx) => HistoryView(
+          history: _history,
+          unified: true,
+          directory: _receiver.preferredDirectory,
         ),
       ),
     );
@@ -972,28 +1006,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           if (selected || !tx.available) _selection(),
           if (tx.available) _devices(),
           if (!tx.available) Text(tr('未加载文件传输组件。请安装包含 EasyLink Core 的版本。')),
-          const SizedBox(height: 16),
-          if (canScanReceiveCode || _desktop)
-            Center(
-              child: TextButton.icon(
-                onPressed: _locked
-                    ? null
-                    : () async {
-                        if (_files.isEmpty) await _chooseSource();
-                        if (!mounted || _files.isEmpty) return;
-                        if (_desktop) {
-                          await _invitePhone();
-                        } else {
-                          await _scanCode();
-                        }
-                      },
-                icon: Glyph(
-                  'scan-line',
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                label: Text(_desktop ? tr('让手机扫码接收') : tr('扫码发送')),
-              ),
-            ),
         ],
       ],
     );
@@ -1107,36 +1119,26 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 20),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                tr('附近设备'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: searching ? tr('停止查找') : tr('重新查找'),
-              onPressed: _locked
-                  ? null
-                  : searching
-                  ? _transfer.stop
-                  : _search,
-              icon: searching
-                  ? const Icon(Icons.stop_circle_outlined)
-                  : const Glyph('refresh-cw'),
-            ),
-          ],
+        NearbyHeader(
+          title: tr('附近设备'),
+          searching: searching,
+          refresh: _locked ? null : _search,
+          scanLabel: _desktop ? tr('让手机扫码接收') : tr('扫码发送'),
+          scan: _locked || (!canScanReceiveCode && !_desktop)
+              ? null
+              : () async {
+                  if (_files.isEmpty) await _chooseSource();
+                  if (!mounted || _files.isEmpty) return;
+                  if (_desktop) {
+                    await _invitePhone();
+                  } else {
+                    await _scanCode();
+                  }
+                },
         ),
         const SizedBox(height: 8),
-        if (searching) const LinearProgressIndicator(),
         if (peers.isEmpty && !searching)
-          Center(
-            child: TextButton(onPressed: _diagnose, child: Text(tr('找不到设备？'))),
-          )
+          EmptyNearby(_diagnose)
         else
           NearbyGrid([
             for (final (i, p) in peers.indexed)
@@ -1210,14 +1212,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     ? null
                     : () => showReceiveCode(context, rx),
                 icon: const Glyph('scan-line'),
-                label: Text(tr('收件码')),
+                label: Text(tr('二维码')),
               ),
             ),
-            if (canScanReceiveCode)
-              TextButton(
-                onPressed: rx.downloading ? null : _scanDesktop,
-                child: Text(tr('扫码收文件')),
-              ),
           ],
         ),
       ],
@@ -1229,6 +1226,39 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           child: Text(on ? tr('停止接收') : tr('开启接收')),
         ),
       ),
+      if (on && pin != null && canScanReceiveCode && !rx.downloading)
+        Center(
+          child: TextButton(
+            onPressed: () async {
+              final scan = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text(tr('找不到设备？')),
+                  content: Text(
+                    tr('请确认两端连接同一网络。如果电脑无法扫码，请在电脑发送页点扫码图标，再用手机扫描。'),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: Text(tr('网络检查')),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(tr('扫码收文件')),
+                    ),
+                  ],
+                ),
+              );
+              if (!mounted || scan == null) return;
+              if (scan) {
+                await _scanDesktop();
+              } else {
+                _diagnose();
+              }
+            },
+            child: Text(tr('找不到设备？')),
+          ),
+        ),
     ];
   }
 
@@ -1604,16 +1634,17 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       VoidCallback tap, {
       String? value,
       Widget? leading,
+      VoidCallback? reset,
     }) => Material(
       color: c.surface,
       child: InkWell(
         onTap: tap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 62),
+          constraints: const BoxConstraints(minHeight: 56),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: c.outlineVariant)),
           ),
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 0),
           child: Row(
             children: [
               if (leading != null) ...[leading, const SizedBox(width: 10)],
@@ -1630,15 +1661,23 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+              if (reset != null)
+                IconButton(
+                  onPressed: reset,
+                  tooltip: tr('恢复默认位置'),
+                  icon: const Icon(Icons.restore, size: 18),
+                ),
               if (value != null)
-                Flexible(
+                Expanded(
                   child: Text(
                     value,
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
                     style: TextStyle(color: c.onSurfaceVariant),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Glyph('chevron-right', size: 17, color: c.onSurfaceVariant),
             ],
           ),
@@ -1670,7 +1709,33 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             group(tr('通用')),
             row(
               tr('语言'),
-              () => _detail(tr('语言'), const LanguagePicker()),
+              () async {
+                final choice = await showDialog<String>(
+                  context: context,
+                  builder: (ctx) => SimpleDialog(
+                    title: Text(tr('语言')),
+                    children: [
+                      for (final entry in {
+                        'system': tr('跟随系统'),
+                        'zh': '简体中文',
+                        'en': 'English',
+                      }.entries)
+                        ListTile(
+                          title: Text(entry.value),
+                          trailing: entry.key == lang
+                              ? const Icon(Icons.check)
+                              : null,
+                          onTap: () => Navigator.pop(ctx, entry.key),
+                        ),
+                    ],
+                  ),
+                );
+                if (choice != null &&
+                    !await AppLanguage.instance.select(choice) &&
+                    mounted) {
+                  _notify(tr('无法保存语言设置'));
+                }
+              },
               value: lang == 'system'
                   ? tr('跟随系统')
                   : lang == 'en'
@@ -1703,27 +1768,28 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             }, value: modeLabel(appearance.value)),
             row(
               tr('文件保存位置'),
-              () {
-                if (_desktop) {
-                  _detail(
-                    tr('文件保存位置'),
-                    StatefulBuilder(
-                      builder: (ctx, refresh) => _saveLocation(refresh),
-                    ),
-                  );
-                } else {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          InboxView(latestPath: _receiver.lastSavedPath),
-                    ),
-                  );
-                }
-              },
+              _pickDestination,
               value: _desktop
                   ? (_receiver.preferredDirectory ?? tr('每次接收时选择'))
-                  : tr('收件箱'),
+                  : (_destination ?? tr('应用内 / EasyLink')),
+              reset:
+                  (_desktop ? _receiver.preferredDirectory : _destination) ==
+                      null
+                  ? null
+                  : () async {
+                      if (_receiver.downloading || _accepting) return;
+                      try {
+                        if (!_desktop) await mobileFolder('resetFolder');
+                        if (mounted) {
+                          setState(() {
+                            _receiver.preferredDirectory = null;
+                            _destination = null;
+                          });
+                        }
+                      } catch (_) {
+                        if (mounted) _notify(tr('无法选择文件夹，请检查权限。'));
+                      }
+                    },
             ),
             group(tr('设备')),
             row(tr('可信设备'), _settings, value: '${_profile.trusted.length}'),

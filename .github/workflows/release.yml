@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.10.1 ]]; then
+          if [[ "$APP_VERSION" == 0.10.2 ]]; then
+            changes="**本轮更新**　统一附近设备、扫码和自动搜索。在传输历史中直接管理已收文件。简化语言和可信设备设置；手机可选择额外保存目录，应用内仍保留原件。"
+            news="Consistent discovery and QR actions. Manage received files directly from history. Simplified language and trusted device settings. Phones can automatically copy new files to a selected folder while keeping the app copy."
+          elif [[ "$APP_VERSION" == 0.10.1 ]]; then
             changes="**本轮更新**　发送和接收使用独立全屏进度页，可以收起再查看。接收主页不再常驻显示指纹，统一四个页面右上角按钮的位置。"
             news="Full-screen transfer progress with minimize and reopen controls. A cleaner receive screen and aligned toolbar buttons."
           elif [[ "$APP_VERSION" == 0.10.0 ]]; then
