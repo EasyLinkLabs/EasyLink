@@ -73,6 +73,36 @@ void main() {
   const android = UpdateTarget.android;
   const mac = UpdateTarget.mac;
   final example = AvailableUpdate.fromFeed(android, release(android, '0.11.0'));
+  testWidgets('manual check goes straight to the install dialog', (
+    tester,
+  ) async {
+    final service = UpdateController(
+      android,
+      directory: () async => throw Exception(),
+      fetch: (_) async => example,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () => checkNow(ctx, controller: service),
+              child: const Text('check'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('check'));
+    await tester.pumpAndSettle();
+    expect(find.text('立即更新'), findsOneWidget);
+    expect(find.text('跳过此版本'), findsNothing);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   test('client version tracks pubspec and compares numerically', () {
     expect(
       File('pubspec.yaml')
@@ -265,6 +295,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('支持安装向导。'), findsOneWidget);
       expect(find.textContaining('立即更新'), findsOneWidget);
+      expect(find.text('仅保存安装包'), findsNothing);
+      await tester.tap(find.byTooltip('更新选项'));
+      await tester.pumpAndSettle();
       expect(find.text('仅保存安装包'), findsOneWidget);
       expect(find.textContaining('请勿直接卸载'), findsOneWidget);
       await tester.tap(find.text('跳过此版本'));

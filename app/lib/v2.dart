@@ -398,13 +398,13 @@ class _BeaconState extends State<Beacon> with SingleTickerProviderStateMixin {
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(
-      height: 195,
+      height: 238,
       child: Center(
         child: AnimatedBuilder(
           animation: controller,
           child: Image.asset(
             'assets/v2/link-${dark ? 'dark' : 'light'}.png',
-            width: 128,
+            width: 176,
             color: widget.active ? null : Colors.grey,
           ),
           builder: (context, child) {

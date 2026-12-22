@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.10.2 ]]; then
+          if [[ "$APP_VERSION" == 0.10.3 ]]; then
+            changes="**本轮更新**　简化接收页和更新弹窗，扫码直接打开相机。Android 10 及以上默认保存到下载/EasyLink，新文件确认保存后清理临时副本。"
+            news="Simpler receiving and updates, direct QR scanning, and automatic cleanup after verified saves. Android 10+ defaults to Downloads/EasyLink."
+          elif [[ "$APP_VERSION" == 0.10.2 ]]; then
             changes="**本轮更新**　统一附近设备、扫码和自动搜索。在传输历史中直接管理已收文件。简化语言和可信设备设置；手机可选择额外保存目录，应用内仍保留原件。"
             news="Consistent discovery and QR actions. Manage received files directly from history. Simplified language and trusted device settings. Phones can automatically copy new files to a selected folder while keeping the app copy."
           elif [[ "$APP_VERSION" == 0.10.1 ]]; then

@@ -335,7 +335,7 @@ Future<bool> confirmTrust(
           children: [
             Text(alias, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            Text(tr('请在对方的「使用帮助 → 高级选项 → 文件传输身份」中核对指纹。')),
+            Text(tr('请在对方的「设置 → 高级选项 → 文件传输身份」中核对指纹。')),
             PinText(pin),
             Text(tr('仅用于辨认设备。收发文件仍需确认，也不会开启相机或麦克风。')),
           ],
@@ -358,8 +358,7 @@ class AdvancedTools extends StatelessWidget {
   const AdvancedTools({super.key, this.pin});
   final String? pin;
   @override
-  Widget build(BuildContext context) => ExpansionTile(
-    title: Text(tr('高级选项')),
+  Widget build(BuildContext context) => Column(
     children: [
       if (pin != null)
         ExpansionTile(title: Text(tr('文件传输身份')), children: [PinText(pin!)]),

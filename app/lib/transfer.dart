@@ -736,19 +736,22 @@ class Transfer extends ChangeNotifier {
         final item = _incoming!.files[index];
         if (_saved.containsKey(index)) return;
         final path = e['path'] as String;
+        final name = p.basename(path);
+        final location =
+            (Platform.isAndroid || (Platform.isIOS && externalFolder))
+            ? stageReceived(
+                path,
+                onFailure: () {
+                  if (!_disposed) copyFailed?.call();
+                },
+              )
+            : path;
         _saved[index] = HistoryFile(
-          name: p.basename(path),
-          path: path,
+          name: name,
+          path: location,
           size: item.size,
         );
-        _lastPath = path;
-        if (Platform.isAndroid || Platform.isIOS) {
-          unawaited(
-            copyToFolder(p.basename(path)).then((ok) {
-              if (!ok && !_disposed) copyFailed?.call();
-            }),
-          );
-        }
+        _lastPath = location;
         if (!cancelling) status = tr('已保存 {0}', [p.basename(path)]);
       case 'done':
         if (!downloading || e['id'] != _receivingId) return;
@@ -790,6 +793,7 @@ class Transfer extends ChangeNotifier {
 
   String? preferredDirectory;
   VoidCallback? copyFailed;
+  bool externalFolder = false;
   Future<void> accept() async {
     final current = offer;
     if (current == null || _choosing) return;

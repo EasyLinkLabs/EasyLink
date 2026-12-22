@@ -354,8 +354,12 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
       scan ? scanQrText(context) : MediaHost.pickComputer(context);
 
   Future<void> _pair({bool scan = false, String? invitation}) async {
-    _stopSearch();
     if (_busy || _session != null || _settingUp) return;
+    setState(_stopSearch);
+    if (widget.phone && scan && invitation == null) {
+      invitation = await scanQrText(context);
+      if (!mounted || invitation == null || engaged) return;
+    }
     final attempt = ++_attempt;
     setState(() {
       _busy = true;

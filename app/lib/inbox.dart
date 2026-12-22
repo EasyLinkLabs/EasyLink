@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -173,6 +175,18 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
     }
     setState(() => _pending = action);
     try {
+      final handle = receivedHandle(path);
+      if (mobile && handle != null) {
+        await _pendingSaves[handle];
+        if (!mounted || path != widget.path) return;
+        final ok = await _files.invokeMethod<bool>('receivedAction', {
+          'name': p.basename(path),
+          'id': handle,
+          'action': action.name,
+        });
+        if (action == _Action.export && ok == true) _notify(tr('文件已另存到所选位置。'));
+        return;
+      }
       final valid = await matchesReceivedFile(
         path,
         expectedName: widget.expectedName,
@@ -280,7 +294,8 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
         if (!mobile) _Action.locate: tr('打开所在文件夹'),
         if (!mobile) _Action.copy: tr('复制路径'),
         _Action.details: tr('文件详情'),
-        if (mobile) _Action.remove: tr('删除'),
+        if (mobile && receivedHandle(widget.path) == null)
+          _Action.remove: tr('删除'),
       };
       return ListTile(
         contentPadding: EdgeInsets.zero,
@@ -681,10 +696,42 @@ String _fileTime(DateTime time) {
 
 Future<String?> mobileFolder(String method) =>
     _files.invokeMethod<String>(method);
-Future<bool> copyToFolder(String name) async {
-  try {
-    return await _files.invokeMethod<bool>('copyToFolder', name) ?? false;
-  } catch (_) {
-    return false;
+
+// The path-shaped journal key preserves the basename without trusting arbitrary
+// provider URIs or conflating successive transfers of identically named files.
+final _pendingSaves = <String, Future<void>>{};
+String? receivedHandle(String path) {
+  final parts = p.split(path);
+  if (parts.length != 4 ||
+      parts[0] != '/' ||
+      parts[1] != '.easylink-received' ||
+      !RegExp(r'^[a-f0-9]{32}$').hasMatch(parts[2])) {
+    return null;
   }
+  return parts[2];
+}
+
+String stageReceived(String path, {required VoidCallback onFailure}) {
+  final random = Random.secure();
+  final id = List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+  final name = p.basename(path);
+  _pendingSaves[id] = () async {
+    try {
+      if (await _files.invokeMethod<bool>('copyToFolder', {
+            'name': name,
+            'id': id,
+          }) !=
+          true) {
+        onFailure();
+      }
+    } catch (_) {
+      onFailure();
+    } finally {
+      _pendingSaves.remove(id);
+    }
+  }();
+  return '/.easylink-received/$id/$name';
 }

@@ -76,9 +76,7 @@ class GuideHint extends StatelessWidget {
 }
 
 class GettingStarted extends StatefulWidget {
-  final Widget? advanced;
   const GettingStarted({
-    this.advanced,
     super.key,
     required this.coreAvailable,
     this.checkNetwork = hasLanAddress,
@@ -220,7 +218,7 @@ class _GettingStartedState extends State<GettingStarted> {
                     Text(
                       mobile
                           ? tr(
-                              '点「附近设备」旁的扫码图标，扫描接收方的二维码。接收电脑的文件也可点「接收 → 找不到设备？ → 扫码收文件」。',
+                              '点「附近设备」旁的扫码图标，扫描接收方的二维码。接收电脑的文件也可点「接收 → 二维码 → 扫码收文件」。',
                             )
                           : tr('电脑接收时点「二维码」。发给手机时，选好文件后点「附近设备」旁的扫码图标。'),
                     ),
@@ -280,7 +278,6 @@ class _GettingStartedState extends State<GettingStarted> {
                     }),
                   ],
                 ),
-                ?widget.advanced,
               ],
             ),
           ),

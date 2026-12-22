@@ -61,9 +61,19 @@ final class ShareBridge: NSObject {
         picker.delegate = self
         self.show(picker, from: root)
         return
+      case "receivedAction":
+        guard let args = call.arguments as? [String: String], let name = args["name"],
+              let id = args["id"], let action = args["action"], ["share","preview","export"].contains(action),
+              ShareCache.safeName(name), UserDefaults.standard.string(forKey: "name:" + id) == name else {
+          reply(Self.error("source_invalid")); return
+        }
+        self.open(name: name, action: action, reply: reply, handle: id)
+        return
       case "copyToFolder":
-        guard let data = UserDefaults.standard.data(forKey: "destinationBookmark") else { reply(true); return }
-        guard let name = call.arguments as? String, ShareCache.safeName(name) else { reply(false); return }
+        guard let args = call.arguments as? [String: String], let name = args["name"], let id = args["id"],
+              ShareCache.safeName(name) else { reply(false); return }
+        UserDefaults.standard.set(name, forKey: "name:" + id)
+        guard let data = UserDefaults.standard.data(forKey: "destinationBookmark") else { reply(false); return }
         self.worker.async {
           do {
             var stale = false
@@ -74,11 +84,18 @@ final class ShareBridge: NSObject {
             let docs = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
             let inbox = docs.appendingPathComponent("EasyLink", isDirectory: true)
             if folder.standardizedFileURL != inbox.standardizedFileURL {
-              let snapshot = try InboxSnapshot.create(name: name, inbox: inbox, cache: ShareCache.folder(shared: false))
-              defer { try? fm.removeItem(at: snapshot.deletingLastPathComponent()) }
+              let source = inbox.appendingPathComponent(name)
+              let values = try source.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+              guard values.isRegularFile == true, values.isSymbolicLink != true else { throw ImportFailure.unreadable }
               var dest = folder.appendingPathComponent(name)
               if fm.fileExists(atPath: dest.path) { dest = folder.appendingPathComponent(UUID().uuidString + "-" + name) }
-              try fm.copyItem(at: snapshot, to: dest)
+              try fm.copyItem(at: source, to: dest)
+              guard fm.contentsEqual(atPath: source.path, andPath: dest.path) else {
+                try? fm.removeItem(at: dest)
+                throw ImportFailure.unreadable
+              }
+              UserDefaults.standard.set(["bookmark": data, "leaf": dest.lastPathComponent], forKey: "dest:" + id)
+              try fm.removeItem(at: source)
             }
             DispatchQueue.main.async { reply(true) }
           } catch { DispatchQueue.main.async { reply(false) } }
@@ -243,7 +260,7 @@ final class ShareBridge: NSObject {
     batch.start(providers)
   }
 
-  private func open(name: String, action: String, reply: @escaping FlutterResult) {
+  private func open(name: String, action: String, reply: @escaping FlutterResult, handle: String? = nil) {
     guard pending == nil, presenter != nil else { reply(Self.error("busy")); return }
     pending = reply
     worker.async {
@@ -251,9 +268,19 @@ final class ShareBridge: NSObject {
         let fm = FileManager.default
         let documents = try fm.url(for: .documentDirectory, in: .userDomainMask,
                                    appropriateFor: nil, create: false)
-        let file = try InboxSnapshot.create(name: name,
-          inbox: documents.appendingPathComponent("EasyLink", isDirectory: true),
-          cache: ShareCache.folder(shared: false))
+        var folder = documents.appendingPathComponent("EasyLink", isDirectory: true)
+        var scoped: URL?
+        defer { scoped?.stopAccessingSecurityScopedResource() }
+        var leaf = name
+        if let handle = handle, let record = UserDefaults.standard.dictionary(forKey: "dest:" + handle) {
+          guard let bookmark = record["bookmark"] as? Data, let stored = record["leaf"] as? String else { throw ImportFailure.unreadable }
+          var stale = false
+          folder = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+          guard !stale, folder.startAccessingSecurityScopedResource() else { throw ImportFailure.unreadable }
+          scoped = folder
+          leaf = stored
+        }
+        let file = try InboxSnapshot.create(name: leaf, inbox: folder, cache: ShareCache.folder(shared: false))
         DispatchQueue.main.async {
           self.snapshot = file
           self.presentFile(file, action: action)

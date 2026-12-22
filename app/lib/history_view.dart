@@ -140,10 +140,6 @@ class _HistoryViewState extends State<HistoryView> {
                   await _clear();
                   return;
                 }
-                if (Platform.isAndroid || Platform.isIOS) {
-                  await showInbox(context);
-                  return;
-                }
                 try {
                   if (await launchUrl(Uri.directory(widget.directory!))) return;
                 } catch (_) {}
@@ -154,19 +150,10 @@ class _HistoryViewState extends State<HistoryView> {
                 }
               },
               itemBuilder: (_) => [
-                if (Platform.isIOS ||
-                    Platform.isAndroid ||
+                if (!Platform.isAndroid &&
+                    !Platform.isIOS &&
                     widget.directory != null)
-                  PopupMenuItem(
-                    value: 'folder',
-                    child: Text(
-                      tr(
-                        Platform.isIOS || Platform.isAndroid
-                            ? '已收文件'
-                            : '打开保存目录',
-                      ),
-                    ),
-                  ),
+                  PopupMenuItem(value: 'folder', child: Text(tr('打开保存目录'))),
                 PopupMenuItem(value: 'clear', child: Text(tr('清空记录'))),
               ],
             ),

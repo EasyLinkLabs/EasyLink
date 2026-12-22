@@ -45,7 +45,12 @@ class UpdateNotice extends StatelessWidget {
 }
 
 class UpdateSettings extends StatelessWidget {
-  const UpdateSettings({super.key, this.controller});
+  const UpdateSettings({
+    super.key,
+    this.controller,
+    this.preferencesOnly = false,
+  });
+  final bool preferencesOnly;
   final UpdateController? controller;
 
   @override
@@ -77,28 +82,64 @@ class UpdateSettings extends StatelessWidget {
                   : (v) => service.configure(enable: v),
             ),
             if (service.storageError) Text(tr('无法保存偏好，本次修改仅在当前运行时生效。')),
-            if (service.status != null) Text(service.status!),
-            Wrap(
-              spacing: 12,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: !service.loaded || service.busy
-                      ? null
-                      : () => service.check(),
-                  icon: const Icon(Icons.refresh),
-                  label: Text(service.busy ? tr('检查中…') : tr('检查更新')),
-                ),
-                if (update != null)
-                  FilledButton(
-                    onPressed: () => _details(context, service, update),
-                    child: Text(tr('查看 v{0}', [update.version])),
+            if (!preferencesOnly && service.status != null)
+              Text(service.status!),
+            if (!preferencesOnly)
+              Wrap(
+                spacing: 12,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: !service.loaded || service.busy
+                        ? null
+                        : () => service.check(),
+                    icon: const Icon(Icons.refresh),
+                    label: Text(service.busy ? tr('检查中…') : tr('检查更新')),
                   ),
-              ],
-            ),
+                  if (update != null)
+                    FilledButton(
+                      onPressed: () => _details(context, service, update),
+                      child: Text(tr('查看 v{0}', [update.version])),
+                    ),
+                ],
+              ),
           ],
         );
       },
     );
+  }
+}
+
+Future<void> checkNow(
+  BuildContext context, {
+  UpdateController? controller,
+}) async {
+  final service = controller ?? _local;
+  void notify(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  if (service == null) {
+    notify(tr('暂时无法检查更新'));
+    return;
+  }
+  await service.ready;
+  if (!context.mounted) return;
+  if (service.busy) {
+    notify(tr('检查中…'));
+    return;
+  }
+  notify(tr('检查中…'));
+  await service.check();
+  if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return;
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  if (service.status != null) {
+    notify(service.status!);
+    return;
+  }
+  if (service.available != null) {
+    await _details(context, service, service.available!);
   }
 }
 
@@ -211,23 +252,47 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       canPop: !busy,
       child: AlertDialog(
         scrollable: true,
-        title: Text(tr('易连 v{0}', [update.version])),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text(update.summary),
-            const SizedBox(height: 16),
-            Text(switch (update.target) {
-              UpdateTarget.android => tr(
-                '请先结束传输和共享。核验通过后将打开系统安装界面。首次可能需要允许易连安装应用，授权后请返回。请勿直接卸载旧版。',
+            Expanded(child: Text(tr('易连 v{0}', [update.version]))),
+            if (!busy)
+              PopupMenuButton<String>(
+                tooltip: tr('更新选项'),
+                onSelected: (value) {
+                  if (value == 'save') {
+                    _save();
+                    return;
+                  }
+                  widget.service.configure(skip: true);
+                  Navigator.pop(context);
+                },
+                itemBuilder: (_) => [
+                  if (update.target.canSave && !_blocked)
+                    PopupMenuItem(value: 'save', child: Text(tr('仅保存安装包'))),
+                  PopupMenuItem(value: 'skip', child: Text(tr('跳过此版本'))),
+                ],
               ),
-              UpdateTarget.windows =>
-                update.target.canSave
-                    ? tr('请先结束传输和共享。核验发布者签名后将打开安装程序，请按系统提示确认。')
-                    : tr('此版本未配置发布者证书核验。请通过官网手动下载并核对来源，保留系统安全防护。'),
-              UpdateTarget.mac => tr('Mac 开发版未经公证，系统可能阻止打开。请先阅读官网说明。'),
-              UpdateTarget.ios => tr('iPhone 开发包未签名，不能直接安装。请查看官网的签名要求。'),
-            }),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!busy && _message == null) ...[
+              Text(update.summary),
+              if (update.target.canSave)
+                Text('${(update.size / 1048576).toStringAsFixed(1)} MB'),
+              const SizedBox(height: 12),
+              Text(switch (update.target) {
+                UpdateTarget.android => tr('核验后打开系统安装界面。请勿直接卸载旧版。'),
+                UpdateTarget.windows =>
+                  update.target.canSave
+                      ? tr('请先结束传输和共享。核验发布者签名后将打开安装程序，请按系统提示确认。')
+                      : tr('此版本未配置发布者证书核验。请通过官网手动下载并核对来源，保留系统安全防护。'),
+                UpdateTarget.mac => tr('Mac 开发版未经公证，系统可能阻止打开。请先阅读官网说明。'),
+                UpdateTarget.ios => tr('iPhone 开发包未签名，不能直接安装。请查看官网的签名要求。'),
+              }, style: Theme.of(context).textTheme.bodySmall),
+            ],
             if (busy) ...[
               const SizedBox(height: 16),
               LinearProgressIndicator(value: _verifying ? null : _progress),
@@ -244,45 +309,45 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               ),
           ],
         ),
-        actions: busy
-            ? [
+        actions: [
+          Row(
+            children: [
+              if (busy) ...[
                 if (!_verifying)
-                  TextButton(
-                    onPressed: () {
-                      _task?.cancel();
-                      Navigator.pop(context);
-                    },
-                    child: Text(tr('取消下载')),
-                  ),
-              ]
-            : [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(tr('关闭')),
-                ),
-                TextButton(
-                  onPressed: () {
-                    widget.service.configure(skip: true);
-                    Navigator.pop(context);
-                  },
-                  child: Text(tr('跳过此版本')),
-                ),
-                if (update.target.canSave && !_blocked) ...[
-                  TextButton(
-                    onPressed: () => _save(),
-                    child: Text(tr('仅保存安装包')),
-                  ),
-                  FilledButton(
-                    onPressed: () => _save(install: true),
-                    child: Text(
-                      tr('立即更新（{0} MB）', [
-                        (update.size / 1048576).toStringAsFixed(1),
-                      ]),
+                  Expanded(
+                    child: FilledButton.tonal(
+                      onPressed: () {
+                        _task?.cancel();
+                        Navigator.pop(context);
+                      },
+                      child: Text(tr('取消下载')),
                     ),
                   ),
-                ] else
-                  FilledButton(onPressed: _website, child: Text(tr('查看官网说明'))),
+              ] else ...[
+                Expanded(
+                  child: FilledButton.tonal(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(tr('关闭')),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: update.target.canSave && !_blocked
+                        ? () => _save(install: true)
+                        : _website,
+                    child: Text(
+                      update.target.canSave && !_blocked
+                          ? tr('立即更新')
+                          : tr('查看官网说明'),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
               ],
+            ],
+          ),
+        ],
       ),
     );
   }

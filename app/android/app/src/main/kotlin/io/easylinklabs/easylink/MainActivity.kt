@@ -17,7 +17,7 @@ private const val INSTALL_SETTINGS = 0x454F
 private const val PICK_REQUEST = 0x454E
 private const val EXPORT_REQUEST = 0x454C
 private const val APK_REQUEST = 0x454D
-private class Export(val source: File, val reply: MethodChannel.Result, val apkVersion: String? = null) {
+private class Export(val source: File, val reply: MethodChannel.Result, val apkVersion: String? = null, val saved: Uri? = null) {
     val requestCode = if (apkVersion == null) EXPORT_REQUEST else APK_REQUEST
 }
 
@@ -135,10 +135,11 @@ class MainActivity : FlutterActivity() {
         ).also { bridge ->
             bridge.setMethodCallHandler { call, reply ->
                 when (call.method) {
-                    "folder" -> reply.success(folderPrefs.getString("title", null))
+                    "folder" -> reply.success(folderPrefs.getString("title", if (android.os.Build.VERSION.SDK_INT < 29) "EasyLink" else null))
                     "chooseFolder" -> chooseFolder(reply)
                     "resetFolder" -> { replaceFolder(null); reply.success(null) }
-                    "copyToFolder" -> copyToFolder(call.arguments as? String, reply)
+                    "copyToFolder" -> copyToFolder(call.arguments as? Map<*, *>, reply)
+                    "receivedAction" -> receivedAction(call.arguments as? Map<*, *>, reply)
                     "share" -> shareFile(call.arguments as? String, reply)
                     "pick" -> pickDocuments(reply)
                     "pickMedia" -> pickDocuments(reply, true)
@@ -220,30 +221,113 @@ class MainActivity : FlutterActivity() {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         if (uri != null) contentResolver.takePersistableUriPermission(uri, flags)
         folderPrefs.edit().putString("uri", uri?.toString()).putString("title", title).apply()
-        if (old != null && old != uri?.toString()) {
+        if (old != null && old != uri?.toString() && !folderPrefs.contains("used:$old")) {
             runCatching { contentResolver.releasePersistableUriPermission(Uri.parse(old), flags) }
         }
         return title
     }
 
-    private fun copyToFolder(name: String?, reply: MethodChannel.Result) {
-        val target = folderPrefs.getString("uri", null) ?: return reply.success(true)
+    // A journal entry carries only a random handle. Never accept a URI from the journal.
+    private fun receivedAction(args: Map<*, *>?, reply: MethodChannel.Result) {
+        val id = args?.get("id") as? String ?: return reply.error("source_invalid", "Missing id", null)
+        val name = args["name"] as? String ?: return reply.error("source_invalid", "Missing name", null)
+        if (folderPrefs.getString("name:$id", null) != name) return reply.error("source_invalid", "Unknown file", null)
+        val action = args["action"]
+        val value = folderPrefs.getString("saved:$id", null)
+        if (value == null) {
+            when (action) {
+                "open" -> openFile(name, reply)
+                "share" -> shareFile(name, reply)
+                "export" -> exportFile(name, reply)
+                else -> reply.notImplemented()
+            }
+            return
+        }
+        val uri = Uri.parse(value)
+        try {
+            val file = File(name)
+            when (action) {
+                "export" -> {
+                    if (pendingExport != null) return reply.error("busy", "Busy", null)
+                    val job = Export(file, reply, saved = uri)
+                    pendingExport = job
+                    openPicker(job)
+                    return
+                }
+                "share" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = receivedMime(file)
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, null))
+                "open" -> startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, receivedMime(file))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+                else -> return reply.notImplemented()
+            }
+            reply.success(true)
+        } catch (_: Exception) { reply.error("source_invalid", "Unavailable", null) }
+    }
+
+    private fun makeDestination(source: File, target: String?): Uri {
+        if (target != null) {
+            val tree = Uri.parse(target)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            return requireNotNull(DocumentsContract.createDocument(contentResolver, parent, receivedMime(source), source.name))
+        }
+        require(android.os.Build.VERSION.SDK_INT >= 29)
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, source.name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, receivedMime(source))
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/EasyLink")
+            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        return requireNotNull(contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+    }
+
+    private fun copyToFolder(args: Map<*, *>?, reply: MethodChannel.Result) {
+        val id = args?.get("id") as? String ?: return reply.success(false)
+        val name = args["name"] as? String ?: return reply.success(false)
+        val target = folderPrefs.getString("uri", null)
+        folderPrefs.edit().putString("name:$id", name).apply()
         copyWorker.execute {
             val ok = runCatching {
-                val source = receivedFile(applicationContext, requireNotNull(name))
-                val tree = Uri.parse(target)
-                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-                val dest = requireNotNull(DocumentsContract.createDocument(contentResolver, parent, receivedMime(source), source.name))
+                val source = receivedFile(applicationContext, name)
+                if (target == null && android.os.Build.VERSION.SDK_INT < 29) return@runCatching
+                val dest = makeDestination(source, target)
                 try {
-                    source.inputStream().use { input ->
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    java.security.DigestInputStream(source.inputStream(), digest).use { input ->
                         requireNotNull(contentResolver.openOutputStream(dest)).use { output ->
-                            check(input.copyTo(output) == source.length())
+                            check(input.copyTo(output, 65536) == source.length())
                         }
                     }
+                    val expected = digest.digest()
+                    requireNotNull(contentResolver.openInputStream(dest)).use { input ->
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val count = input.read(buf)
+                            if (count < 0) break
+                            digest.update(buf, 0, count)
+                        }
+                    }
+                    check(expected.contentEquals(digest.digest()))
+                    if (target == null && android.os.Build.VERSION.SDK_INT >= 29) {
+                        val ready = android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }
+                        check(contentResolver.update(dest, ready, null, null) == 1)
+                    }
+                    val prefs = folderPrefs.edit().putString("saved:$id", dest.toString())
+                    if (target != null) prefs.putBoolean("used:$target", true)
+                    check(prefs.commit())
                 } catch (failure: Exception) {
-                    runCatching { DocumentsContract.deleteDocument(contentResolver, dest) }
+                    folderPrefs.edit().remove("saved:$id").apply()
+                    runCatching {
+                        if (target == null) contentResolver.delete(dest, null, null)
+                        else DocumentsContract.deleteDocument(contentResolver, dest)
+                    }
                     throw failure
                 }
+                check(source.delete())
             }.isSuccess
             runOnUiThread { reply.success(ok) }
         }
@@ -414,9 +498,13 @@ class MainActivity : FlutterActivity() {
             // immediately before copying to the user-selected document.
             val rejection = job.apkVersion?.let { verifyApk(applicationContext, job.source, it) }
             val copied = rejection == null && try {
-                val source = if (job.apkVersion == null) receivedFile(applicationContext, job.source.name)
-                    else checkedUpdateFile(cacheDir, job.source)
-                source.inputStream().use { input ->
+                check(uri != job.saved)
+                val stream = when {
+                    job.saved != null -> requireNotNull(contentResolver.openInputStream(job.saved))
+                    job.apkVersion != null -> checkedUpdateFile(cacheDir, job.source).inputStream()
+                    else -> receivedFile(applicationContext, job.source.name).inputStream()
+                }
+                stream.use { input ->
                     checkNotNull(contentResolver.openOutputStream(uri)).use { output ->
                         input.copyTo(output, 64 * 1024)
                     }

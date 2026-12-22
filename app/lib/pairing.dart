@@ -205,6 +205,7 @@ Future<Map<String, String>> _networks() async {
 Future<void> showReceiveCode(
   BuildContext context,
   Transfer transfer, {
+  Future<void> Function()? reverse,
   Future<Map<String, String>> Function() networks = _networks,
 }) async {
   if (!transfer.receiving ||
@@ -213,14 +214,16 @@ Future<void> showReceiveCode(
       transfer.listeningPort == null) {
     return;
   }
-  await showDialog<void>(
+  final scan = await showDialog<bool>(
     context: context,
-    builder: (_) => _ReceiveDialog(transfer, networks),
+    builder: (_) => _ReceiveDialog(transfer, networks, reverse != null),
   );
+  if (scan == true && context.mounted && reverse != null) await reverse();
 }
 
 class _ReceiveDialog extends StatefulWidget {
-  const _ReceiveDialog(this.transfer, this.networks);
+  const _ReceiveDialog(this.transfer, this.networks, this.reverse);
+  final bool reverse;
   final Future<Map<String, String>> Function() networks;
   final Transfer transfer;
   @override
@@ -378,6 +381,11 @@ class _ReceiveDialogState extends State<_ReceiveDialog>
     insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
     content: SizedBox(width: 320, child: _content()),
     actions: [
+      if (widget.reverse)
+        TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(tr("扫码收文件")),
+        ),
       TextButton(onPressed: _loading ? null : _refresh, child: Text(tr('刷新'))),
       FilledButton(
         onPressed: () => Navigator.pop(context),

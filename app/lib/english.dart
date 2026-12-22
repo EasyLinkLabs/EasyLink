@@ -1,6 +1,12 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
-  "与对方「使用帮助 → 高级选项 → 文件传输身份」中的指纹前四组核对，一致后再发送。":
+  "核验后打开系统安装界面。请勿直接卸载旧版。":
+      "After verification, the system installer opens. Keep the current app installed.",
+  "更新选项": "Update options",
+  "立即更新": "Update",
+  "暂时无法检查更新": "Update check unavailable",
+  "下载 / EasyLink": "Downloads / EasyLink",
+  "与对方「设置 → 高级选项 → 文件传输身份」中的指纹前四组核对，一致后再发送。":
       "Compare the first four groups in Help \u2192 Advanced \u2192 Transfer identity on the other device before sending.",
   "暂未发现设备": "No devices found",
   "二维码": "QR code",
@@ -16,7 +22,7 @@ const englishMessages = <String, String>{
   "恢复默认位置": "Reset location",
   "高级选项": "Advanced",
   "暂无可信设备": "No trusted devices yet",
-  "请在对方的「使用帮助 → 高级选项 → 文件传输身份」中核对指纹。":
+  "请在对方的「设置 → 高级选项 → 文件传输身份」中核对指纹。":
       "Check the fingerprint in Help \u2192 Advanced \u2192 Transfer identity on the other device.",
   "已收到 {0} 个文件，可在传输历史中查看。": "Received {0} file(s). See transfer history.",
   "历史选项": "History options",
@@ -35,13 +41,13 @@ const englishMessages = <String, String>{
       "3. Verify the recipient. Check the sender and files before accepting.",
   "在「发送」点刷新。访客网络和部分热点会禁止设备互访，换一个网络再试。":
       "Refresh in Send. Some guest networks and hotspots isolate devices. Try another network.",
-  "点「附近设备」旁的扫码图标，扫描接收方的二维码。接收电脑的文件也可点「接收 → 找不到设备？ → 扫码收文件」。":
+  "点「附近设备」旁的扫码图标，扫描接收方的二维码。接收电脑的文件也可点「接收 → 二维码 → 扫码收文件」。":
       "Use the scan icon next to Nearby devices. To scan a computer, open Receive \u2192 Cannot find devices? \u2192 Scan to receive.",
   "电脑接收时点「二维码」。发给手机时，选好文件后点「附近设备」旁的扫码图标。":
       "Tap QR code in Receive. To send to a phone, select files and tap the QR icon next to Nearby devices.",
   "两端进入「摄像头」或「麦克风」。电脑点「允许手机配对」，手机点附近电脑或扫码。":
       "Open Camera or Microphone on both devices. Allow pairing on the computer, then tap the computer or scan its code.",
-  "手机发送时，点附近设备旁的扫码图标，扫描接收方的二维码。电脑发送时，点同一位置的图标，手机点「接收 → 找不到设备？ → 扫码收文件」。":
+  "手机发送时，点附近设备旁的扫码图标，扫描接收方的二维码。电脑发送时，点同一位置的图标，手机点「接收 → 二维码 → 扫码收文件」。":
       "Tap the QR icon beside Nearby devices. If sending from a computer, scan its code via Receive \u2192 Cannot find devices? \u2192 Scan to receive.",
   "查看传输进度": "View progress",
   "收起进度页": "Minimize transfer",
