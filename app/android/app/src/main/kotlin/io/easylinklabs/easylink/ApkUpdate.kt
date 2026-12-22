@@ -46,7 +46,7 @@ private fun PackageInfo.identity(): ApkIdentity {
 }
 
 // Only a private cache file is eligible. The Dart caller verifies the release
-// digest before invoking this method and deletes its temporary file afterwards.
+// digest before invoking this method and retains launched packages for the system installer.
 @Suppress("DEPRECATION")
 internal fun verifyApk(context: Context, source: File, version: String): String? = try {
     val file = checkedUpdateFile(context.cacheDir, source)

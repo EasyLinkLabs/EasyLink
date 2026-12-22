@@ -1,5 +1,20 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "已打开安装程序，请按系统提示确认。":
+      "Installer opened. Follow the system prompts to confirm.",
+  "未获得安装权限。可以重试，或选择仅保存安装包。":
+      "Installation permission was not granted. Try again or save the installer only.",
+  "无法打开安装程序，请选择仅保存安装包。":
+      "Could not open the installer. Choose Save installer only.",
+  "操作已取消。": "Cancelled.",
+  "请先结束传输和共享。核验通过后将打开系统安装界面。首次可能需要允许易连安装应用，授权后请返回。请勿直接卸载旧版。":
+      "Finish transfers and sharing first. After verification, confirm installation in Android. If prompted, allow EasyLink to install apps and return. Do not uninstall your current version.",
+  "请先结束传输和共享。核验发布者签名后将打开安装程序，请按系统提示确认。":
+      "Finish transfers and sharing first. After publisher verification, follow the installer prompts.",
+  "正在核验签名或等待系统确认…":
+      "Verifying signature or waiting for system confirmation\u2026",
+  "仅保存安装包": "Save installer only",
+  "立即更新（{0} MB）": "Update now ({0} MB)",
   "最多选择 512 个文件。": "Select up to 512 files.",
   "卸载组件？": "Uninstall camera?",
   "更新或修复摄像头？": "Update or repair camera?",

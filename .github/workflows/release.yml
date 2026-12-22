@@ -191,7 +191,9 @@ jobs:
           windows="未签名，请核对来源和校验值"
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
-          if [[ "$APP_VERSION" == 0.8.4 ]]; then
+          if [[ "$APP_VERSION" == 0.8.5 ]]; then
+            changes="**本轮更新**　安卓新增「立即更新」，校验通过后打开系统安装界面。旧版升级到本版仍需手动打开 APK。"
+          elif [[ "$APP_VERSION" == 0.8.4 ]]; then
             changes="**本轮更新**　安卓选择大文件时分块读取。前台收发文件、安卓共享音视频时保持亮屏，结束后恢复系统设置。"
           elif [[ "$APP_VERSION" == 0.8.2 ]]; then
             changes="**本轮更新**　修复 Windows 把 CABLE In 16ch 误判为不兼容设备的问题，细分驱动与端口排查提示。Windows 默认播放和通信播放请保留耳机或音箱，会议麦克风选择 CABLE Output。"
@@ -201,7 +203,7 @@ jobs:
             changes="**本轮更新**　首次使用可跟随指南自检，也可开启启动时检查更新。安卓在应用内下载更新包后会核对 SHA-256 和安装签名。Windows 改进安装、升级和音视频组件提示，Mac 开发版增加 DMG。"
           fi
           cat > notes.md <<NOTES
-          **What's new** Android imports selected files in small chunks. Mobile devices stay awake during foreground transfers and Android camera or microphone sharing.
+          **What's new** On Android, choose Update now to open the system installer after verification. When upgrading from earlier versions, open the APK manually this time.
 
           [Downloads and setup](https://easylinklabs.github.io/EasyLink-Web/en.html) · [English guide](https://github.com/EasyLinkLabs/EasyLink) · [简体中文](https://github.com/EasyLinkLabs/EasyLink/blob/main/README.zh-CN.md)
 

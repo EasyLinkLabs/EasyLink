@@ -10,10 +10,12 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import 'strings.dart';
 
 // Tested against pubspec.yaml. Apple developer previews have a separate counter.
-const currentVersion = '0.8.4';
+const currentVersion = '0.8.5';
 const currentApplePreview = 1;
 const _repository = 'EasyLinkLabs/EasyLink';
 const _api = 'https://api.github.com/repos/$_repository/releases';
@@ -299,6 +301,45 @@ Future<void> writeVerifiedPackage(
   }
 }
 
+// The system installer opens the file asynchronously, possibly after returning
+// to EasyLink. Retire old private staging directories on subsequent updates.
+Future<Directory> stageUpdate(Directory root, {DateTime? now}) async {
+  final staging = await Directory(
+    p.join(root.path, 'verified-updates'),
+  ).create(recursive: true);
+  final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: 1));
+  await for (final entry in staging.list(followLinks: false)) {
+    if (entry is! Directory ||
+        !p.basename(entry.path).startsWith('el-update-')) {
+      continue;
+    }
+    try {
+      if ((await entry.stat()).modified.isBefore(cutoff)) {
+        for (final target in [UpdateTarget.android, UpdateTarget.windows]) {
+          final installer = File(p.join(entry.path, target.fileName));
+          if (await installer.exists()) await installer.delete();
+        }
+        await entry.delete();
+      }
+    } on FileSystemException {
+      // Still in use.
+    }
+  }
+  return staging.createTemp('el-update-');
+}
+
+Future<String> handOffApk(
+  File file,
+  String version, {
+  required bool install,
+}) async {
+  return await const MethodChannel('easylink/updates').invokeMethod<String>(
+        install ? 'verifyAndInstallApk' : 'verifyAndSaveApk',
+        {'path': file.path, 'version': version},
+      ) ??
+      'invalid';
+}
+
 class UpdateDownload {
   final _http = _client();
   bool _cancelled = false;
@@ -325,14 +366,20 @@ class UpdateDownload {
   Future<String> save(
     AvailableUpdate update,
     ValueChanged<double> progress,
-    VoidCallback verifying,
-  ) async {
+    VoidCallback verifying, {
+    bool install = false,
+  }) async {
     Directory? scratch;
+    bool keep = false;
     try {
       if (!update.target.canSave || update.target != UpdateTarget.local) {
         return 'invalid';
       }
-      scratch = await (await getTemporaryDirectory()).createTemp('el-update-');
+      scratch = await stageUpdate(
+        Platform.isWindows
+            ? await getApplicationSupportDirectory()
+            : await getTemporaryDirectory(),
+      );
       final file = File(p.join(scratch.path, update.target.fileName));
       final source = await _open(update.uri);
       await writeVerifiedPackage(
@@ -344,15 +391,27 @@ class UpdateDownload {
       if (_cancelled) return 'cancelled';
       verifying();
       if (update.target == UpdateTarget.android) {
-        return await const MethodChannel(
-              'easylink/updates',
-            ).invokeMethod<String>('verifyAndSaveApk', {
-              'path': file.path,
-              'version': update.version,
-            }) ??
-            'invalid';
+        final outcome = await handOffApk(
+          file,
+          update.version,
+          install: install,
+        );
+        keep = outcome == 'launched';
+        return outcome;
       }
       if (!await _trustedInstaller(file)) return 'signerMismatch';
+      if (_cancelled) return 'cancelled';
+      if (install) {
+        try {
+          keep = await launchUrl(
+            file.uri,
+            mode: LaunchMode.externalApplication,
+          );
+        } on Exception {
+          return 'unavailable';
+        }
+        return keep ? 'launched' : 'unavailable';
+      }
       final location = await getSaveLocation(
         suggestedName: update.target.fileName,
         acceptedTypeGroups: [
@@ -365,7 +424,7 @@ class UpdateDownload {
     } finally {
       _http.close(force: true);
       try {
-        await scratch?.delete(recursive: true);
+        if (!keep) await scratch?.delete(recursive: true);
       } on FileSystemException {
         // OS can reclaim a locked cache entry later.
       }

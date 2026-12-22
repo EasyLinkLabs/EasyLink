@@ -155,7 +155,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool install = false}) async {
     final task = UpdateDownload();
     setState(() {
       _task = task;
@@ -174,6 +174,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         () {
           if (mounted) setState(() => _verifying = true);
         },
+        install: install,
       );
     } on FormatException {
       result = 'invalid';
@@ -187,8 +188,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       _verifying = false;
       _blocked = result == 'signerMismatch' || result == 'invalid';
       _message = switch (result) {
+        'launched' => tr('已打开安装程序，请按系统提示确认。'),
+        'denied' => tr('未获得安装权限。可以重试，或选择仅保存安装包。'),
+        'unavailable' => tr('无法打开安装程序，请选择仅保存安装包。'),
         'saved' => tr('已核对文件和签名并保存。请在传输结束后手动打开安装包。'),
-        'cancelled' => tr('已取消保存。'),
+        'cancelled' => tr('操作已取消。'),
         'signerMismatch' =>
           android
               ? tr('安装签名与本机不一致，已停止升级。请先把重要收件另存并确认能打开，再阅读官网的换版说明。')
@@ -215,11 +219,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             const SizedBox(height: 16),
             Text(switch (update.target) {
               UpdateTarget.android => tr(
-                '先将重要收件另存到应用外。下载后会核对文件和本机签名，签名不一致时不能直接覆盖安装。请勿直接卸载旧版。',
+                '请先结束传输和共享。核验通过后将打开系统安装界面。首次可能需要允许易连安装应用，授权后请返回。请勿直接卸载旧版。',
               ),
               UpdateTarget.windows =>
                 update.target.canSave
-                    ? tr('下载后会核对文件和发布者签名，保存后由你决定何时安装。')
+                    ? tr('请先结束传输和共享。核验发布者签名后将打开安装程序，请按系统提示确认。')
                     : tr('此版本未配置发布者证书核验。请通过官网手动下载并核对来源，保留系统安全防护。'),
               UpdateTarget.mac => tr('Mac 开发版未经公证，系统可能阻止打开。请先阅读官网说明。'),
               UpdateTarget.ios => tr('iPhone 开发包未签名，不能直接安装。请查看官网的签名要求。'),
@@ -229,7 +233,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               LinearProgressIndicator(value: _verifying ? null : _progress),
               Text(
                 _verifying
-                    ? tr('正在核验签名或等待保存…')
+                    ? tr('正在核验签名或等待系统确认…')
                     : tr('正在下载 {0}%', [(_progress * 100).floor()]),
               ),
             ],
@@ -263,16 +267,20 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   },
                   child: Text(tr('跳过此版本')),
                 ),
-                if (update.target.canSave && !_blocked)
+                if (update.target.canSave && !_blocked) ...[
+                  TextButton(
+                    onPressed: () => _save(),
+                    child: Text(tr('仅保存安装包')),
+                  ),
                   FilledButton(
-                    onPressed: _save,
+                    onPressed: () => _save(install: true),
                     child: Text(
-                      tr('下载并核验（{0} MB）', [
+                      tr('立即更新（{0} MB）', [
                         (update.size / 1048576).toStringAsFixed(1),
                       ]),
                     ),
-                  )
-                else
+                  ),
+                ] else
                   FilledButton(onPressed: _website, child: Text(tr('查看官网说明'))),
               ],
       ),

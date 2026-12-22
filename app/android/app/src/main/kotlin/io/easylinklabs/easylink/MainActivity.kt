@@ -12,6 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import kotlin.concurrent.thread
 
+private const val INSTALL_SETTINGS = 0x454F
 private const val PICK_REQUEST = 0x454E
 private const val EXPORT_REQUEST = 0x454C
 private const val APK_REQUEST = 0x454D
@@ -28,6 +29,7 @@ class MainActivity : FlutterActivity() {
     private var updatesChannel: MethodChannel? = null
     private var settingsChannel: MethodChannel? = null
     private var pendingPick: MethodChannel.Result? = null
+    private var awaitingInstallPermission = false
     private var pendingExport: Export? = null
 
     private var shares: ShareBridge? = null
@@ -68,8 +70,11 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger, "easylink/updates"
         ).also { bridge ->
             bridge.setMethodCallHandler { call, reply ->
-                if (call.method != "verifyAndSaveApk") reply.notImplemented()
-                else verifyAndSaveApk(call.arguments as? Map<*, *>, reply)
+                when (call.method) {
+                    "verifyAndSaveApk", "verifyAndInstallApk" ->
+                        verifyUpdate(call.arguments as? Map<*, *>, reply, call.method == "verifyAndInstallApk")
+                    else -> reply.notImplemented()
+                }
             }
         }
         filesChannel = MethodChannel(
@@ -142,22 +147,52 @@ class MainActivity : FlutterActivity() {
         openPicker(job)
     }
 
-    private fun verifyAndSaveApk(args: Map<*, *>?, reply: MethodChannel.Result) {
+    private fun verifyUpdate(args: Map<*, *>?, reply: MethodChannel.Result, install: Boolean) {
         if (pendingExport != null) return reply.error("busy", "Export in progress", null)
         val source = args?.get("path") as? String ?: return reply.success("invalid")
         val version = args["version"] as? String ?: return reply.success("invalid")
         val job = Export(File(source), reply, version)
         pendingExport = job
+        verifyUpdateFile(job, install)
+    }
+
+    private fun verifyUpdateFile(job: Export, install: Boolean) {
         thread(name = "EasyLink-verify") {
-            val rejection = verifyApk(applicationContext, job.source, version)
+            val rejection = verifyApk(applicationContext, job.source, requireNotNull(job.apkVersion))
             runOnUiThread {
                 if (pendingExport !== job) return@runOnUiThread
                 if (rejection != null || !foreground || isFinishing) {
                     pendingExport = null
-                    reply.success(rejection ?: "cancelled")
+                    job.reply.success(rejection ?: "cancelled")
+                } else if (install) {
+                    launchInstaller(job)
                 } else openPicker(job)
             }
         }
+    }
+
+    private fun launchInstaller(job: Export) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                awaitingInstallPermission = true
+                startActivityForResult(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")), INSTALL_SETTINGS)
+                return
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                this, "$packageName.updates", job.source)
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        } catch (_: Exception) {
+            awaitingInstallPermission = false
+            pendingExport = null
+            job.reply.success("unavailable")
+            return
+        }
+        pendingExport = null
+        job.reply.success("launched")
     }
 
     private fun openPicker(job: Export) {
@@ -196,6 +231,22 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == INSTALL_SETTINGS) {
+            if (!awaitingInstallPermission) return
+            awaitingInstallPermission = false
+            val job = pendingExport ?: return
+            // OEM settings screens do not agree on RESULT_OK. Check the actual grant.
+            val allowed = try {
+                android.os.Build.VERSION.SDK_INT >= 26 && packageManager.canRequestPackageInstalls()
+            } catch (_: Exception) { false }
+            if (allowed) {
+                verifyUpdateFile(job, true)
+            } else {
+                pendingExport = null
+                job.reply.success("denied")
+            }
+            return
+        }
         if (requestCode == PICK_REQUEST) {
             val reply = pendingPick ?: return
             pendingPick = null
@@ -300,6 +351,7 @@ class MainActivity : FlutterActivity() {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         pendingPick?.error("detached", null, null)
         pendingPick = null
+        awaitingInstallPermission = false
         pendingExport?.reply?.error("detached", "Activity closed", null)
         pendingExport = null
         super.cleanUpFlutterEngine(flutterEngine)

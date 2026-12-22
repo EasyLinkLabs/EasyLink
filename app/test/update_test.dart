@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:easylink/update_service.dart';
 import 'package:easylink/updates.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const bytes = [1, 2, 3];
@@ -30,6 +31,45 @@ Map<String, dynamic> release(UpdateTarget target, String version) {
 }
 
 void main() {
+  test(
+    'staging retains recent installers and cleans only stale update files',
+    () async {
+      final root = await Directory.systemTemp.createTemp();
+      addTearDown(() => root.delete(recursive: true));
+      final first = await stageUpdate(root);
+      final apk = await File(
+        '${first.path}/EasyLink-Android.apk',
+      ).writeAsBytes(bytes);
+      final unrelated = await File('${first.path}/notes').writeAsString('keep');
+      final second = await stageUpdate(root);
+      expect(await apk.exists(), isTrue);
+      expect(first.path, isNot(second.path));
+      await stageUpdate(root, now: DateTime.now().add(const Duration(days: 2)));
+      expect(await apk.exists(), isFalse);
+      expect(await unrelated.exists(), isTrue);
+      expect(await second.exists(), isFalse);
+    },
+  );
+  testWidgets(
+    'Android install requires explicit intent and surfaces permission denial',
+    (tester) async {
+      const channel = MethodChannel('easylink/updates');
+      final file = File(
+        '/cache/verified-updates/el-update-abc/EasyLink-Android.apk',
+      );
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call.method);
+        expect(call.arguments, {'path': file.path, 'version': '0.9.0'});
+        return call.method == 'verifyAndSaveApk' ? 'saved' : 'denied';
+      });
+      expect(await handOffApk(file, '0.9.0', install: false), 'saved');
+      expect(await handOffApk(file, '0.9.0', install: true), 'denied');
+      expect(calls, ['verifyAndSaveApk', 'verifyAndInstallApk']);
+    },
+  );
   const android = UpdateTarget.android;
   const mac = UpdateTarget.mac;
   final example = AvailableUpdate.fromFeed(android, release(android, '0.10.0'));
@@ -224,6 +264,8 @@ void main() {
       await tester.tap(find.text('可更新至 v0.10.0'));
       await tester.pumpAndSettle();
       expect(find.text('支持安装向导。'), findsOneWidget);
+      expect(find.textContaining('立即更新'), findsOneWidget);
+      expect(find.text('仅保存安装包'), findsOneWidget);
       expect(find.textContaining('请勿直接卸载'), findsOneWidget);
       await tester.tap(find.text('跳过此版本'));
       await tester.pumpAndSettle();

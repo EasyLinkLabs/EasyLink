@@ -19,6 +19,8 @@ Install EasyLink on both devices. The Android and Windows downloads below are te
 
 Starting with v0.8.3, the app follows your system language. Chinese locales use Simplified Chinese. Other locales use English. Open **Device settings → Language** (本机设置 → 语言) to switch at any time.
 
+On Android v0.8.5 or later, choose **Update now** in Device settings. Allow EasyLink to install apps if prompted, then confirm installation in Android. You can also save the installer for later. When upgrading from an earlier version, open the downloaded APK manually this time.
+
 ## Send your first file
 
 On Android, selected files are copied to temporary app storage in 64 KiB chunks. Leave enough space for the selected files. The mobile app keeps the screen awake during foreground transfers and Android camera or microphone sharing. Manually locking the phone can interrupt transfers and stops sharing.
