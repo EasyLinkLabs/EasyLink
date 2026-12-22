@@ -709,7 +709,18 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   Widget _fileView(BuildContext context) {
     if (_preview) return _filesBody(context);
+    final mobile =
+        Platform.isAndroid && MediaQuery.sizeOf(context).width < 1080;
+    final content = switch (_section) {
+      Section.inbox => InboxView(
+        embedded: true,
+        latestPath: _receiver.downloading ? null : _receiver.lastSavedPath,
+      ),
+      Section.history => HistoryView(history: _history, embedded: true),
+      _ => _filesBody(context),
+    };
     return Workspace(
+      onMedia: _openMedia,
       sections: [
         Section.files,
         if (Platform.isAndroid || Platform.isIOS) Section.inbox,
@@ -721,15 +732,33 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       onSettings: _profile.ready ? _settings : null,
       profile: _profile,
       hasRequest: _receiver.offer != null,
-      child: switch (_section) {
-        Section.inbox => InboxView(
-          embedded: true,
-          latestPath: _receiver.downloading ? null : _receiver.lastSavedPath,
-        ),
-        Section.history => HistoryView(history: _history, embedded: true),
-        _ => _filesBody(context),
-      },
+      child:
+          mobile && (_section == Section.inbox || _section == Section.history)
+          ? Column(
+              children: [
+                SegmentedButton<Section>(
+                  segments: [
+                    ButtonSegment(
+                      value: Section.history,
+                      label: Text(tr('传输记录')),
+                    ),
+                    ButtonSegment(value: Section.inbox, label: Text(tr('收件箱'))),
+                  ],
+                  selected: {_section},
+                  onSelectionChanged: (v) => _select(v.first),
+                ),
+                Expanded(child: content),
+              ],
+            )
+          : content,
     );
+  }
+
+  void _openMedia(bool video) {
+    _select(Section.preview);
+    if (_preview) {
+      _videoPreset = video;
+    }
   }
 
   Widget _filesBody(BuildContext context) {
@@ -786,12 +815,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 if (!_preview && !selected && offer == null) ...[
                   QuickActions(
                     files: _locked ? null : _pick,
-                    media: (video) {
-                      _select(Section.preview);
-                      if (_preview) {
-                        _videoPreset = video;
-                      }
-                    },
+                    media: _openMedia,
                     desktop: _desktop,
                     hover: _hover,
                     busy: _busy,
@@ -806,9 +830,13 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     ),
 
                   const SizedBox(height: 12),
-                  if (!canTransfer) _selection(),
-                  _receive(),
-                  if (canTransfer) _devices(),
+                  if (!canTransfer) ...[
+                    _selection(),
+                    _receive(),
+                  ] else ...[
+                    _devices(home: true),
+                    if (_desktop) _saveLocation(),
+                  ],
                   _recent(),
                 ] else if (wide)
                   Row(
@@ -1027,40 +1055,83 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Widget _recent() => ListenableBuilder(
     listenable: _history,
     builder: (context, child) {
-      if (_history.entries.isEmpty) return const SizedBox.shrink();
       void open() => _select(Section.history);
-      return _Panel(
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    tr('最近传输'),
-                    style: Theme.of(context).textTheme.titleLarge,
+      final theme = Theme.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  tr('最近传输'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                TextButton(onPressed: open, child: Text(tr('查看全部'))),
+              ),
+              TextButton.icon(
+                onPressed: open,
+                icon: const Icon(Icons.arrow_forward, size: 16),
+                label: Text(tr('查看全部')),
+              ),
+            ],
+          ),
+          Material(
+            color: theme.colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              side: BorderSide(color: theme.colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              children: [
+                if (_history.entries.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Text(tr('暂无传输记录'), style: theme.textTheme.bodySmall),
+                  ),
+                for (final entry in _history.entries.take(3)) ...[
+                  if (entry != _history.entries.first)
+                    const Divider(indent: 16, endIndent: 16, height: 1),
+                  ListTile(
+                    leading: CircleAvatar(
+                      child: Icon(
+                        entry.incoming
+                            ? Icons.folder_open_outlined
+                            : Icons.upload_file_outlined,
+                      ),
+                    ),
+                    title: Text(
+                      entry.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${entry.peer} · ${TimeOfDay.fromDateTime(entry.time).format(context)}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * .25,
+                      ),
+                      child: Text(
+                        entry.resultLabel,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    onTap: open,
+                  ),
+                ],
               ],
             ),
-            for (final entry in _history.entries.take(3))
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: CircleAvatar(
-                  child: Icon(
-                    entry.incoming ? Icons.south_west : Icons.north_east,
-                  ),
-                ),
-                title: Text(
-                  entry.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text('${entry.peer} · ${entry.resultLabel}'),
-                onTap: open,
-              ),
-          ],
-        ),
+          ),
+        ],
       );
     },
   );
@@ -1197,7 +1268,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           ),
   );
 
-  Widget _receive() {
+  Widget _receive({bool compact = false}) {
     final fingerprint = _receiver.fingerprint;
 
     if (!_receiver.available) {
@@ -1217,43 +1288,31 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              tr('允许接收文件'),
-              style: TextStyle(fontWeight: FontWeight.w700),
+          if (!compact)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                tr('允许接收文件'),
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                !_profile.ready
+                    ? tr('正在准备本机身份…')
+                    : !on
+                    ? tr('开启后，附近设备可以找到你')
+                    : fingerprint == null
+                    ? tr('正在开启接收…')
+                    : Platform.isIOS
+                    ? tr('请保持前台，收到文件时逐次确认。')
+                    : tr('已开启，每次收件都需要你同意。'),
+              ),
+              value: on,
+              onChanged: _toggle,
             ),
-            subtitle: Text(
-              !_profile.ready
-                  ? tr('正在准备本机身份…')
-                  : !on
-                  ? tr('开启后，附近设备可以找到你')
-                  : fingerprint == null
-                  ? tr('正在开启接收…')
-                  : Platform.isIOS
-                  ? tr('请保持前台，收到文件时逐次确认。')
-                  : tr('已开启，每次收件都需要你同意。'),
-            ),
-            value: on,
-            onChanged:
-                !_profile.ready ||
-                    _accepting ||
-                    _receiver.downloading ||
-                    _receiver.offer != null
-                ? null
-                : (enabled) {
-                    if (enabled) {
-                      _hiddenRx = null;
-                      _receiver.listen();
-                    } else {
-                      _receiver.stop();
-                    }
-                  },
-          ),
 
-          if (_desktop) _saveLocation(),
+          if (_desktop && !compact) _saveLocation(),
           if (fingerprint != null) ...[
-            const Divider(height: 20),
+            if (!compact) const Divider(height: 20),
             Semantics(
               identifier: 'receiver-profile-${_profile.storageState}',
               child: Text(
@@ -1301,7 +1360,144 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     await _confirm(peer);
   }
 
-  Widget _devices() {
+  ValueChanged<bool>? get _toggle =>
+      !_profile.ready ||
+          _accepting ||
+          _receiver.downloading ||
+          _receiver.offer != null
+      ? null
+      : (enabled) {
+          if (enabled) {
+            _hiddenRx = null;
+            _receiver.listen();
+          } else {
+            _receiver.stop();
+          }
+        };
+  Widget _receiveToggle() {
+    final on = _receiver.receiving;
+    final hint = on ? tr('已开启，每次收件都需要你同意。') : tr('开启后，附近设备可以找到你');
+    return MergeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            excludeFromSemantics: true,
+            onTap: _toggle == null ? null : () => _toggle?.call(!on),
+            child: Text(
+              tr('允许接收文件'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          Semantics(
+            label: hint,
+            child: Switch.adaptive(value: on, onChanged: _toggle),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _peerTile(Peer peer, bool enabled) {
+    final colors = Theme.of(context).colorScheme;
+    final changed = _changedPin(peer.alias, peer.fingerprint);
+    final known = _profile.isTrusted(peer.fingerprint);
+    final note = _profile.noteFor(peer.fingerprint);
+    final laptop = peer.icon == 'laptop' || peer.icon == 'desktop';
+    final tablet = peer.icon == 'tablet';
+    final width = ((MediaQuery.sizeOf(context).width - 48) / 3).clamp(
+      96.0,
+      164.0,
+    );
+    return SizedBox(
+      width: width,
+      child: Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? () => _choosePeer(peer) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 12),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 50,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: laptop
+                              ? 43
+                              : tablet
+                              ? 32
+                              : 24,
+                          height: laptop ? 29 : 44,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(laptop ? 4 : 6),
+                            border: Border.all(
+                              color: const Color(0xff1e2936),
+                              width: 2,
+                            ),
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: laptop
+                                  ? const [Color(0xffa4e6ff), Color(0xff6764ca)]
+                                  : tablet
+                                  ? const [Color(0xffffea9f), Color(0xffef886a)]
+                                  : const [
+                                      Color(0xff087568),
+                                      Color(0xff7ef0dc),
+                                    ],
+                            ),
+                          ),
+                        ),
+                        if (laptop)
+                          Container(
+                            width: 50,
+                            height: 3,
+                            color: Colors.blueGrey,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  note.isEmpty ? peer.alias : '$note · ${peer.alias}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  changed
+                      ? tr('同名设备，指纹不同')
+                      : '●  ${known ? tr("已信任") : tr("在线")}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: changed ? colors.error : colors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _devices({bool home = false}) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final peers = _transfer.peers
@@ -1318,32 +1514,54 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     peers.insertAll(0, priority);
     final canSend = _profile.ready && !_locked;
     final searching = _transfer.scanning;
-    return _Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    final refresh = IconButton(
+      tooltip: searching ? tr('停止查找') : tr('重新查找'),
+      onPressed: _locked
+          ? null
+          : searching
+          ? _transfer.stop
+          : _search,
+      icon: Icon(
+        searching ? Icons.stop_circle_outlined : Icons.refresh_rounded,
+      ),
+    );
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (home)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    tr('附近设备'),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (peers.isNotEmpty) Text('  ${peers.length}'),
+                  refresh,
+                ],
+              ),
+              _receiveToggle(),
+            ],
+          )
+        else
           Row(
             children: [
               Expanded(child: _Heading(Icons.devices_rounded, tr('附近设备'))),
-              IconButton(
-                tooltip: searching ? tr('停止查找') : tr('重新查找'),
-                onPressed: _locked
-                    ? null
-                    : searching
-                    ? _transfer.stop
-                    : _search,
-                icon: Icon(
-                  searching
-                      ? Icons.stop_circle_outlined
-                      : Icons.refresh_rounded,
-                ),
-              ),
+              refresh,
             ],
           ),
-          if (searching) ...[
-            LinearProgressIndicator(semanticsLabel: tr('正在查找')),
-            const SizedBox(height: 12),
-          ],
+        if (home && _receiver.receiving) _receive(compact: true),
+        if (searching) ...[
+          LinearProgressIndicator(semanticsLabel: tr('正在查找')),
+          const SizedBox(height: 12),
+        ],
+        if (!home || peers.isEmpty)
           Text(
             peers.isEmpty
                 ? searching
@@ -1358,44 +1576,57 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               color: colors.onSurfaceVariant,
             ),
           ),
-          if (peers.isNotEmpty)
-            _BoundedList(
-              count: peers.length,
-              itemBuilder: (context, index) {
-                final peer = peers[index];
-                final known = _profile.isTrusted(peer.fingerprint);
-                final note = _profile.noteFor(peer.fingerprint);
-                final changed = _changedPin(peer.alias, peer.fingerprint);
-                return Card.filled(
-                  color: colors.surfaceContainerLow,
-                  margin: const EdgeInsets.only(top: 10),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: colors.primaryContainer,
-                      foregroundColor: colors.primary,
-                      child: Icon(deviceIcon(peer.icon)),
-                    ),
-                    title: Text(
-                      note.isEmpty ? peer.alias : '$note · ${peer.alias}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      changed
-                          ? tr('同名设备，指纹不同')
-                          : '${known ? tr('已保存的指纹 · 连接时验证') : tr('收件核对码')}\n${shortCode(peer.fingerprint)}',
-                      style: changed ? TextStyle(color: colors.error) : null,
-                    ),
-                    trailing: canSend
-                        ? const Icon(Icons.chevron_right_rounded)
-                        : null,
-                    enabled: canSend,
-                    onTap: canSend ? () => _choosePeer(peer) : null,
+        if (home && peers.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final peer in peers)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: _peerTile(peer, canSend),
                   ),
-                );
-              },
+              ],
             ),
-          const SizedBox(height: 6),
+          )
+        else if (peers.isNotEmpty)
+          _BoundedList(
+            count: peers.length,
+            itemBuilder: (context, index) {
+              final peer = peers[index];
+              final known = _profile.isTrusted(peer.fingerprint);
+              final note = _profile.noteFor(peer.fingerprint);
+              final changed = _changedPin(peer.alias, peer.fingerprint);
+              return Card.filled(
+                color: colors.surfaceContainerLow,
+                margin: const EdgeInsets.only(top: 10),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: colors.primaryContainer,
+                    foregroundColor: colors.primary,
+                    child: Icon(deviceIcon(peer.icon)),
+                  ),
+                  title: Text(
+                    note.isEmpty ? peer.alias : '$note · ${peer.alias}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    changed
+                        ? tr('同名设备，指纹不同')
+                        : '${known ? tr('已保存的指纹 · 连接时验证') : tr('收件核对码')}\n${shortCode(peer.fingerprint)}',
+                    style: changed ? TextStyle(color: colors.error) : null,
+                  ),
+                  trailing: canSend
+                      ? const Icon(Icons.chevron_right_rounded)
+                      : null,
+                  enabled: canSend,
+                  onTap: canSend ? () => _choosePeer(peer) : null,
+                ),
+              );
+            },
+          ),
+        if (!home || peers.isEmpty)
           Wrap(
             spacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1415,9 +1646,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               TextButton(onPressed: _diagnose, child: Text(tr('找不到设备？'))),
             ],
           ),
-        ],
-      ),
+      ],
     );
+    return home ? body : _Panel(child: body);
   }
 
   Widget _incoming(Offer offer) {

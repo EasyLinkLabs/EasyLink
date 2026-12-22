@@ -103,6 +103,33 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('Android navigation opens distinct media presets and settings', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 789);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <Object>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Workspace(
+          sections: Section.values,
+          current: Section.files,
+          onSelect: actions.add,
+          onMedia: actions.add,
+          onSettings: () => actions.add('settings'),
+          profile: _Profile(),
+          hasRequest: false,
+          child: const SizedBox(),
+        ),
+      ),
+    );
+    for (final name in ['首页', '传输', '摄像头', '麦克风', '设置']) {
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+    }
+    expect(actions, [Section.files, Section.history, true, false, 'settings']);
+  });
   for (final width in [320.0, 1180.0]) {
     testWidgets('$width: discovery, approval, trust and queue retention', (
       tester,

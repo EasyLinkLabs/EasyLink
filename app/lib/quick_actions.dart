@@ -27,9 +27,9 @@ class QuickActions extends StatelessWidget {
       final stack = box.maxWidth < unit * 18;
       final art = !stack && box.maxWidth >= 310;
       final hero = Container(
-        padding: EdgeInsets.all(wide ? 28 : 16),
+        padding: EdgeInsets.all(wide ? 28 : 20),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           border: hover
               ? Border.all(color: theme.colorScheme.primary, width: 2)
               : null,
@@ -38,13 +38,13 @@ class QuickActions extends StatelessWidget {
             end: Alignment.bottomRight,
             colors: dark
                 ? const [Color(0xff163e37), Color(0xff236758)]
-                : const [Color(0xffe2faf3), Color(0xffb2efdc)],
+                : const [Color(0xffe2f8f0), Color(0xffc2f0e5)],
           ),
         ),
         child: Row(
           children: [
             Expanded(
-              flex: 6,
+              flex: 5,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -61,7 +61,8 @@ class QuickActions extends StatelessWidget {
                         ? tr('松开鼠标添加文件')
                         : desktop
                         ? tr('选择文件，或拖到这里')
-                        : tr('先选文件，再点附近的设备。'),
+                        : tr('选择文件，发送给附近设备'),
+                    style: theme.textTheme.bodySmall,
                   ),
                   SizedBox(height: wide ? 24 : 12),
                   FilledButton.icon(
@@ -75,7 +76,7 @@ class QuickActions extends StatelessWidget {
                       ),
                     ),
                     onPressed: files,
-                    icon: const Icon(Icons.upload_file_rounded),
+                    icon: const Icon(Icons.add),
                     label: Text(busy ? tr('正在读取…') : tr('选择文件')),
                   ),
                 ],
@@ -84,10 +85,13 @@ class QuickActions extends StatelessWidget {
             if (art)
               Expanded(
                 flex: 5,
-                child: Image.asset(
-                  'assets/brand/folder.png',
-                  fit: BoxFit.contain,
-                  excludeFromSemantics: true,
+                child: Transform.scale(
+                  scale: wide ? 1 : 1.18,
+                  child: Image.asset(
+                    'assets/brand/folder.png',
+                    fit: BoxFit.contain,
+                    excludeFromSemantics: true,
+                  ),
                 ),
               ),
           ],
@@ -114,7 +118,7 @@ class QuickActions extends StatelessWidget {
         );
         final title = Text(
           video ? tr('手机摄像头') : tr('手机麦克风'),
-          style: theme.textTheme.titleMedium?.copyWith(
+          style: theme.textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.w600,
           ),
         );
@@ -154,7 +158,7 @@ class QuickActions extends StatelessWidget {
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [icon, arrow],
+                          children: [icon],
                         ),
                         const SizedBox(height: 8),
                         title,

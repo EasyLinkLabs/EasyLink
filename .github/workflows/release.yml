@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.9.8 ]]; then
+          if [[ "$APP_VERSION" == 0.9.9 ]]; then
+            changes="**本轮更新**　安卓底栏独立摄像头、麦克风和设置入口。传输页整合收件箱和记录。附近设备使用卡片展示，接收开关移入标题栏。"
+            news="Android navigation now includes separate camera, microphone and settings shortcuts. Transfers combines history and inbox. Nearby device cards and a compact receive switch keep recent transfers in view."
+          elif [[ "$APP_VERSION" == 0.9.8 ]]; then
             changes="**本轮更新**　新版首页整合发送、手机摄像头和麦克风入口，支持切换明暗模式，首页可查看最近传输。"
             news="A redesigned home screen with file sharing, phone camera and microphone shortcuts, a theme switch and recent transfers."
           elif [[ "$APP_VERSION" == 0.9.7 ]]; then

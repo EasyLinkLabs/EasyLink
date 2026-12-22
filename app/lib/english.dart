@@ -1,5 +1,11 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "传输": "Transfers",
+  "设置": "Settings",
+  "在线": "Online",
+  "已信任": "Trusted",
+  "暂无传输记录": "No recent transfers",
+  "选择文件，发送给附近设备": "Share with nearby devices",
   "选择文件，或拖到这里": "Choose files or drop them here",
   "将手机变成电脑镜头": "Use your phone as a webcam",
   "让电脑使用手机收音": "Use your phone as a mic",

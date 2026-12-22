@@ -71,7 +71,7 @@ void main() {
       ),
     );
     for (final i in [
-      Icons.upload_file_rounded,
+      Icons.add,
       Icons.videocam_outlined,
       Icons.mic_none_rounded,
     ]) {

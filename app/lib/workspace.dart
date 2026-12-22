@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'strings.dart';
 import 'device_profile.dart';
 
-final appearance = ValueNotifier(ThemeMode.system);
+final appearance = ValueNotifier(ThemeMode.light);
 
 class ThemeSwitch extends StatelessWidget {
   const ThemeSwitch({super.key});
@@ -45,7 +45,7 @@ ThemeData easyTheme(Brightness brightness) {
   final colors = ColorScheme.fromSeed(
     seedColor: const Color(0xff086557),
     brightness: brightness,
-    primary: light ? const Color(0xff066455) : const Color(0xff83dcc5),
+    primary: light ? const Color(0xff087967) : const Color(0xff83dcc5),
     surface: light ? Colors.white : const Color(0xff182422),
     onSurface: light ? const Color(0xff162c28) : const Color(0xffeef6f3),
     onSurfaceVariant: light ? const Color(0xff516660) : const Color(0xffb1c6c1),
@@ -63,7 +63,7 @@ ThemeData easyTheme(Brightness brightness) {
       backgroundColor: colors.surface,
       indicatorColor: colors.primaryContainer,
       elevation: 0,
-      height: 72,
+      height: 62,
       labelTextStyle: WidgetStatePropertyAll(
         TextStyle(
           color: colors.onSurface,
@@ -84,6 +84,7 @@ class Workspace extends StatelessWidget {
   const Workspace({
     super.key,
     required this.sections,
+    this.onMedia,
     required this.current,
     required this.onSelect,
     required this.onSettings,
@@ -93,6 +94,7 @@ class Workspace extends StatelessWidget {
   });
 
   final List<Section> sections;
+  final ValueChanged<bool>? onMedia;
   final Section current;
   final ValueChanged<Section> onSelect;
   final VoidCallback? onSettings;
@@ -105,8 +107,8 @@ class Workspace extends StatelessWidget {
     children: [
       Image.asset(
         'assets/brand/easylink.png',
-        width: 34,
-        height: 34,
+        width: 28,
+        height: 28,
         excludeFromSemantics: true,
       ),
       const SizedBox(width: 9),
@@ -115,7 +117,7 @@ class Workspace extends StatelessWidget {
           fit: BoxFit.scaleDown,
           child: Text(
             'EasyLink',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w800,
               letterSpacing: -.9,
             ),
@@ -176,6 +178,17 @@ class Workspace extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final wide = MediaQuery.sizeOf(context).width >= 1080;
+    final split =
+        sections.contains(Section.inbox) &&
+        sections.contains(Section.preview) &&
+        onMedia != null;
+    final actions = <(String, IconData, VoidCallback?)>[
+      (tr('首页'), Icons.home_outlined, () => onSelect(Section.files)),
+      (tr('传输'), Icons.swap_vert_rounded, () => onSelect(Section.history)),
+      (tr('摄像头'), Icons.videocam_outlined, () => onMedia?.call(true)),
+      (tr('麦克风'), Icons.mic_none_rounded, () => onMedia?.call(false)),
+      (tr('设置'), Icons.settings_outlined, onSettings),
+    ];
     return PopScope(
       canPop: current == Section.files,
       onPopInvokedWithResult: (popped, _) {
@@ -185,6 +198,20 @@ class Workspace extends StatelessWidget {
         backgroundColor: colors.surfaceContainerLow,
         bottomNavigationBar: wide
             ? null
+            : split
+            ? NavigationBar(
+                selectedIndex: current == Section.files ? 0 : 1,
+                onDestinationSelected: (i) => actions[i].$3?.call(),
+                destinations: [
+                  for (final a in actions)
+                    NavigationDestination(
+                      icon: a == actions.first
+                          ? _icon(Section.files)
+                          : Icon(a.$2, size: 21),
+                      label: a.$1,
+                    ),
+                ],
+              )
             : NavigationBar(
                 selectedIndex: sections.indexOf(current),
                 onDestinationSelected: (i) => onSelect(sections[i]),
@@ -256,11 +283,11 @@ class Workspace extends StatelessWidget {
                   children: [
                     if (!wide)
                       Material(
-                        color: colors.surface,
+                        color: colors.surfaceContainerLow,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
-                            vertical: 10,
+                            vertical: 4,
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
