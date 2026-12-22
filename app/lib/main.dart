@@ -559,10 +559,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _hiddenTx = null;
     _discovery = false;
-    if (Platform.isAndroid) {
-      await ForegroundTasks.permission();
-      if (!mounted || _locked) return;
-    }
     await _transfer.send(peer, files, expiresAt: expiresAt);
   }
 
@@ -615,10 +611,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (_accepting || offer != _receiver.offer) return;
     setState(() => _accepting = true);
     try {
-      if (Platform.isAndroid) {
-        await ForegroundTasks.permission();
-        if (!mounted || offer != _receiver.offer) return;
-      }
       await _receiver.accept();
     } finally {
       if (mounted) setState(() => _accepting = false);

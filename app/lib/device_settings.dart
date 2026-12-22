@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'background.dart';
 import 'checkpoints.dart';
 import 'diagnostics.dart';
 import 'package:flutter/material.dart';
@@ -186,6 +188,24 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                       onTap: widget.onGettingStarted,
                     ),
                   const UpdateSettings(),
+                  if (Platform.isAndroid)
+                    ListTile(
+                      leading: const Icon(Icons.notifications_outlined),
+                      title: Text(tr('开启传输通知')),
+                      subtitle: Text(tr('在通知栏查看进度或取消传输。不开启也能收发文件。')),
+                      onTap: () async {
+                        final ok = await ForegroundTasks.permission();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok ? tr('已允许通知') : tr('通知未开启，可在系统设置中允许通知。'),
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    ),
                   const DiagnosticsTile(),
                   const CheckpointsTile(),
                   const Divider(height: 40),

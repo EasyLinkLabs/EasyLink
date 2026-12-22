@@ -1,5 +1,11 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "开启传输通知": "Enable transfer notifications",
+  "在通知栏查看进度或取消传输。不开启也能收发文件。":
+      "Check progress or cancel a transfer from notifications. Sharing works without them.",
+  "已允许通知": "Notifications allowed",
+  "通知未开启，可在系统设置中允许通知。":
+      "Notifications are off. Allow notifications in system settings.",
   "未完成接收 · {0} 个文件 · {1}": "Incomplete downloads \u00b7 {0} files \u00b7 {1}",
   "等待重连。请用原设备重新选择原文件发送，再确认接收。缓存 24 小时后过期。":
       "Waiting to reconnect. Resend the original files from the same device and approve again. Checkpoints expire after 24 hours.",
