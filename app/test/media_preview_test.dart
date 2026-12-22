@@ -42,6 +42,28 @@ class _Endpoint {
 }
 
 void main() {
+  test('packet loss uses comparable snapshots and resets on discontinuity', () {
+    final w = LossWindow();
+    StatsReport r(int received, int lost) => StatsReport(
+      'rx',
+      'inbound-rtp',
+      1,
+      {'packetsReceived': received, 'packetsLost': lost},
+    );
+    w.update([r(1, 0)]);
+    expect(w.percent, isNull);
+    w.update([r(99, 2)]);
+    expect(w.percent, 2);
+    w.update([r(0, 0)]);
+    expect(w.percent, isNull);
+    w.update([]);
+    w.update([r(1, 1)]);
+    expect(w.percent, isNull);
+    expect(
+      captureConstraints(camera, lowBandwidth: true)['video']['frameRate'],
+      15,
+    );
+  });
   test(
     'request only selected sensors, including microphone with no camera',
     () {
@@ -81,7 +103,7 @@ void main() {
       expect(captureConstraints(both)['video'], {
         'width': 1280,
         'height': 720,
-        'frameRate': 30,
+        'frameRate': 24,
         'facingMode': 'user',
       });
     },

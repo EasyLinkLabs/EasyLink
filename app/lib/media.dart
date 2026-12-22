@@ -670,9 +670,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
               helperText: tr('虚拟摄像头最高 720p'),
             ),
             items: [
-              DropdownMenuItem(value: 480, child: Text(tr('480p · 网络较慢'))),
-              DropdownMenuItem(value: 720, child: Text(tr('720p · 推荐'))),
-              DropdownMenuItem(value: 1080, child: Text(tr('1080p · 高清'))),
+              DropdownMenuItem(value: 480, child: Text('480p · 15 fps')),
+              DropdownMenuItem(value: 720, child: Text('720p · 24 fps')),
+              DropdownMenuItem(value: 1080, child: Text('1080p · 30 fps')),
             ],
             onChanged: (v) => setState(() => _height = v ?? 720),
           ),
@@ -772,6 +772,18 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     final view = engine.renderer;
     final stats = engine.stats;
     final level = stats.level;
+    Future<void> adjust({double? x, double? y, double? factor}) async {
+      final ok = await engine.lens(x: x, y: y, factor: factor);
+      if (!mounted || _session != s || !s.active) return;
+      if (ok) {
+        setState(() {});
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(tr('当前镜头不支持此操作'))));
+      }
+    }
+
     final phone = s.phone;
     return [
       if (!s.active) ...[
@@ -854,12 +866,50 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                 aspectRatio: view.value.aspectRatio > 0
                     ? view.value.aspectRatio
                     : 16 / 9,
-                child: RTCVideoView(view, mirror: s.mirror),
+                child: LayoutBuilder(
+                  builder: (context, box) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: !phone || !s.active || s.busy
+                        ? null
+                        : (e) {
+                            final x = (e.localPosition.dx / box.maxWidth).clamp(
+                              0.0,
+                              1.0,
+                            );
+                            final y = (e.localPosition.dy / box.maxHeight)
+                                .clamp(0.0, 1.0);
+                            adjust(x: s.mirror ? 1 - x : x, y: y);
+                          },
+                    child: RTCVideoView(view, mirror: s.mirror),
+                  ),
+                ),
               ),
             ),
           ),
         ),
         const SizedBox(height: 8),
+        if (phone && s.active) ...[
+          Text(tr('轻点画面对焦')),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final z in [1.0, 1.5, 2.0])
+                ChoiceChip(
+                  label: Text('$z×'),
+                  selected: engine.zoom == z,
+                  onSelected: s.busy ? null : (_) => adjust(factor: z),
+                ),
+              TextButton(
+                onPressed: s.busy ? null : () => adjust(),
+                child: Text(tr('恢复自动对焦')),
+              ),
+            ],
+          ),
+        ],
+      ],
+      if (s.active) ...[
+        if (engine.loss.percent case final loss?)
+          Text(tr('近期丢包率 {0}%', [loss.toStringAsFixed(1)])),
         if (stats.rttMs != null)
           Text(
             tr('网络往返 {0} 毫秒 · {1}', [
@@ -871,6 +921,8 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
                   : tr('连接良好'),
             ]),
           ),
+      ],
+      if (s.camera && view != null && view.renderVideo) ...[
         if (stats.frames != null)
           Text(
             tr('{0} {1} 帧{2}{3}', [
@@ -894,6 +946,32 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
         ),
         if (!s.muted && level != null) ...[
           const SizedBox(height: 8),
+          SizedBox(
+            height: 32,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                for (var i = 0; i < 24; i++)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 1),
+                      child: Container(
+                        height: i < 24 - engine.levels.length
+                            ? 1
+                            : 2 +
+                                  30 *
+                                      engine
+                                          .levels[i - 24 + engine.levels.length]
+                                          .clamp(0.0, 1.0),
+                        color: i < 24 - engine.levels.length
+                            ? Theme.of(context).dividerColor
+                            : Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           LinearProgressIndicator(value: level, semanticsLabel: tr('麦克风电平')),
         ],
         if (!phone)

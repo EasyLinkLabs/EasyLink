@@ -80,6 +80,9 @@ class _CheckpointsTileState extends State<CheckpointsTile> {
   Widget build(BuildContext context) {
     if (count == 0) return const SizedBox.shrink();
     return ExpansionTile(
+      leading: const Icon(Icons.pause_circle_outline),
+      title: Text(tr('未完成接收 · {0} 个文件 · {1}', [count, sizeLabel(bytes)])),
+      subtitle: Text(tr('等待重连。请用原设备重新选择原文件发送，再确认接收。缓存 24 小时后过期。')),
       children: [
         for (final part in parts.entries)
           ListTile(
@@ -103,9 +106,6 @@ class _CheckpointsTileState extends State<CheckpointsTile> {
           ),
         ),
       ],
-      leading: const Icon(Icons.pause_circle_outline),
-      title: Text(tr('未完成接收 · {0} 个文件 · {1}', [count, sizeLabel(bytes)])),
-      subtitle: Text(tr('等待重连。请用原设备重新选择原文件发送，再确认接收。缓存 24 小时后过期。')),
     );
   }
 

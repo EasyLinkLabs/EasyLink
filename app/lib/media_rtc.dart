@@ -1,6 +1,6 @@
 import 'diagnostics.dart';
 import 'dart:async';
-import 'dart:math' show sqrt;
+import 'dart:math' show sqrt, Point;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -50,7 +50,11 @@ Map<String, dynamic> captureConstraints(
               : lowBandwidth
               ? 480
               : 720,
-          'frameRate': 30,
+          'frameRate': fullHd
+              ? 30
+              : lowBandwidth
+              ? 15
+              : 24,
         }
       : false,
 };
@@ -242,6 +246,29 @@ class VideoBudget {
   }
 }
 
+class LossWindow {
+  final _prior = <String, (int, int)>{};
+  double? percent;
+  void update(List<StatsReport> reports) {
+    var received = 0, lost = 0;
+    final seen = <String>{};
+    for (final r in reports) {
+      if (r.type != 'inbound-rtp' && r.type != 'remote-inbound-rtp') continue;
+      final a = int.tryParse(r.values['packetsReceived'].toString());
+      final b = int.tryParse(r.values['packetsLost'].toString());
+      if (a == null || b == null || a < 0 || b < 0 || !seen.add(r.id)) continue;
+      final before = _prior[r.id];
+      _prior[r.id] = (a, b);
+      if (before != null && a >= before.$1 && b >= before.$2) {
+        received += a - before.$1;
+        lost += b - before.$2;
+      }
+    }
+    _prior.removeWhere((id, _) => !seen.contains(id));
+    percent = lost + received == 0 ? null : 100 * lost / (lost + received);
+  }
+}
+
 class PreviewRtc {
   PreviewRtc({
     required this.choice,
@@ -290,6 +317,32 @@ class PreviewRtc {
     _ => null,
   };
   RTCVideoRenderer? renderer;
+  final levels = <double>[];
+  final loss = LossWindow();
+  bool _adjustingLens = false;
+  double zoom = 1;
+  Future<bool> lens({double? x, double? y, double? factor}) async {
+    if (_closed || _videoStopped || !phone || _adjustingLens) return false;
+    _adjustingLens = true;
+    try {
+      final track = _capture!.getVideoTracks().single;
+      if (factor != null) {
+        await Helper.setZoom(track, factor).timeout(const Duration(seconds: 2));
+        if (!_closed && !_videoStopped) zoom = factor;
+      } else {
+        await Helper.setFocusPoint(
+          track,
+          x == null || y == null ? null : Point(x, y),
+        ).timeout(const Duration(seconds: 2));
+      }
+      return !_closed && !_videoStopped;
+    } catch (_) {
+      return false;
+    } finally {
+      _adjustingLens = false;
+    }
+  }
+
   PreviewStats stats = const PreviewStats();
   bool _closed = false;
   bool _sampling = false;
@@ -475,6 +528,13 @@ class PreviewRtc {
                 n + (int.tryParse(r.values['packetsLost'].toString()) ?? 0),
           ),
         ], 10);
+        loss.update(reports);
+        if (sample.level case final level?) {
+          if (levels.length >= 24) levels.removeAt(0);
+          levels.add(level);
+        } else {
+          levels.clear();
+        }
         stats = sample;
         onChange();
         final sender = _senders['video'];
@@ -675,10 +735,12 @@ class PreviewRtc {
     hasTorch = false;
     front = await Helper.switchCamera(video);
     _check();
+    zoom = 1;
     await _checkTorch(video);
   }
 
   Future<void> mute(bool muted) async {
+    levels.clear();
     final track = _capture!.getAudioTracks().single;
     // Detach the sender as well as silencing the track. No system-wide mute.
     track.enabled = !muted;

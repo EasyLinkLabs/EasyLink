@@ -1,5 +1,9 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "当前镜头不支持此操作": "This camera does not support that control.",
+  "轻点画面对焦": "Tap the preview to focus",
+  "恢复自动对焦": "Reset autofocus",
+  "近期丢包率 {0}%": "Recent packet loss {0}%",
   "清空续传缓存": "Clear all checkpoints",
   "开启传输通知": "Enable transfer notifications",
   "在通知栏查看进度或取消传输。不开启也能收发文件。":
