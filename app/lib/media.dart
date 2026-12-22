@@ -224,8 +224,23 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
     if (_busy) _reset();
   }
 
+  bool _dimmed = false;
+  Future<void> _dim(bool enabled) async {
+    if (!Platform.isAndroid || enabled == _dimmed) return;
+    _dimmed = enabled;
+    try {
+      await ForegroundTasks.channel.invokeMethod<void>('dim', enabled);
+    } on Exception {
+      _dimmed = false;
+    }
+    if (mounted && enabled) {
+      setState(() {});
+    }
+  }
+
   final _mediaScreen = ScreenAwake();
   void _clean() {
+    unawaited(_dim(false));
     if (widget.phone) {
       _backgroundConsent = false;
       ForegroundTasks.mediaAction = null;
@@ -330,6 +345,9 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
   }
 
   void _refresh() {
+    if (_session?.active != true) {
+      unawaited(_dim(false));
+    }
     _mediaScreen.set(
       widget.phone &&
           (_session?.active == true ||
@@ -786,6 +804,19 @@ class _MediaPreviewPageState extends State<MediaPreviewPage>
 
     final phone = s.phone;
     return [
+      if (phone && s.active && Platform.isAndroid) ...[
+        if (engine.hot && s.camera) Text(tr('手机温度偏高，已请求降低视频码率。请注意散热。')),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(tr('共享时调暗屏幕')),
+          value: _dimmed,
+          onChanged: (v) {
+            setState(() {
+              unawaited(_dim(v));
+            });
+          },
+        ),
+      ],
       if (!s.active) ...[
         const LinearProgressIndicator(),
         const SizedBox(height: 8),

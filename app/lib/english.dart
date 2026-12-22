@@ -1,5 +1,9 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "共享时调暗屏幕": "Dim display while sharing",
+  "手机温度偏高，已请求降低视频码率。请注意散热。":
+      "Your device is hot. A lower video bitrate was requested. Let your phone cool down.",
+  "发文件": "Send files",
   "检查会议画面": "Check meeting video",
   "检查会议收音": "Check meeting audio",
   "手机已静音": "Phone muted",

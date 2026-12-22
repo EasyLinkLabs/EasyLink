@@ -191,7 +191,11 @@ jobs:
           windows="未签名，请核对来源和校验值"
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
-          if [[ "$APP_VERSION" == 0.8.5 ]]; then
+          news="See the release notes and download checks below."
+          if [[ "$APP_VERSION" == 0.9.7 ]]; then
+            changes="**本轮更新**　首页新增三项快捷操作。安卓预览支持轻点对焦和变焦，具体取决于手机。可分别删除续传缓存、给可信设备添加备注。Windows 新增托盘入口、发送到菜单和会议设备检查。"
+            news="Quick actions for files, camera and microphone. Try tap focus and zoom on supported Android cameras, manage individual checkpoints, nickname trusted devices and check meeting inputs on Windows."
+          elif [[ "$APP_VERSION" == 0.8.5 ]]; then
             changes="**本轮更新**　安卓新增「立即更新」，校验通过后打开系统安装界面。旧版升级到本版仍需手动打开 APK。"
           elif [[ "$APP_VERSION" == 0.8.4 ]]; then
             changes="**本轮更新**　安卓选择大文件时分块读取。前台收发文件、安卓共享音视频时保持亮屏，结束后恢复系统设置。"
@@ -203,11 +207,11 @@ jobs:
             changes="**本轮更新**　首次使用可跟随指南自检，也可开启启动时检查更新。安卓在应用内下载更新包后会核对 SHA-256 和安装签名。Windows 改进安装、升级和音视频组件提示，Mac 开发版增加 DMG。"
           fi
           cat > notes.md <<NOTES
-          **What's new** On Android, choose Update now to open the system installer after verification. When upgrading from earlier versions, open the APK manually this time.
+          **What's new** $news
 
           [Downloads and setup](https://easylinklabs.github.io/EasyLink-Web/en.html) · [English guide](https://github.com/EasyLinkLabs/EasyLink) · [简体中文](https://github.com/EasyLinkLabs/EasyLink/blob/main/README.zh-CN.md)
 
-          The Windows installer is unsigned. Check the SHA-256 sums before installation. Back up received files before removing any older Android build with a different signing key.
+          Check the SHA-256 sums and Windows signing status below before installation. Back up received files before removing any older Android build with a different signing key.
 
           EasyLink v$APP_VERSION 测试版。手机和电脑连到同一个可信局域网，接收端开启接收，发送端选择文件和设备。找不到对方时可试用扫码连接。
 

@@ -36,16 +36,27 @@ class MainActivity : FlutterActivity() {
     private var shares: ShareBridge? = null
     private var vault: DeviceVault? = null
 
+    private var shortcut: String? = null
+    private fun receiveIntent(intent: Intent) {
+        when (intent.action) {
+            "io.easylinklabs.easylink.camera", "io.easylinklabs.easylink.microphone" -> {
+                shortcut = intent.action?.substringAfterLast('.')
+                SessionService.bridge?.invokeMethod("shortcutAvailable", null)
+            }
+            else -> shares?.enqueue(intent)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-            shares?.enqueue(intent)
+            receiveIntent(intent)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        shares?.enqueue(intent)
+        receiveIntent(intent)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -77,6 +88,22 @@ class MainActivity : FlutterActivity() {
             it.setMethodCallHandler { call, reply ->
                 when (call.method) {
                     "update" -> SessionService.update(this, call.arguments as Map<*, *>, foreground, reply)
+                    "shortcut" -> {
+                        val next = shortcut
+                        shortcut = null
+                        reply.success(next)
+                    }
+                    "thermal" -> {
+                        val status = if (android.os.Build.VERSION.SDK_INT >= 29)
+                            getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus else null
+                        reply.success(status)
+                    }
+                    "dim" -> {
+                        val layout = window.attributes
+                        layout.screenBrightness = if (call.arguments == true) 0.08f else -1f
+                        window.attributes = layout
+                        reply.success(null)
+                    }
                     "permission" -> {
                         if (android.os.Build.VERSION.SDK_INT >= 33 &&
                             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {

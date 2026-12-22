@@ -8,6 +8,13 @@ Share files between phones and computers on the same Wi-Fi network or hotspot. Y
 
 **[Download EasyLink](https://easylinklabs.github.io/EasyLink-Web/en.html)** · [Release history](https://github.com/EasyLinkLabs/EasyLink/releases) · [Privacy](https://easylinklabs.github.io/EasyLink-Web/privacy.html#english) · [Code signing](https://easylinklabs.github.io/EasyLink-Web/code-signing.html#english)
 
+## Quick actions in v0.9.7
+
+- Choose **Send files**, **Phone camera** or **Phone microphone**. On Android, long-press the app icon for camera and microphone shortcuts. Opening a shortcut does not start capture.
+- On Windows, use **Send to → EasyLink** on local files, then select a device and confirm. Click the tray icon to restore the window. Starting at login is optional in the installer.
+- In a meeting, choose **EasyLink Camera** and **CABLE Output**. Use headphones for playback. The incoming phone meter cannot verify which device a meeting app selected.
+- Device nicknames are local labels. Check the device fingerprint before sharing.
+
 ## Choose your device
 
 Install EasyLink on both devices. The Android and Windows downloads below are test builds.
@@ -25,7 +32,7 @@ On Android v0.8.5 or later, choose **Update now** in Device settings. Allow Easy
 
 ## Send your first file
 
-On Android, selected files are copied to temporary app storage in 64 KiB chunks. Leave enough space for the selected files. The mobile app keeps the screen awake during foreground transfers and Android camera or microphone sharing. Manually locking the phone can interrupt transfers and stops sharing.
+Android can stream seekable local files directly. Some sources require a temporary copy. Leave enough space for these files. The mobile app keeps the screen awake during foreground transfers and Android camera or microphone sharing. Background sharing requires explicit consent. Locking the phone can still interrupt transfers or capture on some devices.
 
 1. Connect both devices to the same trusted network. Keep EasyLink open on both.
 2. On the receiving device, turn on **Allow incoming files**.

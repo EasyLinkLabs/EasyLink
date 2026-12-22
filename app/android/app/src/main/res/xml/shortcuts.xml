@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="camera" android:shortcutShortLabel="@string/shortcut_camera" android:icon="@mipmap/ic_launcher">
+        <intent android:action="io.easylinklabs.easylink.camera" android:targetPackage="io.easylinklabs.easylink" android:targetClass="io.easylinklabs.easylink.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="microphone" android:shortcutShortLabel="@string/shortcut_microphone" android:icon="@mipmap/ic_launcher">
+        <intent android:action="io.easylinklabs.easylink.microphone" android:targetPackage="io.easylinklabs.easylink" android:targetClass="io.easylinklabs.easylink.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -232,7 +232,12 @@ class VideoBudget {
   int _slow = 0;
   int _fast = 0;
 
-  int? observe(int? ms) {
+  int? observe(int? ms, {bool hot = false}) {
+    if (hot) {
+      _slow = _fast = 0;
+      if (current <= 800000) return null;
+      return current = 800000;
+    }
     _slow = ms != null && ms >= 200 ? _slow + 1 : 0;
     _fast = ms != null && ms <= 80 ? _fast + 1 : 0;
     final next = _slow >= 4
@@ -301,6 +306,8 @@ class PreviewRtc {
         ? 5000000
         : 2500000,
   );
+  bool hot = false;
+  DateTime? _thermalRead;
   bool _adapt = false;
   RTCPeerConnection? _pc;
   MediaStream? _capture;
@@ -528,6 +535,21 @@ class PreviewRtc {
                 n + (int.tryParse(r.values['packetsLost'].toString()) ?? 0),
           ),
         ], 10);
+        if (phone &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            (_thermalRead == null ||
+                DateTime.now().difference(_thermalRead!).inSeconds >= 10)) {
+          _thermalRead = DateTime.now();
+          try {
+            final state = await const MethodChannel(
+              'easylink/tasks',
+            ).invokeMethod<int>('thermal').timeout(const Duration(seconds: 1));
+            hot = (state ?? 0) >= 3;
+          } on Exception {
+            /* Thermal status is optional. */
+          }
+          if (_closed) return;
+        }
         loss.update(reports);
         if (sample.level case final level?) {
           if (levels.length >= 24) levels.removeAt(0);
@@ -539,7 +561,7 @@ class PreviewRtc {
         onChange();
         final sender = _senders['video'];
         if (!_closed && !_videoStopped && _adapt && sender != null) {
-          final cap = _budget.observe(sample.rttMs);
+          final cap = _budget.observe(sample.rttMs, hot: hot);
           if (cap != null) {
             try {
               final params = sender.parameters;

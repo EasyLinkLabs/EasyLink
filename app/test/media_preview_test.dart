@@ -42,6 +42,14 @@ class _Endpoint {
 }
 
 void main() {
+  test('a hot phone caps video and recovery is gradual', () {
+    final budget = VideoBudget(5000000);
+    expect(budget.observe(25, hot: true), 800000);
+    for (var i = 0; i < 11; i++) {
+      expect(budget.observe(25), isNull);
+    }
+    expect(budget.observe(25), 1200000);
+  });
   test('packet loss uses comparable snapshots and resets on discontinuity', () {
     final w = LossWindow();
     StatsReport r(int received, int lost) => StatsReport(

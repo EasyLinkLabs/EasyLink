@@ -1,0 +1,4 @@
+<resources>
+    <string name="shortcut_camera">Camera</string>
+    <string name="shortcut_microphone">Microphone</string>
+</resources>

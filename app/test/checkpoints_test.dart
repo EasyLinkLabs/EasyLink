@@ -26,6 +26,10 @@ void main() {
       Transfer.receivingParts = true;
       expect(await inspectParts(root, clear: true), (1, 3));
       Transfer.receivingParts = false;
+      final other = part('${'c' * 64}.part');
+      expect(await inspectParts(root, clear: true, only: 'b' * 64), (1, 3));
+      expect(other.existsSync(), true);
+      expect(current.existsSync() || map.existsSync(), false);
       expect(await inspectParts(root, clear: true), (0, 0));
       expect(current.existsSync() || map.existsSync(), false);
       expect(unrelated.existsSync(), true);

@@ -1,3 +1,4 @@
+import 'quick_actions.dart';
 import 'checkpoints.dart';
 import 'background.dart';
 import 'diagnostics.dart';
@@ -157,10 +158,39 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _shortcut() async {
+    if (!Platform.isAndroid || !mounted || !_profile.ready) return;
+    try {
+      final action = await ForegroundTasks.channel.invokeMethod<String>(
+        'shortcut',
+      );
+      if (!mounted ||
+          _preview ||
+          _locked ||
+          _receiver.offer != null ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      if (action == 'camera' || action == 'microphone') {
+        _select(Section.preview);
+        if (_preview) {
+          _videoPreset = action == 'camera';
+        }
+      }
+    } on Exception {
+      /* Launcher shortcuts are optional. */
+    }
+  }
+
   Future<void> _initialize() async {
     await _profile.initialize();
     if (!mounted) return;
     setState(_applyProfile);
+    ForegroundTasks.shortcut = _shortcut;
+    if (Platform.isAndroid) {
+      await _shortcut();
+      if (!mounted || _preview) return;
+    }
     if (widget.initialFiles.isNotEmpty) {
       final items = <XFile>[];
       for (final path in widget.initialFiles) {
@@ -490,6 +520,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ForegroundTasks.shortcut = null;
     ForegroundTasks.cancelFiles = null;
     ForegroundTasks.transfer(null);
     _fileScreen.set(false);
@@ -751,24 +782,14 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     !selected)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 6,
-                      children: [
-                        for (final video in [true, false])
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              _select(Section.preview);
-                              if (_preview) _videoPreset = video;
-                            },
-                            icon: Icon(
-                              video
-                                  ? Icons.videocam_outlined
-                                  : Icons.mic_none_outlined,
-                            ),
-                            label: Text(video ? tr('手机摄像头') : tr('手机麦克风')),
-                          ),
-                      ],
+                    child: QuickActions(
+                      files: _locked ? null : _pick,
+                      media: (video) {
+                        _select(Section.preview);
+                        if (_preview) {
+                          _videoPreset = video;
+                        }
+                      },
                     ),
                   ),
                 if (wide)

@@ -1,0 +1,4 @@
+<resources>
+    <string name="shortcut_camera">手机摄像头</string>
+    <string name="shortcut_microphone">手机麦克风</string>
+</resources>

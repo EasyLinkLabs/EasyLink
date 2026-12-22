@@ -6,7 +6,7 @@ import 'strings.dart';
 
 class ForegroundTasks {
   static const channel = MethodChannel('easylink/tasks');
-  static void Function()? cancelFiles;
+  static void Function()? cancelFiles, shortcut;
   static void Function(String)? mediaAction;
   static bool mediaReady = false;
   static int _media = 0;
@@ -25,6 +25,10 @@ class ForegroundTasks {
   static void init() {
     if (!Platform.isAndroid) return;
     channel.setMethodCallHandler((call) async {
+      if (call.method == 'shortcutAvailable') {
+        shortcut?.call();
+        return;
+      }
       if (call.method == 'cancelFiles' || call.method == 'stopAll') {
         cancelFiles?.call();
       }
