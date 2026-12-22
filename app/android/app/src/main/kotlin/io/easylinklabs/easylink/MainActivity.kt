@@ -58,7 +58,7 @@ class MainActivity : FlutterActivity() {
             bridge.setMethodCallHandler { call, reply ->
                 if (call.method == "lastExit") {
                     val reason = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
-                        getSystemService(android.app.ActivityManager::class.java)
+                        requireNotNull(getSystemService(android.app.ActivityManager::class.java))
                             .getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()?.reason
                     }.getOrNull() else null
                     reply.success(reason)
@@ -85,7 +85,7 @@ class MainActivity : FlutterActivity() {
                                 notifications = reply
                                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0x4550)
                             }
-                        } else reply.success(getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled())
+                        } else reply.success(getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() == true)
                     }
                     else -> reply.notImplemented()
                 }

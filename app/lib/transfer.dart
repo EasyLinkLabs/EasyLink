@@ -286,6 +286,7 @@ class Transfer extends ChangeNotifier {
 
   String? _lastConfirmedPeer;
   SendBatch? _batch;
+  static bool receivingParts = false;
   static String? resumeRoot;
   bool paused = false;
   final _resumable = <int>{};
@@ -493,6 +494,9 @@ class Transfer extends ChangeNotifier {
       fallback: fallback,
     );
     _incoming = null;
+    if (_receivingId != null) {
+      receivingParts = false;
+    }
     _receivingId = null;
     cancelling = false;
     _clearProgress();
@@ -809,6 +813,7 @@ class Transfer extends ChangeNotifier {
     });
     offer = null;
     if (ok == true && directory != null) {
+      receivingParts = true;
       _receivingId = current.id;
       _incoming = current;
       _clearProgress();
@@ -862,6 +867,9 @@ class Transfer extends ChangeNotifier {
     offer = null;
     _clearProgress();
     cancelling = false;
+    if (_receivingId != null) {
+      receivingParts = false;
+    }
     _receivingId = null;
   }
 

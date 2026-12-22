@@ -50,12 +50,12 @@ class ForegroundTasks {
   }
 
   static Future<void> _sync() async {
-    final epoch = ++_epoch;
     final mask = _media | (_files == null ? 0 : 1);
     final now = DateTime.now().millisecondsSinceEpoch;
     if (mask == _last && _media == 0 && mask != 0 && now - _updated < 1000) {
       return;
     }
+    final epoch = ++_epoch;
     _updated = now;
     _last = mask;
     final labels = [

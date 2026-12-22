@@ -1,5 +1,13 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "未完成接收 · {0} 个文件 · {1}": "Incomplete downloads \u00b7 {0} files \u00b7 {1}",
+  "等待重连。请用原设备重新选择原文件发送，再确认接收。缓存 24 小时后过期。":
+      "Waiting to reconnect. Resend the original files from the same device and approve again. Checkpoints expire after 24 hours.",
+  "删除续传缓存": "Delete checkpoints",
+  "删除续传缓存？": "Delete checkpoints?",
+  "未完成的文件将需要重新传输。已保存的文件不受影响。":
+      "Incomplete files will restart from the beginning. Saved files are unaffected.",
+  "清理失败，请稍后重试": "Could not clear checkpoints. Try again later.",
   "暂停": "Pause",
   "已复用 {0}": "Reused {0}",
   "继续发送": "Resume transfer",

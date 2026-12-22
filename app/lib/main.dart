@@ -1,3 +1,4 @@
+import 'checkpoints.dart';
 import 'background.dart';
 import 'diagnostics.dart';
 import 'dart:async';
@@ -38,6 +39,13 @@ Future<void> main(List<String> args) async {
   await initDiagnostics();
   if (journal != null) {
     Transfer.resumeRoot = '${journal!.root.parent.path}/checkpoints-v1';
+  }
+  if (Transfer.resumeRoot != null) {
+    try {
+      await inspectParts(Directory(Transfer.resumeRoot!));
+    } on FileSystemException {
+      /* Best effort on startup. */
+    }
   }
   ForegroundTasks.init();
   runApp(

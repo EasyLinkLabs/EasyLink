@@ -1,3 +1,4 @@
+import 'checkpoints.dart';
 import 'diagnostics.dart';
 import 'package:flutter/material.dart';
 
@@ -186,6 +187,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                     ),
                   const UpdateSettings(),
                   const DiagnosticsTile(),
+                  const CheckpointsTile(),
                   const Divider(height: 40),
                   Text(tr('文件传输身份'), style: title),
                   const SizedBox(height: 8),

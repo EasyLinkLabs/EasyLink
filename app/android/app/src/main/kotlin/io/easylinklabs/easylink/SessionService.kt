@@ -107,14 +107,14 @@ class SessionService : Service() {
         val mask = data["mask"] as? Int ?: 0
         if (mask == 0) return shutdown(this)
         try {
-            val manager = getSystemService(NotificationManager::class.java)
+            val manager = requireNotNull(getSystemService(NotificationManager::class.java))
             val builder = if (Build.VERSION.SDK_INT >= 26) {
                 manager.createNotificationChannel(NotificationChannel(CHANNEL, "EasyLink", NotificationManager.IMPORTANCE_LOW))
                 Notification.Builder(this, CHANNEL)
             } else Notification.Builder(this)
             if (mask and 6 != 0) {
                 check(manager.areNotificationsEnabled())
-                if (Build.VERSION.SDK_INT >= 26) check(manager.getNotificationChannel(CHANNEL).importance != NotificationManager.IMPORTANCE_NONE)
+                if (Build.VERSION.SDK_INT >= 26) check(requireNotNull(manager.getNotificationChannel(CHANNEL)).importance != NotificationManager.IMPORTANCE_NONE)
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             builder.setSmallIcon(android.R.drawable.stat_sys_upload)
@@ -138,9 +138,9 @@ class SessionService : Service() {
                 startForeground(ID, note, types)
             } else startForeground(ID, note)
             if (wake == null) {
-                wake = getSystemService(PowerManager::class.java)
+                wake = requireNotNull(getSystemService(PowerManager::class.java))
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EasyLink:active").apply { acquire() }
-                wifi = applicationContext.getSystemService(WifiManager::class.java)
+                wifi = requireNotNull(applicationContext.getSystemService(WifiManager::class.java))
                     .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "EasyLink:transfer").apply { acquire() }
             }
             finish(true)
