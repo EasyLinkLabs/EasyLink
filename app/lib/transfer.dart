@@ -286,6 +286,19 @@ class Transfer extends ChangeNotifier {
 
   String? _lastConfirmedPeer;
   SendBatch? _batch;
+  static String? resumeRoot;
+  bool paused = false;
+  final _resumable = <int>{};
+  bool get canPause => sending && !cancelling && _resumable.isNotEmpty;
+  int reusedBytes = 0;
+  void pauseTransfer() {
+    if (canPause && _job?.command({'action': 'pause'}) == true) {
+      cancelling = true;
+      status = tr('正在暂停…');
+      notifyListeners();
+    }
+  }
+
   SendBatch? retryBatch;
   TransferProgress? progress;
   String? status;
@@ -320,6 +333,9 @@ class Transfer extends ChangeNotifier {
       return;
     }
     _batch = SendBatch(peer, files, expiresAt);
+    paused = false;
+    _resumable.clear();
+    reusedBytes = 0;
     retryBatch = null;
     await _begin(_Mode.send, tr('正在检查文件…'), {
       'endpoint': peer.endpoint,
@@ -512,6 +528,11 @@ class Transfer extends ChangeNotifier {
   // Keep raw native errors, file paths and transport URLs out of notices.
   void _nativeFailure(Object? reason) {
     final text = reason.toString();
+    if (sending && text.contains('传输已暂停')) {
+      paused = true;
+      _failed(tr('已暂停。请在 24 小时内继续，接收方需要再次确认。'));
+      return;
+    }
     record(
       text.contains('超时')
           ? Signal.timeout
@@ -681,11 +702,15 @@ class Transfer extends ChangeNotifier {
       case 'waiting':
         _clearProgress();
         if (!cancelling) status = tr('等待 {0} 确认接收…', [_batch!.peer.alias]);
+      case 'resumable':
+        _resumable.add(e['index'] as int);
+        reusedBytes += e['bytes'] as int;
       case 'sending':
         if (cancelling) return;
         if (progress?.awaitingConfirmation == true) _clearProgress();
         status = tr('正在发送 {0}', [e['name']]);
       case 'sent':
+        _resumable.remove(e['index']);
         _batch!.acknowledge(e['index'] as int);
         if (_batch!.complete || progress?.awaitingConfirmation == true) {
           _clearProgress();
@@ -779,6 +804,8 @@ class Transfer extends ChangeNotifier {
       'action': directory == null ? 'reject' : 'accept',
       'id': current.id,
       'directory': ?directory,
+      if (directory != null) 'resumeRoot': ?resumeRoot,
+      if (directory != null) 'receiverPin': ?fingerprint,
     });
     offer = null;
     if (ok == true && directory != null) {

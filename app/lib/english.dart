@@ -1,5 +1,11 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "暂停": "Pause",
+  "已复用 {0}": "Reused {0}",
+  "继续发送": "Resume transfer",
+  "正在暂停…": "Pausing\u2026",
+  "已暂停。请在 24 小时内继续，接收方需要再次确认。":
+      "Paused. Resume within 24 hours and ask the receiver to approve again.",
   "后台共享已开启，可从通知栏停止。":
       "Background sharing is on. Stop it from the notification.",
   "电脑已同意。确认后将使用{0}，并向这台电脑发送实时内容。":

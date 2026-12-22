@@ -36,6 +36,9 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLanguage.instance.initialize();
   await initDiagnostics();
+  if (journal != null) {
+    Transfer.resumeRoot = '${journal!.root.parent.path}/checkpoints-v1';
+  }
   ForegroundTasks.init();
   runApp(
     EasyLinkApp(
@@ -548,6 +551,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _hiddenTx = null;
     _discovery = false;
+    if (Platform.isAndroid) {
+      await ForegroundTasks.permission();
+      if (!mounted || _locked) return;
+    }
     await _transfer.send(peer, files, expiresAt: expiresAt);
   }
 
@@ -600,6 +607,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (_accepting || offer != _receiver.offer) return;
     setState(() => _accepting = true);
     try {
+      if (Platform.isAndroid) {
+        await ForegroundTasks.permission();
+        if (!mounted || offer != _receiver.offer) return;
+      }
       await _receiver.accept();
     } finally {
       if (mounted) setState(() => _accepting = false);
@@ -840,6 +851,14 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           Wrap(
             spacing: 8,
             children: [
+              if (tx.sending && tx.reusedBytes > 0)
+                Text(tr('已复用 {0}', [sizeLabel(tx.reusedBytes)])),
+              if (tx.canPause)
+                TextButton.icon(
+                  onPressed: tx.pauseTransfer,
+                  icon: const Icon(Icons.pause),
+                  label: Text(tr('暂停')),
+                ),
               if (active)
                 TextButton.icon(
                   onPressed: tx.cancelling ? null : tx.cancelTransfer,
@@ -855,7 +874,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                           retry: batch.outstanding,
                         ),
                   icon: const Icon(Icons.refresh),
-                  label: Text(tr('重传未确认的 {0} 个文件', [batch.outstanding.length])),
+                  label: Text(
+                    tx.paused
+                        ? tr('继续发送')
+                        : tr('重传未确认的 {0} 个文件', [batch.outstanding.length]),
+                  ),
                 ),
               if (!_preview &&
                   batch != null &&
