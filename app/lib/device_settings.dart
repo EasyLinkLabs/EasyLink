@@ -1,3 +1,4 @@
+import 'diagnostics.dart';
 import 'package:flutter/material.dart';
 
 import 'language.dart';
@@ -184,6 +185,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                       onTap: widget.onGettingStarted,
                     ),
                   const UpdateSettings(),
+                  const DiagnosticsTile(),
                   const Divider(height: 40),
                   Text(tr('文件传输身份'), style: title),
                   const SizedBox(height: 8),

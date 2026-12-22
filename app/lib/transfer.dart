@@ -1,3 +1,4 @@
+import 'diagnostics.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -340,6 +341,13 @@ class Transfer extends ChangeNotifier {
   ]) async {
     if (_disposed || !available || _mode != null) return;
     _mode = mode;
+    record(
+      scanning
+          ? Signal.discovery
+          : sending
+          ? Signal.send
+          : Signal.listen,
+    );
     _clock
       ..reset()
       ..start();
@@ -490,6 +498,17 @@ class Transfer extends ChangeNotifier {
 
   // Keep raw native errors, file paths and transport URLs out of notices.
   void _nativeFailure(Object? reason) {
+    final text = reason.toString();
+    record(
+      text.contains('超时')
+          ? Signal.timeout
+          : text.contains('校验')
+          ? Signal.checksum
+          : text.contains('空间')
+          ? Signal.space
+          : Signal.failure,
+      [_clock.elapsedMilliseconds],
+    );
     if (scanning && _discovery != null) {
       // iOS multicast can fail immediately even when Bonjour is permitted.
       // Give DNS-SD the rest of the normal eight-second discovery window.
@@ -584,6 +603,14 @@ class Transfer extends ChangeNotifier {
 
   void _update(Event e) {
     switch (e['type']) {
+      case 'done' || 'finished' || 'sent':
+        record(Signal.complete, [_clock.elapsedMilliseconds]);
+      case 'offer':
+        record(Signal.offer, [_clock.elapsedMilliseconds]);
+      case 'error' || 'failed':
+        record(Signal.failure, [_clock.elapsedMilliseconds]);
+    }
+    switch (e['type']) {
       case 'listening':
         listeningPort = e['port'] as int;
         fingerprint = e['fingerprint'] as String;
@@ -621,6 +648,21 @@ class Transfer extends ChangeNotifier {
             }
           }
           progress = _meter.update(e, _clock.elapsed);
+          record(
+            progress!.phase == 'hash'
+                ? Signal.hashing
+                : sending
+                ? Signal.transferring
+                : Signal.receiving,
+            [
+              _clock.elapsedMilliseconds,
+              progress!.bytes,
+              progress!.total,
+              progress!.count,
+              progress!.bytesPerSecond?.round(),
+            ],
+            5,
+          );
           status = '${progress!.label} · ${progress!.name}';
         }
       case 'waiting':

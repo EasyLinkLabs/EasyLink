@@ -1,3 +1,4 @@
+import 'diagnostics.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -33,6 +34,7 @@ bool openMeetingSetup(List<String> args, {required bool windows}) =>
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLanguage.instance.initialize();
+  await initDiagnostics();
   runApp(
     EasyLinkApp(
       pickFiles: () => openFiles(),

@@ -1,3 +1,4 @@
+import 'diagnostics.dart';
 import 'dart:async';
 import 'dart:math' show sqrt;
 
@@ -463,6 +464,17 @@ class PreviewRtc {
           _videoTimeout?.cancel();
           _videoTimeout = Timer(const Duration(seconds: 6), onLost);
         }
+        record(Signal.rtc, [
+          sample.width,
+          sample.height,
+          sample.fps,
+          sample.rttMs,
+          reports.fold<int>(
+            0,
+            (n, r) =>
+                n + (int.tryParse(r.values['packetsLost'].toString()) ?? 0),
+          ),
+        ], 10);
         stats = sample;
         onChange();
         final sender = _senders['video'];

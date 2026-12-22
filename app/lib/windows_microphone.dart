@@ -1,3 +1,4 @@
+import 'diagnostics.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -99,6 +100,7 @@ class WindowsMicrophone extends ChangeNotifier {
 
   void _set(MicrophonePhase next) {
     phase = next;
+    record(Signal.microphone, [phase.index], 1);
     if (!_disposed) notifyListeners();
   }
 

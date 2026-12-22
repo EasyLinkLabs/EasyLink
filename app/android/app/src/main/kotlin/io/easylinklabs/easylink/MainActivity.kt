@@ -55,7 +55,13 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger, "io.easylinklabs.easylink/settings"
         ).also { bridge ->
             bridge.setMethodCallHandler { call, reply ->
-                if (call.method != "open") {
+                if (call.method == "lastExit") {
+                    val reason = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
+                        getSystemService(android.app.ActivityManager::class.java)
+                            .getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()?.reason
+                    }.getOrNull() else null
+                    reply.success(reason)
+                } else if (call.method != "open") {
                     reply.notImplemented()
                 } else try {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

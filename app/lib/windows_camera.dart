@@ -1,3 +1,4 @@
+import 'diagnostics.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -147,6 +148,7 @@ class WindowsCamera extends ChangeNotifier {
 
   void _set(CameraPhase value) {
     phase = value;
+    record(Signal.camera, [phase.index], 1);
     if (!_disposed) notifyListeners();
   }
 

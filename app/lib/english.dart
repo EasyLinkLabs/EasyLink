@@ -1,5 +1,17 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "诊断与反馈": "Diagnostics",
+  "诊断日志不可用": "Diagnostics unavailable",
+  "仅保存在本机，最多 7 天。导出包含版本、时间、错误类别和性能数据，不含文件名、设备名和地址。":
+      "Stored locally for up to 7 days. Reports contain versions, times, error categories and metrics. File names, device names and addresses are excluded.",
+  "上次进程退出 · {0}": "Last exit \u00b7 {0}",
+  "系统内存不足": "Low memory",
+  "应用崩溃": "App crash",
+  "应用无响应": "Not responding",
+  "用户请求停止": "User requested stop",
+  "原因未知": "Unknown",
+  "清空日志": "Clear logs",
+  "导出诊断日志": "Export report",
   "已打开安装程序，请按系统提示确认。":
       "Installer opened. Follow the system prompts to confirm.",
   "未获得安装权限。可以重试，或选择仅保存安装包。":

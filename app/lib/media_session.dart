@@ -1,3 +1,4 @@
+import 'diagnostics.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -493,6 +494,7 @@ class PreviewSession extends ChangeNotifier {
   }
 
   void _release() {
+    record(Signal.mediaStopped);
     phase = PreviewPhase.ended;
     _timeout?.cancel();
     _silence?.cancel();
