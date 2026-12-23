@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.4 ]]; then
+          if [[ "$APP_VERSION" == 0.11.5 ]]; then
+            changes="**本轮更新**　电脑端启动窗口居中，发送页支持拖入或点击选取文件，设置页隐藏滚动条。稳定本机核验码弹窗尺寸，摄像头和麦克风设置改为居中弹窗。"
+            news="Centered desktop launch window, one drop zone for sending files, hidden Settings scrollbar, stable verification dialog and centered camera and microphone settings."
+          elif [[ "$APP_VERSION" == 0.11.4 ]]; then
             changes="**本轮更新**　摄像头和麦克风统一连接流程。点击电脑或扫码直接请求共享，连接进度在同一页面显示。安卓后台共享可在右上角设置。"
             news="Camera and microphone use one connection screen. Tap a computer or scan to request sharing. Android background sharing is available in media settings."
           elif [[ "$APP_VERSION" == 0.11.3 ]]; then

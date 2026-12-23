@@ -136,6 +136,58 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'Desktop has one drop area that opens the file picker',
+    (tester) async {
+      await start(tester, const Size(1180, 840));
+      await tap(tester, '发送');
+      expect(find.text('媒体'), findsNothing);
+      await tap(tester, '将文件拖到这里，或点击选择文件');
+      expect(find.textContaining('照片.png'), findsWidgets);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+    }),
+  );
+
+  for (final size in [const Size(320, 560), const Size(1180, 840)]) {
+    testWidgets(
+      'Settings dialogs stay centered and verification is stable at $size',
+      (tester) async {
+        await start(tester, size);
+        await tap(tester, '设置');
+        await tap(tester, '本机核验码');
+        final box = find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(Material),
+            )
+            .first;
+        final old = tester.getRect(box);
+        await tap(tester, '查看完整指纹');
+        expect(find.byType(PinText), findsOneWidget);
+        expect(tester.getRect(box), old);
+        await tap(tester, '关闭');
+        for (final title in ['摄像头设置', '麦克风设置']) {
+          await tap(tester, title);
+          expect(find.byType(BottomSheet), findsNothing);
+          expect(find.byType(Dialog), findsOneWidget);
+          final panel = find
+              .descendant(
+                of: find.byType(Dialog),
+                matching: find.byType(Material),
+              )
+              .first;
+          expect(tester.getCenter(panel), size.center(Offset.zero));
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('Long batch scrolls independently of the receive actions', (
     tester,
   ) async {

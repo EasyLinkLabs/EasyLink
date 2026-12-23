@@ -1,5 +1,6 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "将文件拖到这里，或点击选择文件": "Drop files here or click to choose files",
   "在手机右上角设置共享选项。点击电脑或扫码发起请求，核对配对码后在电脑点「允许」。":
       "Adjust sharing settings at the top right. Tap a computer or scan to request sharing. Verify the code and allow on the computer.",
   "点击电脑或扫码请求共享{0}": "Tap a computer or scan to request sharing: {0}",

@@ -27,5 +27,10 @@ class MainFlutterWindow: NSWindow {
       reply(true)
     }
     super.awakeFromNib()
+    if let area = (screen ?? NSScreen.main)?.visibleFrame {
+      let size = NSSize(width: min(frame.width, area.width), height: min(frame.height, area.height))
+      setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
+                      width: size.width, height: size.height), display: false)
+    }
   }
 }

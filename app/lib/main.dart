@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart'
-    show LicenseRegistry, LicenseEntryWithLineBreaks;
+    show LicenseRegistry, LicenseEntryWithLineBreaks, defaultTargetPlatform;
 import 'package:flutter/services.dart' show rootBundle;
 import 'sky.dart';
 import 'v2.dart';
@@ -394,32 +394,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           ? _share.pickAndroid(media: media)
           : Platform.isIOS
           ? _share.pickOnIOS(context, widget.pickFiles, media: media)
-          : media
-          ? openFiles(
-              acceptedTypeGroups: [
-                XTypeGroup(
-                  label: tr('媒体'),
-                  extensions: const [
-                    'png',
-                    'jpg',
-                    'jpeg',
-                    'heic',
-                    'webp',
-                    'gif',
-                    'mp4',
-                    'mkv',
-                    'webm',
-                    'mov',
-                    'avi',
-                    'm4v',
-                  ],
-                  uniformTypeIdentifiers: const [
-                    'public.image',
-                    'public.movie',
-                  ],
-                ),
-              ],
-            )
           : widget.pickFiles());
       if (mounted) await _addFiles(selected);
     } on Exception {
@@ -956,7 +930,15 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                if (!media) _page == 4 ? _preferences() : _filesBody(context),
+                if (!media)
+                  _page == 4
+                      ? ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(
+                            context,
+                          ).copyWith(scrollbars: false),
+                          child: _preferences(),
+                        )
+                      : _filesBody(context),
               ],
             ),
           ),
@@ -1043,9 +1025,47 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     );
   }
 
+  bool get _desktopPicker =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
   Widget _sources({bool choosing = false}) {
     final c = Theme.of(context).colorScheme;
     final mobile = MediaQuery.sizeOf(context).width <= 760;
+    if (_desktopPicker) {
+      return FilledButton(
+        onPressed: _locked ? null : () => _pick(),
+        onLongPress: _locked ? null : _folder,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(156),
+          padding: const EdgeInsets.all(24),
+          foregroundColor: c.primary,
+          backgroundColor: _hover ? c.primaryContainer : c.surfaceContainerLow,
+          side: BorderSide(
+            color: _hover ? c.primary : c.outlineVariant,
+            width: _hover ? 2 : 1,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _hover ? Icons.file_download_outlined : Icons.upload_file_rounded,
+              size: 36,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _hover ? tr('松开鼠标添加文件') : tr('将文件拖到这里，或点击选择文件'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
+    }
     Widget tile(bool photos) {
       final color = photos
           ? (c.brightness == Brightness.light
@@ -1054,9 +1074,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           : c.primary;
       return Expanded(
         child: FilledButton(
-          onLongPress: !photos && _desktop && !choosing && !_locked
-              ? _folder
-              : null,
           onPressed: _locked
               ? null
               : () {
@@ -1095,18 +1112,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       );
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        border: _hover ? Border.all(color: c.primary, width: 3) : null,
-      ),
-      child: Row(
-        children: [tile(false), const SizedBox(width: 14), tile(true)],
-      ),
-    );
+    return Row(children: [tile(false), const SizedBox(width: 14), tile(true)]);
   }
 
   Future<void> _chooseSource() async {
+    if (_desktopPicker) return _pick();
     final media = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -1545,42 +1555,53 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         title: Text(tr('本机核验码')),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(tr('文件传输身份'), style: Theme.of(ctx).textTheme.titleSmall),
-            const SizedBox(height: 10),
-            if (pin == null)
-              Text(tr('当前使用临时身份'))
-            else ...[
-              SelectableText(
-                shortCode(pin),
-                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                  color: Theme.of(ctx).colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text(tr('查看完整指纹')),
-                children: [PinText(pin)],
-              ),
-            ],
-            if (supportsMediaPreview) ...[
-              const SizedBox(height: 16),
-              Text(tr('本次音视频配对码'), style: Theme.of(ctx).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              ValueListenableBuilder<String?>(
-                valueListenable: _pairingCode,
-                builder: (_, code, _) => code == null
-                    ? Text(tr('连接时生成，断开后失效'))
-                    : SelectableText(code),
-              ),
-            ],
-          ],
+        content: SizedBox(
+          width: 400,
+          height: 310,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(tr('文件传输身份'), style: Theme.of(ctx).textTheme.titleSmall),
+                const SizedBox(height: 10),
+                if (pin == null)
+                  Text(tr('当前使用临时身份'))
+                else ...[
+                  SelectableText(
+                    shortCode(pin),
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                      color: Theme.of(ctx).colorScheme.primary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  ExpansionTile(
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    tilePadding: EdgeInsets.zero,
+                    title: Text(tr('查看完整指纹')),
+                    children: [PinText(pin)],
+                  ),
+                ],
+                if (supportsMediaPreview) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    tr('本次音视频配对码'),
+                    style: Theme.of(ctx).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  ValueListenableBuilder<String?>(
+                    valueListenable: _pairingCode,
+                    builder: (_, code, _) => code == null
+                        ? Text(tr('连接时生成，断开后失效'))
+                        : SelectableText(code),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
         actions: [
           TextButton(

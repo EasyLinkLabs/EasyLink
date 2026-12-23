@@ -492,16 +492,14 @@ Future<void> mediaOptions(
   var output = video ? p.videoOutput : p.audioOutput;
   var both = p.withMic;
   var background = p.backgroundMedia;
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showDialog<bool>(
     context: context,
-    showDragHandle: true,
-    useSafeArea: true,
-    isScrollControlled: true,
-    constraints: const BoxConstraints(maxWidth: 500),
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, update) => SafeArea(
+      builder: (ctx, update) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        constraints: const BoxConstraints(maxWidth: 460),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
+          padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
