@@ -1,5 +1,44 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "会议设备尚未就绪，可先在易连中预览。":
+      "Meeting devices are not ready. You can still preview in EasyLink.",
+  "请求共享{0}": "Request to share {0}",
+  "核对配对码后允许。已就绪的会议设备会自动开启。":
+      "Check the codes before allowing. Ready meeting devices will turn on automatically.",
+  "仅在易连中预览": "Preview in EasyLink only",
+  "以后自动接受此手机的{0}": "Automatically accept {0} from this phone next time",
+  "允许": "Allow",
+  "无法保存自动接受设置": "Could not save automatic approval settings",
+  "请在会议软件中选择 {0}": "Select {0} in your meeting app",
+  "会议设备": "Meeting devices",
+  "允许附近手机发现此电脑": "Let nearby phones find this computer",
+  "自动接受": "Automatic approvals",
+  "附近发现已关闭": "Discovery is off",
+  "等待手机连接": "Waiting for a phone",
+  "设置虚拟摄像头": "Set up virtual camera",
+  "设置虚拟麦克风": "Set up virtual microphone",
+  "请连接同一网络，在电脑上打开易连并允许附近发现。":
+      "Join the same network. Open EasyLink on the computer and enable discovery.",
+  "等待电脑允许": "Waiting for computer approval",
+  "等待手机开始共享": "Waiting for phone to share",
+  "核对配对码后开始共享": "Check the pairing codes before sharing",
+  "允许这台电脑的应用使用{0}": "Allow apps on this computer to use {0}",
+  "开始共享": "Start sharing",
+  "下次点此电脑直接共享": "Tap this computer to share directly next time",
+  "更多选项": "More options",
+  "用作会议设备": "Use in meeting apps",
+  "同时共享麦克风": "Also share microphone",
+  "同时共享摄像头": "Also share camera",
+  "消除回声": "Echo cancellation",
+  "自动调节音量": "Automatic volume",
+  "停止输出": "Stop output",
+  "开启输出": "Start output",
+  "共享后可用于这台电脑的会议应用":
+      "Sharing makes this available to meeting apps on the computer",
+  "请在手机上开启共享": "Start sharing on your phone",
+  "停止共享{0}": "Stop sharing {0}",
+  "全部断开": "Disconnect all",
+
   "核对设备指纹": "Verify fingerprint",
   "{0} 个文件 · {1}": "{0} files \u00b7 {1}",
   "仅重传未确认的文件，可能产生副本。": "Retrying unconfirmed files may create duplicates.",
@@ -55,8 +94,8 @@ const englishMessages = <String, String>{
       "Use the scan icon next to Nearby devices. To scan a computer, open Receive \u2192 Cannot find devices? \u2192 Scan to receive.",
   "电脑接收时点「二维码」。发给手机时，选好文件后点「附近设备」旁的扫码图标。":
       "Tap QR code in Receive. To send to a phone, select files and tap the QR icon next to Nearby devices.",
-  "两端进入「摄像头」或「麦克风」。电脑点「允许手机配对」，手机点附近电脑或扫码。":
-      "Open Camera or Microphone on both devices. Allow pairing on the computer, then tap the computer or scan its code.",
+  "电脑打开易连。手机进入「摄像头」或「麦克风」，点附近电脑或扫码。":
+      "Open EasyLink on the computer. On the phone, open Camera or Microphone and tap the computer or scan its code.",
   "手机发送时，点附近设备旁的扫码图标，扫描接收方的二维码。电脑发送时，点同一位置的图标，手机点「接收 → 二维码 → 扫码收文件」。":
       "Tap the QR icon beside Nearby devices. If sending from a computer, scan its code via Receive \u2192 Cannot find devices? \u2192 Scan to receive.",
   "查看传输进度": "View progress",
@@ -211,8 +250,8 @@ const englishMessages = <String, String>{
   "卸载组件？": "Uninstall camera?",
   "更新或修复摄像头？": "Update or repair camera?",
   "安装虚拟摄像头？": "Install virtual camera?",
-  "{0}Windows 会请求管理员权限，为这台电脑上的所有用户安装 EasyLink Camera。\n\n组件未签名。请核对来源，若系统拦截请取消，不要关闭安全保护。安装后仍需手机授权和电脑手动开启。":
-      "{0}Windows will ask for administrator approval to install EasyLink Camera for all users.\n\nThis component is unsigned. Verify its source. If blocked, cancel and keep security protections on. You still need to grant access on your phone and enable output on your PC.",
+  "{0}Windows 会请求管理员权限，为这台电脑上的所有用户安装 EasyLink Camera。\n\n组件未签名。请核对来源，若系统拦截请取消，不要关闭安全保护。连接获准后会自动开启输出。":
+      "{0}Windows will ask for administrator approval to install EasyLink Camera for all users.\n\nThis component is unsigned. Verify its source. If blocked, cancel and keep security protections on. Approved sessions start output automatically.",
   "请先让其他用户停止使用摄像头并退出会议软件。Windows 会请求管理员权限，从整台电脑移除 EasyLink Camera。传文件和预览不受影响。":
       "Ask other users to stop using the camera and close meeting apps first. Windows will ask for administrator approval to remove EasyLink Camera for all users. Transfers and previews will still work.",
   "取消": "Cancel",
@@ -355,10 +394,10 @@ const englishMessages = <String, String>{
   "用安卓手机当摄像头或麦克风": "Use Android as a camera or microphone",
   "两端进入「音视频预览」。电脑点「允许手机配对」，手机点「查找电脑」。只用麦克风可以跳过扫码。":
       "Open Preview on both devices. Click Allow pairing on the computer and Find computers on Android. Audio only does not require scanning.",
-  "核对配对码，手机选择要共享的内容，点「提交预览请求」。电脑允许后，手机确认开始共享。手机保持前台，结束时点「停止共享」。":
-      "Compare pairing codes. Choose what to share and tap Request preview. After the computer accepts, start sharing on the phone. Keep the app open and tap Stop sharing to finish.",
-  "只在易连里预览或试听无需安装组件。如需开会，手机配对时还要勾选对应的「允许用作电脑…」，再在电脑开启虚拟设备。":
-      "Preview needs no extra software. For meetings, grant camera or microphone output during pairing and start the virtual device on the computer.",
+  "手机点「开始共享」，核对配对码后在电脑点「允许」。长按电脑头像可重新选择共享选项。":
+      "Tap Start sharing. Match the codes and allow on the computer. Long press the computer avatar to change sharing options.",
+  "在电脑「设置 → 会议设备」安装组件或取消自动接受。只想预览时，在手机「更多选项」关闭「用作会议设备」。":
+      "Manage components and approvals in Settings → Meeting devices. For preview only, turn off Use in meeting apps in More options.",
   "用 iPhone 在 Mac 上开会": "Use iPhone with Mac for meetings",
   "易连的 iPhone 版支持文件互传。兼容的 Mac 可使用苹果「连续互通相机」。两端登录同一 Apple 账户，开启无线局域网和蓝牙，锁定并固定好 iPhone，在会议软件中选择它。":
       "EasyLink on iPhone transfers files. For Continuity Camera, use the same Apple Account on both devices, enable Wi-Fi and Bluetooth, lock and mount your iPhone and select it in the meeting app.",
@@ -369,43 +408,45 @@ const englishMessages = <String, String>{
       "Save important inbox files outside the app and open the backups to verify them. Try updating in place. If signatures conflict, never uninstall or clear data while the only copy is in the app.",
   "删除应用会丢失应用内数据。先将重要收件另存到易连以外的位置，确认备份能打开。测试包需要开发者签名后安装。":
       "Deleting the app removes its data. Save important files elsewhere and check the copies first. Test builds need developer signing.",
-  "退出会议软件。移除摄像头请在「音视频预览」中点「卸载组件」。用 VB-CABLE 的安装程序移除它。在 Windows 的「已安装的应用」卸载易连会保留这两个组件。":
-      "Quit meeting apps. Uninstall the camera in Preview and use the VB-CABLE installer to remove the audio device. Removing EasyLink in Windows leaves both components installed.",
-  "退出会议软件。如果曾启用相机扩展，先在「音视频预览」中停用。单独安装的麦克风组件请按安装说明移除，再退出易连。":
-      "Quit meeting apps. Disable the camera extension in Preview. Follow the separate microphone removal instructions, then quit EasyLink.",
+  "退出会议软件。移除摄像头请在「设置 → 会议设备」中点「卸载组件」。用 VB-CABLE 的安装程序移除它。在 Windows 的「已安装的应用」卸载易连会保留这两个组件。":
+      "Quit meeting apps. Uninstall the camera in Settings → Meeting devices and use the VB-CABLE installer to remove the audio device. Removing EasyLink in Windows leaves both components installed.",
+  "退出会议软件。如果曾启用相机扩展，先在「设置 → 会议设备」中停用。单独安装的麦克风组件请按安装说明移除，再退出易连。":
+      "Quit meeting apps. Disable the camera extension in Settings → Meeting devices. Follow the separate microphone removal instructions, then quit EasyLink.",
   "请先备份需要保留的文件。": "Back up files you want to keep.",
   "虚拟摄像头需要 Windows 11 x64 和媒体功能包。":
       "Virtual camera requires Windows 11 x64 and the Media Feature Pack.",
   "摄像头组件已安装。开会时选择 EasyLink Camera。":
       "Camera installed. Select EasyLink Camera in meetings.",
-  "摄像头组件不完整。先退出会议软件，再到「音视频预览」点「更新或修复」。":
-      "Camera installation incomplete. Close meeting apps and select Update or repair in Preview.",
-  "摄像头组件未安装。在「音视频预览」点「安装虚拟摄像头」，需管理员确认。":
-      "Camera missing. Choose Install virtual camera in Preview. Administrator approval required.",
+  "摄像头组件不完整。先退出会议软件，再到「设置 → 会议设备」点「更新或修复」。":
+      "Camera installation incomplete. Close meeting apps and select Update or repair in Settings → Meeting devices.",
+  "摄像头组件未安装。在「设置 → 会议设备」点「安装虚拟摄像头」，需管理员确认。":
+      "Camera missing. Choose Install virtual camera in Settings → Meeting devices. Administrator approval required.",
   "找不到可信的摄像头安装包。请从官网安装完整的 Windows 版易连。":
       "Trusted camera installer missing. Install the full Windows app from our website.",
   "已检测到 VB-CABLE。会议麦克风选 CABLE Output，扬声器选耳机。":
       "VB-CABLE detected. Select CABLE Output for the meeting microphone and headphones for playback.",
-  "需要 VB-CABLE 标准版。在「音视频预览 → 会议设备设置」中点「安装虚拟麦克风」，需管理员确认。":
-      "Standard VB-CABLE required. In Preview → Meeting devices, choose Install virtual microphone. Administrator approval required.",
+  "需要 VB-CABLE 标准版。在「设置 → 会议设备」中点「安装虚拟麦克风」，需管理员确认。":
+      "Standard VB-CABLE required. In Settings → Meeting devices, choose Install virtual microphone. Administrator approval required.",
   "请将默认输出和默认通信输出改为耳机或扬声器，避免电脑声音传入会议。":
       "Set default playback and communications playback to headphones or speakers to keep desktop audio out of meetings.",
   "虚拟麦克风需要 Windows 11 x64。": "Virtual microphone requires Windows 11 x64.",
-  "麦克风组件暂不可用。请在「音视频预览 → 虚拟麦克风」查看原因并重新检测。":
-      "Microphone unavailable. Open Preview → Virtual microphone for details and check again.",
-  "{0} 已安装。请在「音视频预览」检查能否启用。": "{0} installed. Check availability in Preview.",
+  "麦克风组件暂不可用。请在「设置 → 会议设备」查看原因并重新检测。":
+      "Microphone unavailable. Open Settings → Meeting devices for details and check again.",
+  "{0} 已安装。请在「设置 → 会议设备」检查能否启用。":
+      "{0} installed. Check availability in Settings → Meeting devices.",
   "{0} 缺少 macOS 要求的签名或授权。可继续在易连内预览或试听。":
       "{0} lacks the required macOS signature or entitlement. In-app preview remains available.",
-  "请在「音视频预览」中点「启用相机扩展」。": "Choose Enable camera extension in Preview.",
+  "请在「设置 → 会议设备」中点「启用相机扩展」。":
+      "Choose Enable camera extension in Settings → Meeting devices.",
   "需单独安装已签名的 EasyLink Microphone 组件。":
       "Install the signed EasyLink Microphone component separately.",
   "请在系统设置中批准 {0}。": "Approve {0} in System Settings.",
   "请先保存工作，再重启 Mac 完成 {0} 更改。":
       "Save your work and restart your Mac to finish updating {0}.",
   "{0} 需要 macOS 13 或更高版本。": "{0} requires macOS 13 or later.",
-  "请在「音视频预览」重新检查 {0}。": "Check {0} again in Preview.",
-  "无法读取{0}组件状态。请在「音视频预览」中重新检查。":
-      "Cannot read {0} status. Check again in Preview.",
+  "请在「设置 → 会议设备」重新检查 {0}。": "Check {0} again in Settings → Meeting devices.",
+  "无法读取{0}组件状态。请在「设置 → 会议设备」中重新检查。":
+      "Cannot read {0} status. Check again in Settings → Meeting devices.",
   "摄像头": "Camera",
   "麦克风": "Microphone",
   "正在检查…": "Checking…",
@@ -524,8 +565,8 @@ const englishMessages = <String, String>{
   "查看 Apple 官方指南": "Apple guide",
   "启用相机扩展？": "Enable camera extension?",
   "停用相机扩展？": "Disable camera extension?",
-  "macOS 可能要求你在系统设置中批准 EasyLink Camera。启用扩展不会传输画面，每次连接仍需手机授权和你手动开启。":
-      "macOS may ask you to approve EasyLink Camera in System Settings. Enabling the extension sends no video. Each session still requires phone permission and manual activation.",
+  "macOS 可能要求你在系统设置中批准 EasyLink Camera。启用扩展不会传输画面，共享获准后会自动开启输出。":
+      "macOS may ask you to approve EasyLink Camera in System Settings. Enabling the extension sends no video. Approved sessions start output automatically.",
   "停用后，会议软件将无法选择 EasyLink Camera。请先关闭正在使用它的应用。":
       "Close apps using EasyLink Camera first. It will disappear from meeting apps.",
   "继续启用": "Enable",

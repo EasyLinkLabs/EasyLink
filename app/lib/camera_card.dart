@@ -38,7 +38,7 @@ class CameraCard extends StatelessWidget {
         content: Text(
           install
               ? tr(
-                  '{0}Windows 会请求管理员权限，为这台电脑上的所有用户安装 EasyLink Camera。\n\n组件未签名。请核对来源，若系统拦截请取消，不要关闭安全保护。安装后仍需手机授权和电脑手动开启。',
+                  '{0}Windows 会请求管理员权限，为这台电脑上的所有用户安装 EasyLink Camera。\n\n组件未签名。请核对来源，若系统拦截请取消，不要关闭安全保护。连接获准后会自动开启输出。',
                   [repair ? tr('请先关闭虚拟摄像头和会议软件。') : tr('只传文件或看预览可以取消。')],
                 )
               : tr(

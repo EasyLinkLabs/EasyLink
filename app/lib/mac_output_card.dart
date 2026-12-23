@@ -70,7 +70,7 @@ class MacOutputCard extends StatelessWidget {
         content: Text(
           enable
               ? tr(
-                  'macOS 可能要求你在系统设置中批准 EasyLink Camera。启用扩展不会传输画面，每次连接仍需手机授权和你手动开启。',
+                  'macOS 可能要求你在系统设置中批准 EasyLink Camera。启用扩展不会传输画面，共享获准后会自动开启输出。',
                 )
               : tr('停用后，会议软件将无法选择 EasyLink Camera。请先关闭正在使用它的应用。'),
         ),

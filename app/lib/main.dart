@@ -232,7 +232,12 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         !_locked &&
         _files.isEmpty &&
         _receiver.offer == null) {
-      _select(Section.preview);
+      setState(() {
+        _page = 4;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _mediaKey.currentState?.openDevices();
+      });
       return;
     }
     if (_page == 1 && _receiver.available && !_receiver.receiving) {
@@ -827,8 +832,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         _notify(tr('此平台暂不支持音视频共享'));
         return;
       }
-      if (_preview &&
+      if (!_desktop &&
+          _preview &&
           _mediaKey.currentState?.engaged == true &&
+          _mediaKey.currentState?.canAdd != true &&
           (_videoPreset == false ? 3 : 2) != i) {
         _notify(tr('请先断开当前连接'));
         return;
@@ -846,6 +853,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       }
       return;
     }
+    if (!_desktop) _mediaKey.currentState?.leaveTab();
     if (i != 1 && _receiver.receiving && !_receiver.downloading) {
       _toggle?.call(false);
     }
@@ -893,19 +901,41 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             collapseProgress: focus == null ? null : _collapse,
             page: _page,
             select: _go,
-            activeMedia: _preview ? (_videoPreset == false ? 3 : 2) : null,
+            activeMedia:
+                _preview &&
+                    (!_desktop || _mediaKey.currentState?.engaged == true)
+                ? (_videoPreset == false ? 3 : 2)
+                : null,
             receiving: _receiver.receiving,
             request: _receiver.offer != null,
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (_preview)
+                if (_preview ||
+                    ((_desktop || widget.meetingSetup) && _profile.ready))
                   Offstage(
                     offstage: !media,
                     child: TickerMode(
                       enabled: media,
                       child: MediaPreviewPage(
                         key: _mediaKey,
+                        onEnded: () {
+                          if (mounted) {
+                            setState(() {
+                              _preview = _page == 2 || _page == 3;
+                            });
+                          }
+                        },
+                        onSource: (camera) {
+                          if (!mounted) return;
+                          setState(() {
+                            _videoPreset = camera;
+                            _preview = true;
+                            if (_page == 2 || _page == 3) {
+                              _page = camera ? 2 : 3;
+                            }
+                          });
+                        },
                         embedded: true,
                         alias: _transfer.alias,
                         phone: Platform.isAndroid,
@@ -1680,6 +1710,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     },
             ),
             group(tr('设备')),
+            if (_desktop)
+              row(tr('会议设备'), () => _mediaKey.currentState?.openDevices()),
             row(tr('可信设备'), _settings, value: '${_profile.trusted.length}'),
             for (final video in [true, false])
               row(

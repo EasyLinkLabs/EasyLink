@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
 import 'native_job.dart';
+import 'media_access.dart';
 
 const _protocol = 'EasyLink/media/1';
 const _discoveryPort = 53491;
@@ -97,6 +98,7 @@ class MediaHost {
   final ServerSocket _server;
   final String _alias;
   final String _pin;
+  bool persistentMedia = false;
   final SecurityContext _context;
   final String qrText;
   final DateTime expiresAt;
@@ -109,6 +111,7 @@ class MediaHost {
   static Future<MediaHost> create({
     required String alias,
     NativeCore? core,
+    bool persistent = false,
   }) async {
     _name(alias);
     final hosts = (await NetworkInterface.list(type: InternetAddressType.IPv4))
@@ -119,7 +122,10 @@ class MediaHost {
         .take(6)
         .toList();
     if (hosts.isEmpty) throw SocketException(tr('请连接局域网'));
-    final identity = await temporaryIdentity(core ?? NativeCore.load()!);
+    final native = core ?? NativeCore.load()!;
+    final identity = persistent
+        ? await MediaAccess.identity(native)
+        : await temporaryIdentity(native);
     final tls = SecurityContext(withTrustedRoots: false)
       ..useCertificateChainBytes(utf8.encode(identity['certificate'] as String))
       ..usePrivateKeyBytes(utf8.encode(identity['key'] as String));
@@ -139,6 +145,7 @@ class MediaHost {
       'expiry': expiry.millisecondsSinceEpoch,
     });
     final host = MediaHost._(server, alias, pin, tls, qrText, expiry);
+    host.persistentMedia = persistent;
     host._timer = Timer(const Duration(minutes: 2), host.close);
     server.listen(host._incoming, onError: (_) => host.close());
     try {
@@ -198,10 +205,20 @@ class MediaHost {
           !RegExp(r'^\d{4}$').hasMatch(code)) {
         return;
       }
-      await _write(tls, {'protocol': _protocol, 'alias': _alias});
+      await _write(tls, {
+        'protocol': _protocol,
+        'alias': _alias,
+        'extra': persistentMedia,
+      });
       if (_closed || !DateTime.now().isBefore(expiresAt)) return;
       _pending.remove(socket);
-      _result.complete(MediaSignal._(tls, iter, name, _code(_pin, code)));
+      final token = hello['mediaKey'];
+      final signal = MediaSignal._(tls, iter, name, _code(_pin, code));
+      if (token is String && RegExp(r'^[A-Za-z0-9_-]{43}=$').hasMatch(token)) {
+        signal.peerId = MediaAccess.digest(token);
+        signal.supportsExtra = persistentMedia && hello["extra"] == true;
+      }
+      _result.complete(signal);
       handedOff = true;
       await close();
     } catch (_) {
@@ -360,6 +377,16 @@ class MediaSignal {
   final StreamIterator<Event> _iterator;
   final String remoteAlias;
   final String checkCode;
+  String? peerId;
+  bool knownHost = false;
+  bool supportsExtra = false;
+  String? _secret, _scope;
+  Future<void> remember(bool direct) async {
+    if (_secret != null && peerId != null && _scope != null) {
+      await MediaAccess.remember(peerId!, _scope!, _secret!, direct);
+    }
+  }
+
   bool _closed = false;
   late final Stream<Event> messages = _read();
 
@@ -376,8 +403,13 @@ class MediaSignal {
   static Future<MediaSignal> connect(
     String qrText, {
     required String alias,
+    String? scope,
   }) async {
     final target = _parse(qrText);
+    final saved = scope == null
+        ? null
+        : await MediaAccess.phoneKey(target.pin, scope);
+    final secret = saved?.secret;
     final phone = Random.secure().nextInt(10000).toString().padLeft(4, '0');
     bool pinned(X509Certificate cert) =>
         sha256.convert(cert.der).toString().toUpperCase() == target.pin;
@@ -398,6 +430,8 @@ class MediaSignal {
           'protocol': _protocol,
           'alias': _name(alias),
           'confirm': phone,
+          'mediaKey': ?secret,
+          'extra': scope != null,
         });
         final it = StreamIterator(_readFrames(tls));
         final reply = await _next(it);
@@ -406,7 +440,12 @@ class MediaSignal {
             target.expiry <= DateTime.now().millisecondsSinceEpoch) {
           throw const FormatException();
         }
-        return MediaSignal._(tls, it, target.name, _code(target.pin, phone));
+        return MediaSignal._(tls, it, target.name, _code(target.pin, phone))
+          ..peerId = target.pin
+          .._scope = scope
+          ..supportsExtra = reply["extra"] == true
+          ..knownHost = saved?.direct == true
+          .._secret = secret;
       } catch (_) {
         tls?.destroy();
       }

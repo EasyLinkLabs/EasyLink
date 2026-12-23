@@ -43,12 +43,14 @@ If a device is missing, allow local network access and check the firewall on you
 
 ## Use your Android phone in a meeting
 
-Open **Preview** on the computer, allow pairing and select the computer on the phone. Compare the pairing codes before accepting. Choose what to share and keep the phone in the foreground. Previewing the picture or listening in EasyLink requires no virtual devices.
+Open EasyLink on your computer. On Android, select **Camera** or **Microphone**, tap the nearby computer and choose **Start sharing**. Compare both codes and allow on the computer. To add the other source, open its tab on the phone and request it separately. Ending the original session disconnects both.
 
-For meeting apps on **Windows 11 x64**, open **Preview → Meeting devices** before pairing and install only the components you need.
+For one-tap reconnection, enable the shortcut on your phone and automatic approval on the computer for that source. Long-press a computer to change the phone choice. Manage discovery, approvals and components under **Settings → Meeting devices** on the computer. File transfer trust is separate. For preview only, disable **Use in meeting apps** under **More options** before sharing.
 
-- **Camera** — Install the camera component, authorize camera use on the phone, enable the virtual camera on the computer and select **EasyLink Camera** in the meeting app. Other apps with camera permission can access the feed while it is active.
-- **Microphone** — Install the standard [VB-CABLE](https://vb-audio.com/Cable/) from VB-Audio and restart Windows. Keep your headphones or speakers as both the default and communications playback device. Authorize microphone use on the phone, turn off local monitoring and enable the virtual microphone. EasyLink sends audio to **CABLE Input**. Select **CABLE Output** as the meeting microphone. VB-CABLE is proprietary third-party software distributed separately.
+On **Windows 11 x64**, ready outputs start automatically after approval.
+
+- **Camera** — Install the camera component, authorize camera use on the phone, and select **EasyLink Camera** in the meeting app. Other apps with camera permission can access the feed while it is active.
+- **Microphone** — Install the standard [VB-CABLE](https://vb-audio.com/Cable/) from VB-Audio and restart Windows. Keep your headphones or speakers as both the default and communications playback device. Authorize microphone use on the phone, and leave local monitoring off. EasyLink sends audio to **CABLE Input**. Select **CABLE Output** as the meeting microphone. VB-CABLE is proprietary third-party software distributed separately.
 
 Stop sharing on the phone when done. To remove the camera component, close meeting apps and use the uninstall option in Meeting devices before removing EasyLink.
 

@@ -12,6 +12,8 @@ final v2Prefs = Preferences();
 class Preferences {
   int height = 720;
   bool noise = true;
+  bool discoverable = true;
+  final hints = <bool>{};
   Future<File> file() async =>
       File('${(await getApplicationSupportDirectory()).path}/v2.txt');
   Future<void> load() async {
@@ -20,6 +22,9 @@ class Preferences {
       final h = int.tryParse(data[1]);
       if ([480, 720, 1080].contains(h)) height = h!;
       noise = data[2] != 'off';
+      discoverable = data.length < 4 || data[3] != 'off';
+      if (data.length > 4 && data[4] == 'yes') hints.add(true);
+      if (data.length > 5 && data[5] == 'yes') hints.add(false);
       appearance.value = ThemeMode.values.byName(data[0]);
     } catch (_) {
       /* use defaults */
@@ -29,7 +34,7 @@ class Preferences {
   Future<bool> save() async {
     try {
       await (await file()).writeAsString(
-        '${appearance.value.name}\n$height\n${noise ? "on" : "off"}',
+        '${appearance.value.name}\n$height\n${noise ? "on" : "off"}\n${discoverable ? "on" : "off"}\n${hints.contains(true) ? "yes" : "no"}\n${hints.contains(false) ? "yes" : "no"}',
       );
       return true;
     } catch (_) {
@@ -128,10 +133,12 @@ class NearbyCard extends StatelessWidget {
     required this.label,
     required this.kind,
     required this.onTap,
+    this.onLongPress,
     this.trusted = false,
     this.changed = false,
   });
   final String name, label, kind;
+  final VoidCallback? onLongPress;
   final bool trusted, changed;
   final VoidCallback? onTap;
   @override
@@ -141,6 +148,7 @@ class NearbyCard extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: mobile ? 6 : 20, horizontal: 2),
         child: Column(

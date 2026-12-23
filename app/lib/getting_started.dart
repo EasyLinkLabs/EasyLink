@@ -229,15 +229,11 @@ class _GettingStartedState extends State<GettingStarted> {
                     icon: Icons.videocam_outlined,
                     title: tr('用安卓手机当摄像头或麦克风'),
                     children: [
-                      Text(tr('两端进入「摄像头」或「麦克风」。电脑点「允许手机配对」，手机点附近电脑或扫码。')),
+                      Text(tr('电脑打开易连。手机进入「摄像头」或「麦克风」，点附近电脑或扫码。')),
+                      Text(tr('手机点「开始共享」，核对配对码后在电脑点「允许」。长按电脑头像可重新选择共享选项。')),
                       Text(
                         tr(
-                          '核对配对码，手机选择要共享的内容，点「提交预览请求」。电脑允许后，手机确认开始共享。手机保持前台，结束时点「停止共享」。',
-                        ),
-                      ),
-                      Text(
-                        tr(
-                          '只在易连里预览或试听无需安装组件。如需开会，手机配对时还要勾选对应的「允许用作电脑…」，再在电脑开启虚拟设备。',
+                          '在电脑「设置 → 会议设备」安装组件或取消自动接受。只想预览时，在手机「更多选项」关闭「用作会议设备」。',
                         ),
                       ),
                       if (desktop) _ComponentCheck(platform: platform),
@@ -269,10 +265,10 @@ class _GettingStartedState extends State<GettingStarted> {
                         '删除应用会丢失应用内数据。先将重要收件另存到易连以外的位置，确认备份能打开。测试包需要开发者签名后安装。',
                       ),
                       TargetPlatform.windows => tr(
-                        '退出会议软件。移除摄像头请在「音视频预览」中点「卸载组件」。用 VB-CABLE 的安装程序移除它。在 Windows 的「已安装的应用」卸载易连会保留这两个组件。',
+                        '退出会议软件。移除摄像头请在「设置 → 会议设备」中点「卸载组件」。用 VB-CABLE 的安装程序移除它。在 Windows 的「已安装的应用」卸载易连会保留这两个组件。',
                       ),
                       TargetPlatform.macOS => tr(
-                        '退出会议软件。如果曾启用相机扩展，先在「音视频预览」中停用。单独安装的麦克风组件请按安装说明移除，再退出易连。',
+                        '退出会议软件。如果曾启用相机扩展，先在「设置 → 会议设备」中停用。单独安装的麦克风组件请按安装说明移除，再退出易连。',
                       ),
                       _ => tr('请先备份需要保留的文件。'),
                     }),
@@ -329,10 +325,10 @@ class _ComponentCheckState extends State<_ComponentCheck> {
     if (!status.supported) return tr('虚拟摄像头需要 Windows 11 x64 和媒体功能包。');
     if (status.installed) return tr('摄像头组件已安装。开会时选择 EasyLink Camera。');
     if (status.canUninstall && status.canInstall) {
-      return tr('摄像头组件不完整。先退出会议软件，再到「音视频预览」点「更新或修复」。');
+      return tr('摄像头组件不完整。先退出会议软件，再到「设置 → 会议设备」点「更新或修复」。');
     }
     return status.canInstall
-        ? tr('摄像头组件未安装。在「音视频预览」点「安装虚拟摄像头」，需管理员确认。')
+        ? tr('摄像头组件未安装。在「设置 → 会议设备」点「安装虚拟摄像头」，需管理员确认。')
         : tr('找不到可信的摄像头安装包。请从官网安装完整的 Windows 版易连。');
   }
 
@@ -340,26 +336,26 @@ class _ComponentCheckState extends State<_ComponentCheck> {
       .status()) {
     MicrophoneDevice.ready => tr('已检测到 VB-CABLE。会议麦克风选 CABLE Output，扬声器选耳机。'),
     MicrophoneDevice.missing => tr(
-      '需要 VB-CABLE 标准版。在「音视频预览 → 会议设备设置」中点「安装虚拟麦克风」，需管理员确认。',
+      '需要 VB-CABLE 标准版。在「设置 → 会议设备」中点「安装虚拟麦克风」，需管理员确认。',
     ),
     MicrophoneDevice.defaultOutput => tr('请将默认输出和默认通信输出改为耳机或扬声器，避免电脑声音传入会议。'),
     MicrophoneDevice.unsupported => tr('虚拟麦克风需要 Windows 11 x64。'),
-    _ => tr('麦克风组件暂不可用。请在「音视频预览 → 虚拟麦克风」查看原因并重新检测。'),
+    _ => tr('麦克风组件暂不可用。请在「设置 → 会议设备」查看原因并重新检测。'),
   };
 
   Future<String> _mac(MacDevices devices, MacKind kind) async {
     final label = kind.nameInApps;
     return switch (await devices.installation(kind)) {
-      MacDevice.ready => tr('{0} 已安装。请在「音视频预览」检查能否启用。', [label]),
+      MacDevice.ready => tr('{0} 已安装。请在「设置 → 会议设备」检查能否启用。', [label]),
       MacDevice.unsigned => tr('{0} 缺少 macOS 要求的签名或授权。可继续在易连内预览或试听。', [label]),
       MacDevice.missing when kind == MacKind.video => tr(
-        '请在「音视频预览」中点「启用相机扩展」。',
+        '请在「设置 → 会议设备」中点「启用相机扩展」。',
       ),
       MacDevice.missing => tr('需单独安装已签名的 EasyLink Microphone 组件。'),
       MacDevice.needsApproval => tr('请在系统设置中批准 {0}。', [label]),
       MacDevice.needsRestart => tr('请先保存工作，再重启 Mac 完成 {0} 更改。', [label]),
       MacDevice.unsupported => tr('{0} 需要 macOS 13 或更高版本。', [label]),
-      _ => tr('请在「音视频预览」重新检查 {0}。', [label]),
+      _ => tr('请在「设置 → 会议设备」重新检查 {0}。', [label]),
     };
   }
 
@@ -367,7 +363,7 @@ class _ComponentCheckState extends State<_ComponentCheck> {
     try {
       return await check.timeout(const Duration(seconds: 12));
     } catch (_) {
-      return tr('无法读取{0}组件状态。请在「音视频预览」中重新检查。', [label]);
+      return tr('无法读取{0}组件状态。请在「设置 → 会议设备」中重新检查。', [label]);
     }
   }
 

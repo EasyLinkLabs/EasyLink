@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:easylink/main.dart';
 import 'package:easylink/media.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ void main() {
   testWidgets(
     'setup shortcut opens settings without pairing, permissions or file dialog',
     (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
       final calls = <String>[];
       final messenger = tester.binding.defaultBinaryMessenger;
       const webcam = MethodChannel('io.easylinklabs.easylink/camera');
@@ -46,8 +48,12 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
       expect(calls, ['status', 'easylinkAudioStatus']);
-      expect(find.byType(MediaPreviewPage), findsOneWidget);
-      expect(find.text('允许手机配对'), findsOneWidget);
+      expect(
+        find.byType(MediaPreviewPage, skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(find.text('允许手机配对'), findsNothing);
+      expect(find.text('允许附近手机发现此电脑'), findsOneWidget);
       expect(find.text('会议设备设置'), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('停止共享'), findsNothing);
