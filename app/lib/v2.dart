@@ -215,12 +215,12 @@ class V2Frame extends StatelessWidget {
     required this.select,
     required this.receiving,
     required this.child,
-    this.activeMedia,
+    this.liveMask = 0,
     this.collapseProgress,
     this.request = false,
   });
   final int page;
-  final int? activeMedia;
+  final int liveMask;
   final VoidCallback? collapseProgress;
   final ValueChanged<int> select;
   final Widget child;
@@ -253,7 +253,10 @@ class V2Frame extends StatelessWidget {
       final icon = i == 4
           ? UpdateBadge(child: glyph)
           : Badge(
-              isLabelVisible: i == 1 && receiving || i == activeMedia,
+              isLabelVisible:
+                  i == 1 && receiving ||
+                  i == 2 && (liveMask & 2) != 0 ||
+                  i == 3 && (liveMask & 4) != 0,
               backgroundColor: request && i == 1
                   ? c.error
                   : const Color(0xff14bf92),

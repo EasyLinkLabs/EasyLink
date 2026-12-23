@@ -821,6 +821,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   }
 
   final _mediaKey = GlobalKey<MediaPreviewPageState>();
+  int _liveMask = 0;
   void _go(int i) {
     if (_page == i) return;
     if (_receiver.offer != null && i != 1) {
@@ -835,7 +836,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       if (!_desktop &&
           _preview &&
           _mediaKey.currentState?.engaged == true &&
-          _mediaKey.currentState?.canAdd != true &&
+          _liveMask == 0 &&
           (_videoPreset == false ? 3 : 2) != i) {
         _notify(tr('请先断开当前连接'));
         return;
@@ -901,11 +902,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             collapseProgress: focus == null ? null : _collapse,
             page: _page,
             select: _go,
-            activeMedia:
-                _preview &&
-                    (!_desktop || _mediaKey.currentState?.engaged == true)
-                ? (_videoPreset == false ? 3 : 2)
-                : null,
+            liveMask: _liveMask,
             receiving: _receiver.receiving,
             request: _receiver.offer != null,
             child: Stack(
@@ -919,6 +916,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       enabled: media,
                       child: MediaPreviewPage(
                         key: _mediaKey,
+                        onLiveMask: (mask) {
+                          if (mounted && mask != _liveMask) {
+                            setState(() => _liveMask = mask);
+                          }
+                        },
                         onEnded: () {
                           if (mounted) {
                             setState(() {
@@ -977,9 +979,29 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       controller: _scroll,
       padding: pageInsets(context),
       children: [
-        cornerAction(
-          Icon(Icons.history, semanticLabel: tr('传输历史')),
-          _historyPage,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (receiving && rx.available)
+              Semantics(
+                identifier: 'receiver-profile-${_profile.storageState}',
+                child: IconButton(
+                  icon: Icon(Icons.qr_code_rounded, semanticLabel: tr('二维码')),
+                  onPressed:
+                      rx.receiving && rx.fingerprint != null && !rx.downloading
+                      ? () => showReceiveCode(
+                          context,
+                          rx,
+                          reverse: canScanReceiveCode ? _scanDesktop : null,
+                        )
+                      : null,
+                ),
+              ),
+            cornerAction(
+              Icon(Icons.history, semanticLabel: tr('传输历史')),
+              _historyPage,
+            ),
+          ],
         ),
         if (offer == null && (receiving ? rx.downloading : tx.sending))
           FilledButton.tonalIcon(
@@ -1163,7 +1185,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   List<Widget> _receiveBody() {
     final rx = _receiver;
     final on = rx.receiving;
-    final pin = rx.fingerprint;
+
     return [
       const SizedBox(height: 24),
       Beacon(on),
@@ -1190,30 +1212,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       ),
       const SizedBox(height: 24),
       if (!rx.available) Text(tr('未加载文件传输组件。请安装包含 EasyLink Core 的版本。')),
-      if (rx.available)
+      if (rx.available && !on && _profile.ready && rx.status != null)
         Center(
-          child: SizedBox(
-            height: 52,
-            child: Semantics(
-              identifier: 'receiver-profile-${_profile.storageState}',
-              child: FilledButton.tonalIcon(
-                onPressed: !on && _profile.ready && rx.status != null
-                    ? () => _toggle?.call(true)
-                    : !on || pin == null || rx.downloading
-                    ? null
-                    : () => showReceiveCode(
-                        context,
-                        rx,
-                        reverse: canScanReceiveCode ? _scanDesktop : null,
-                      ),
-                icon: const Glyph('scan-line'),
-                label: Text(
-                  !on && _profile.ready && rx.status != null
-                      ? tr('开启接收')
-                      : tr('二维码'),
-                ),
-              ),
-            ),
+          child: FilledButton.tonal(
+            onPressed: () => _toggle?.call(true),
+            child: Text(tr('开启接收')),
           ),
         ),
     ];

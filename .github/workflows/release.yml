@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.0 ]]; then
+          if [[ "$APP_VERSION" == 0.11.1 ]]; then
+            changes="**本轮更新**　收件二维码移到右上角，电脑音视频二维码按需打开。精简共享确认和追加共享页面，摄像头、麦克风分别显示实时状态。安卓连接前后均可开启后台共享。"
+            news="QR shortcuts, simpler sharing screens, independent live indicators for camera and microphone, and easier access to Android background sharing."
+          elif [[ "$APP_VERSION" == 0.11.0 ]]; then
             changes="**本轮更新**　手机选择电脑后确认共享，电脑允许即连接。可分别记住摄像头和麦克风授权。电脑端在设置 → 会议设备管理组件和自动接受权限。请两端一起更新。"
             news="Simpler phone camera and microphone sharing, optional per-source approvals and desktop meeting device settings. Update both devices."
           elif [[ "$APP_VERSION" == 0.10.6 ]]; then

@@ -158,10 +158,14 @@ void main() {
     await start(tester, const Size(320, 680));
     rx.readyCode(false);
     await tester.pump();
-    final qr = find.text('二维码');
+    final qr = find.byIcon(Icons.qr_code_rounded);
+    expect(
+      tester.getCenter(qr).dy,
+      tester.getCenter(find.byIcon(Icons.history)).dy,
+    );
     final before = tester.getRect(qr);
-    FilledButton button() => tester.widget<FilledButton>(
-      find.ancestor(of: qr, matching: find.bySubtype<FilledButton>()),
+    IconButton button() => tester.widget<IconButton>(
+      find.ancestor(of: qr, matching: find.bySubtype<IconButton>()),
     );
     expect(button().onPressed, isNull);
     rx.readyCode(true);

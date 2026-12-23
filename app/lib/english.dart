@@ -1,5 +1,14 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "允许后自动启用已就绪的会议设备": "Ready meeting devices will start when you allow sharing.",
+  "在手机上选择「{0}」": "Select \u201c{0}\u201d on your phone",
+  "核对配对码": "Compare pairing codes",
+  "后台和锁屏时继续共享": "Keep sharing in the background and when locked",
+  "正在开启…": "Starting\u2026",
+  "摄像头共享中": "Camera sharing is on",
+  "麦克风共享中": "Microphone sharing is on",
+  "后台共享未开启，请保持易连在前台。": "Background sharing unavailable. Keep EasyLink open.",
+
   "会议设备尚未就绪，可先在易连中预览。":
       "Meeting devices are not ready. You can still preview in EasyLink.",
   "请求共享{0}": "Request to share {0}",

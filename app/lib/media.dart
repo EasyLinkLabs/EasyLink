@@ -39,9 +39,11 @@ class MediaPreviewPage extends StatefulWidget {
     this.hasRequest = false,
     this.onClose,
     this.onSource,
+    this.onLiveMask,
     this.onEnded,
   });
   final ValueChanged<bool>? onSource;
+  final ValueChanged<int>? onLiveMask;
   final bool? videoPreset;
   final Widget? files;
   final bool embedded;
@@ -251,15 +253,23 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, redraw) => AlertDialog(
             scrollable: true,
-            title: Text(s.remoteAlias),
+            title: Column(
+              children: [
+                Portrait(s.remoteAlias, size: 68, kind: 'phone'),
+                const SizedBox(height: 14),
+                Text(s.remoteAlias, textAlign: TextAlign.center),
+              ],
+            ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(tr('请求共享{0}', [s.sources])),
                 const SizedBox(height: 14),
-                Text(s.checkCode, style: Theme.of(ctx).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                Text(output ? tr('核对配对码后允许。已就绪的会议设备会自动开启。') : tr('仅在易连中预览')),
+                Text(
+                  output ? tr('允许后自动启用已就绪的会议设备') : tr('仅在易连中预览'),
+                  textAlign: TextAlign.center,
+                ),
+                _verification(s, expanded: remember),
                 if (id != null && output)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
@@ -720,6 +730,11 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     }
     if (action == 'unavailable' && _backgroundConsent) {
       _backgroundConsent = false;
+      if (_foreground) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(tr('后台共享未开启，请保持易连在前台。'))));
+      }
       ForegroundTasks.media(0, false);
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
         _suspend();
@@ -778,6 +793,8 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     _session?.removeListener(_refresh);
     _session?.dispose();
     _session = null;
+    _syncBadges();
+    _hideQr();
     unawaited(_host?.close());
     _host = null;
   }
@@ -893,6 +910,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
           if (expired) _error = null;
           _schedule(expired ? 0 : 5);
         }
+        _hideQr();
         unawaited(_host?.close());
         setState(() {
           _host = null;
@@ -902,7 +920,28 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     }
   }
 
+  int get _liveMask {
+    if (_session?.active != true) return 0;
+    var mask = 0;
+    for (final s in [_session, _extra]) {
+      if (s == null || !s.active) continue;
+      if (s.camera) mask |= 2;
+      if (s.microphone) mask |= 4;
+    }
+    return mask;
+  }
+
+  int _lastMask = 0;
+  void _syncBadges() {
+    if (_lastMask == _liveMask) return;
+    _lastMask = _liveMask;
+    scheduleMicrotask(() {
+      if (mounted) widget.onLiveMask?.call(_liveMask);
+    });
+  }
+
   void _refresh() {
+    _syncBadges();
     if (widget.embedded) scheduleMicrotask(_handleSession);
     if (_session?.active != true) {
       unawaited(_dim(false));
@@ -916,11 +955,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
       final s = _session;
       ForegroundTasks.mediaAction = _notification;
       if (s != null && s.active && _backgroundConsent) {
-        ForegroundTasks.media(
-          (s.camera || _extra?.camera == true ? 2 : 0) |
-              (s.microphone || _extra?.microphone == true ? 4 : 0),
-          s.muted || _extra?.muted == true,
-        );
+        ForegroundTasks.media(_liveMask, s.muted || _extra?.muted == true);
       } else {
         ForegroundTasks.media(0, false);
       }
@@ -988,9 +1023,14 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: session == null && widget.embedded ? 1072 : 720,
+              maxWidth: session == null && widget.embedded
+                  ? 1072
+                  : !widget.embedded || display?.active == true
+                  ? 720
+                  : 520,
             ),
             child: ListView(
+              key: ValueKey((widget.videoPreset, display?.phase)),
               padding: pageInsets(context),
               children: [
                 if (!widget.embedded)
@@ -1031,20 +1071,51 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
                     style: theme.textTheme.titleLarge,
                   ),
                   const SizedBox(height: 18),
+                  if (widget.embedded &&
+                      phone &&
+                      Platform.isAndroid &&
+                      session.active &&
+                      display != null &&
+                      !display.ended)
+                    _backgroundSwitch(session),
                   if (display == null || display.ended) ...[
-                    Center(child: Portrait(session.remoteAlias, size: 88)),
                     const SizedBox(height: 20),
-                    if (phone)
-                      FilledButton(
-                        onPressed: _extra != null
-                            ? null
-                            : () => _openExtra(_channel + 1, video),
-                        child: Text(video ? tr('同时共享摄像头') : tr('同时共享麦克风')),
+                    Center(
+                      child: Portrait(
+                        session.remoteAlias,
+                        size: 108,
+                        kind: phone ? 'laptop' : 'phone',
                       ),
+                    ),
+                    const SizedBox(height: 24),
+                    Center(
+                      child: Chip(
+                        avatar: Icon(
+                          video ? Icons.mic_none : Icons.videocam_outlined,
+                          size: 18,
+                        ),
+                        label: Text(video ? tr('麦克风共享中') : tr('摄像头共享中')),
+                      ),
+                    ),
+                    const SizedBox(height: 36),
                     if (phone)
-                      Text(tr('共享后可用于这台电脑的会议应用'), textAlign: TextAlign.center),
+                      Center(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(208, 54),
+                          ),
+                          onPressed: _extra != null
+                              ? null
+                              : () => _openExtra(_channel + 1, video),
+                          icon: Icon(
+                            video ? Icons.videocam_outlined : Icons.mic_none,
+                          ),
+                          label: Text(video ? tr('同时共享摄像头') : tr('同时共享麦克风')),
+                        ),
+                      ),
                     if (!phone)
                       Text(tr('请在手机上开启共享'), textAlign: TextAlign.center),
+                    const SizedBox(height: 24),
                   ] else if (display.active ||
                       display.phase == PreviewPhase.connecting)
                     ..._preview(display)
@@ -1056,7 +1127,16 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
                       child: Text(tr('停止共享{0}', [_extra!.sources])),
                     ),
                 ],
-                if (!widget.embedded || (phone && session?.active == true)) ...[
+                if (widget.embedded &&
+                    phone &&
+                    Platform.isAndroid &&
+                    session != null &&
+                    session.active &&
+                    (display == null || display.ended)) ...[
+                  const SizedBox(height: 16),
+                  _backgroundSwitch(session),
+                ],
+                if (!widget.embedded) ...[
                   const SizedBox(height: 20),
                   Text(
                     phone && ForegroundTasks.mediaReady
@@ -1116,6 +1196,49 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     );
   }
 
+  DialogRoute<void>? _qrRoute;
+  void _hideQr() {
+    final route = _qrRoute;
+    _qrRoute = null;
+    if (route != null) {
+      scheduleMicrotask(() {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      });
+    }
+  }
+
+  Future<void> _showQr(MediaHost host) async {
+    if (_qrRoute != null || _host != host) return;
+    final route = DialogRoute<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(tr('扫码连接'), textAlign: TextAlign.center),
+        content: SizedBox(
+          width: 256,
+          height: 256,
+          child: ColoredBox(
+            color: Colors.white,
+            child: QrImageView(
+              data: host.qrText,
+              padding: const EdgeInsets.all(16),
+              semanticsLabel: tr('音视频配对二维码'),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(tr('关闭')),
+          ),
+        ],
+      ),
+    );
+    _qrRoute = route;
+    await Navigator.of(context).push(route);
+    if (_qrRoute == route) _qrRoute = null;
+  }
+
   List<Widget> _pairing() {
     final host = _host;
     final phone = widget.phone;
@@ -1129,26 +1252,60 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     final labels = displayNames(names);
     if (_desktopHost) {
       return [
-        const SizedBox(height: 48),
-        Center(child: Glyph(icon, size: 52, color: c.primary)),
-        const SizedBox(height: 20),
-        Text(
-          !v2Prefs.discoverable ? tr('附近发现已关闭') : tr('等待手机连接'),
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            IconButton(
+              tooltip: tr('扫码连接'),
+              onPressed: host == null ? null : () => _showQr(host),
+              icon: const Icon(Icons.qr_code_rounded),
+            ),
+            IconButton(
+              tooltip: tr('会议设备'),
+              onPressed: openDevices,
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          ],
         ),
-        const SizedBox(height: 24),
-        if (host != null)
-          Center(
-            child: ColoredBox(
-              color: Colors.white,
-              child: QrImageView(
-                data: host.qrText,
-                size: 228,
-                semanticsLabel: tr('音视频配对二维码'),
+        SizedBox(
+          height: (MediaQuery.sizeOf(context).height * .14).clamp(30, 146),
+        ),
+        Center(
+          child: Container(
+            width: 150,
+            height: 150,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: c.primaryContainer.withValues(alpha: .33),
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: c.primaryContainer,
+              ),
+              child: Center(
+                child: Glyph(icon, size: 48, color: c.onPrimaryContainer),
               ),
             ),
           ),
+        ),
+        const SizedBox(height: 26),
+        Text(
+          !v2Prefs.discoverable ? tr('附近发现已关闭') : tr('等待手机连接'),
+          textAlign: TextAlign.center,
+          style: Theme.of(
+            context,
+          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 12),
+        if (host != null)
+          Text(
+            tr('在手机上选择「{0}」', [widget.alias]),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: c.onSurfaceVariant),
+          ),
+        const SizedBox(height: 18),
         if (_error != null) Text(_error!, textAlign: TextAlign.center),
         if (!_installed(camera) || !v2Prefs.discoverable)
           Center(
@@ -1382,34 +1539,81 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     ];
   }
 
+  Widget _verification(PreviewSession s, {bool expanded = false}) =>
+      ExpansionTile(
+        key: ValueKey((s, expanded)),
+        initiallyExpanded: expanded,
+        leading: const Icon(Icons.verified_user_outlined, size: 20),
+        title: Text(tr('核对配对码')),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        childrenPadding: const EdgeInsets.only(bottom: 16),
+        children: [
+          SelectableText(
+            s.checkCode,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 6),
+          Text(tr('号码不一致请立即断开。')),
+        ],
+      );
+  bool _asking = false;
+  Widget _backgroundSwitch(PreviewSession primary) => SwitchListTile(
+    key: const ValueKey('background-sharing'),
+    title: Text(tr('后台和锁屏时继续共享')),
+    subtitle: _backgroundConsent && primary.active
+        ? Text(
+            ForegroundTasks.mediaReady ? tr('后台共享已开启，可从通知栏停止。') : tr('正在开启…'),
+          )
+        : null,
+    value: _backgroundConsent,
+    onChanged: _asking
+        ? null
+        : (enabled) async {
+            setState(() => _asking = true);
+            final ok = enabled && await ForegroundTasks.permission();
+            if (!mounted) return;
+            setState(() => _asking = false);
+            if (_session != primary || primary.ended) return;
+            _backgroundConsent = ok;
+            _refresh();
+            if (enabled && !ok) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(tr('请先开启通知权限'))));
+            }
+          },
+  );
   List<Widget> _confirm(PreviewSession s) {
     final theme = Theme.of(context);
     if (widget.embedded) {
       if (s.phase != PreviewPhase.choosing) {
         return [
-          const LinearProgressIndicator(),
-          const SizedBox(height: 16),
-          if (widget.phone)
-            Text(
-              s.checkCode,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.headlineSmall,
+          const SizedBox(height: 20),
+          Center(
+            child: Portrait(
+              s.remoteAlias,
+              size: 96,
+              kind: widget.phone ? 'laptop' : 'phone',
             ),
+          ),
+          const SizedBox(height: 24),
           Text(
             widget.phone ? tr('等待电脑允许') : tr('等待手机开始共享'),
+            style: theme.textTheme.titleMedium,
             textAlign: TextAlign.center,
           ),
+          const SizedBox(height: 22),
+          const Center(
+            child: SizedBox(width: 128, child: LinearProgressIndicator()),
+          ),
+          const SizedBox(height: 22),
+          if (widget.phone) _verification(s),
         ];
       }
       return [
-        Center(child: Portrait(s.remoteAlias, size: 82, kind: 'laptop')),
-        const SizedBox(height: 20),
-        Text(tr('核对配对码后开始共享'), textAlign: TextAlign.center),
-        Text(
-          s.checkCode,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.headlineSmall,
-        ),
+        Center(child: Portrait(s.remoteAlias, size: 96, kind: 'laptop')),
         const SizedBox(height: 24),
         Text(
           _outputCamera || _outputMicrophone
@@ -1423,8 +1627,14 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
               : tr('仅在易连中预览'),
           textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 12),
-        FilledButton(onPressed: () => _request(s), child: Text(tr('开始共享'))),
+        const SizedBox(height: 24),
+        FilledButton.icon(
+          onPressed: _asking ? null : () => _request(s),
+          icon: Icon(_camera ? Icons.videocam_outlined : Icons.mic_none),
+          label: Text(tr('开始共享')),
+        ),
+        const SizedBox(height: 16),
+        if (Platform.isAndroid) _backgroundSwitch(s),
         if ((_outputCamera || _outputMicrophone) && !(_camera && _microphone))
           CheckboxListTile(
             value: _remember,
@@ -1470,19 +1680,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
                 onChanged: (v) => setState(() => _gain = v),
               ),
             ],
-            if (Platform.isAndroid)
-              CheckboxListTile(
-                value: _backgroundConsent,
-                title: Text(tr('本次允许后台和锁屏期间继续共享')),
-                onChanged: (v) async {
-                  final ok = v == true && await ForegroundTasks.permission();
-                  if (mounted &&
-                      _session == s &&
-                      s.phase == PreviewPhase.choosing) {
-                    setState(() => _backgroundConsent = ok);
-                  }
-                },
-              ),
+            _verification(s),
           ],
         ),
       ];
