@@ -28,12 +28,14 @@ class Peer {
       endpoint = e['endpoint'] as String,
       fingerprint = e['fingerprint'] as String,
       icon = _deviceIcon(e),
+      streaming = e['streaming'] == true,
       mobile = e['mobile'] == true;
 
   final String alias;
   final String endpoint;
   final String fingerprint;
   final String icon;
+  final bool streaming;
   final bool mobile;
 }
 
@@ -290,6 +292,9 @@ class Transfer extends ChangeNotifier {
   SendBatch? _batch;
   static bool receivingParts = false;
   static String? resumeRoot;
+  static int retentionHours = 24;
+  HistoryEntry? latestResult;
+  final _elapsed = Stopwatch();
   bool paused = false;
   final _resumable = <int>{};
   bool get canPause => sending && !cancelling && _resumable.isNotEmpty;
@@ -335,6 +340,9 @@ class Transfer extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    _elapsed
+      ..reset()
+      ..start();
     _batch = SendBatch(peer, files, expiresAt);
     paused = false;
     _resumable.clear();
@@ -342,6 +350,7 @@ class Transfer extends ChangeNotifier {
     retryBatch = null;
     await _begin(_Mode.send, tr('正在检查文件…'), {
       'endpoint': peer.endpoint,
+      if (peer.streaming) 'streaming': true,
       'fingerprint': peer.fingerprint,
       'files': [for (final file in files) file.path],
     });
@@ -455,24 +464,21 @@ class Transfer extends ChangeNotifier {
     required HistoryResult fallback,
   }) {
     final log = history;
-    if (log == null) return;
     final result = confirmed.length == total
         ? HistoryResult.completed
         : confirmed.isNotEmpty
         ? HistoryResult.partial
         : fallback;
-    unawaited(
-      log.add(
-        HistoryEntry(
-          incoming: incoming,
-          peer: peer,
-          time: DateTime.now(),
-          total: total,
-          result: result,
-          files: confirmed,
-        ),
-      ),
+    latestResult = HistoryEntry(
+      elapsedMs: (_elapsed..stop()).elapsedMilliseconds,
+      incoming: incoming,
+      peer: peer,
+      time: DateTime.now(),
+      total: total,
+      result: result,
+      files: confirmed,
     );
+    if (log != null) unawaited(log.add(latestResult!));
   }
 
   void _endSend(HistoryResult fallback) {
@@ -544,7 +550,7 @@ class Transfer extends ChangeNotifier {
     final text = reason.toString();
     if (sending && text.contains('传输已暂停')) {
       paused = true;
-      _failed(tr('已暂停。请在 24 小时内继续，接收方需要再次确认。'));
+      _failed(tr('已暂停。继续发送需要接收方再次确认。'));
       return;
     }
     record(
@@ -829,6 +835,8 @@ class Transfer extends ChangeNotifier {
       'action': directory == null ? 'reject' : 'accept',
       'id': current.id,
       'directory': ?directory,
+      if (directory != null && resumeRoot != null)
+        'retentionHours': retentionHours,
       if (directory != null) 'resumeRoot': ?resumeRoot,
       if (directory != null) 'receiverPin': ?fingerprint,
     });
@@ -836,6 +844,9 @@ class Transfer extends ChangeNotifier {
     if (ok == true && directory != null) {
       receivingParts = true;
       _receivingId = current.id;
+      _elapsed
+        ..reset()
+        ..start();
       _incoming = current;
       _clearProgress();
     }

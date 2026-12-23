@@ -27,6 +27,7 @@ class HistoryFile {
 class HistoryEntry {
   HistoryEntry({
     required this.incoming,
+    this.elapsedMs = 0,
     required this.peer,
     required this.time,
     required this.total,
@@ -34,6 +35,7 @@ class HistoryEntry {
     List<HistoryFile> files = const [],
   }) : files = List.unmodifiable(files);
 
+  final int elapsedMs;
   final bool incoming;
   final String peer;
   final DateTime time;

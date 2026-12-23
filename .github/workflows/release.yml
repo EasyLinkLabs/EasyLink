@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.7 ]]; then
+          if [[ "$APP_VERSION" == 0.11.8 ]]; then
+            changes="**本轮更新**　新版设备间发送大文件可边传边校验。新增存储管理、续传缓存保留时间和全屏传输结果。"
+            news="Stream checksums for large transfers between updated devices. Manage storage and resume retention, and view transfer results full screen."
+          elif [[ "$APP_VERSION" == 0.11.7 ]]; then
             changes="**本轮更新**　Windows 支持在易连内下载后续更新。切换音箱或耳机后自动刷新虚拟麦克风状态，分别提示默认播放与默认通信输出冲突。"
             news="Download future Windows updates in EasyLink. Audio device changes now refresh microphone readiness and distinguish playback and communications conflicts."
           elif [[ "$APP_VERSION" == 0.11.6 ]]; then

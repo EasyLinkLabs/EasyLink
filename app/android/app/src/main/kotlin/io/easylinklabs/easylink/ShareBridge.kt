@@ -84,6 +84,12 @@ internal class ShareBridge(
                         else -> result.success(null)
                     }
                 }
+                "staleBytes" -> background(result) {
+                    folder.parentFile?.listFiles()?.filter { it != folder && it.isDirectory && runCatching { UUID.fromString(it.name) }.isSuccess }?.sumOf { dir ->
+                        if (call.arguments == true) dir.deleteRecursively()
+                        dir.listFiles()?.sumOf { it.length() } ?: 0L
+                    } ?: 0L
+                }
                 "release" -> background(result) {
                     (call.arguments as? List<*>)?.filterIsInstance<String>()?.forEach { path ->
                         if (imported.remove(path)) {
@@ -162,7 +168,7 @@ internal class ShareBridge(
         check(folder.mkdirs() || folder.isDirectory)
         val batch = mutableListOf<String>()
         try {
-            var budget = if (picked) Long.MAX_VALUE else MAX_BYTES - external.sumOf { File(it).length() }
+            var budget = if (picked) Long.MAX_VALUE else MAX_BYTES - external.sumOf { descriptors[it]?.statSize ?: File(it).length() }
             for (uri in sources) {
                 // Never let an external Intent read a file through this app's
                 // own privileges, even if it supplies an EXTRA_STREAM directly.
@@ -177,11 +183,16 @@ internal class ShareBridge(
                 val display = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
                 val destination = createShareFile(folder, display.orEmpty())
-                if (picked) {
+                if (picked || uri.authority in setOf("media", "com.android.providers.media.documents", "com.android.externalstorage.documents")) {
                     val key = direct(uri, destination.name)
                     if (key != null) {
                         destination.delete()
                         batch.add(key)
+                        if (!picked) {
+                            val bytes = requireNotNull(descriptors[key]).statSize
+                            if (bytes !in 1L..budget) throw ShareRejected("too_large")
+                            budget -= bytes
+                        }
                         continue
                     }
                 }

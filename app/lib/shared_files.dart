@@ -70,13 +70,7 @@ class SharedFiles with WidgetsBindingObserver {
         release(paths);
         return [];
       }
-      return paths
-          .map(
-            (path) => path.startsWith('/proc/self/fd/')
-                ? DescriptorSelection(path)
-                : XFile(path),
-          )
-          .toList();
+      return paths.map(_selection).toList();
     } on PlatformException catch (e) {
       if (_active) {
         _onError(switch (e.code) {
@@ -155,6 +149,10 @@ class SharedFiles with WidgetsBindingObserver {
     }
     return [];
   }
+
+  XFile _selection(String path) => path.startsWith('/proc/self/fd/')
+      ? DescriptorSelection(path)
+      : XFile(path);
 
   bool _valid(List<String> paths) => paths.every(
     (path) =>
@@ -242,7 +240,7 @@ class SharedFiles with WidgetsBindingObserver {
           return;
         }
         try {
-          await _onFiles(paths.map(XFile.new).toList());
+          await _onFiles(paths.map(_selection).toList());
         } on Exception {
           release(paths);
           if (_active) _onError(tr('无法加入已选文件，请重新选择。'));

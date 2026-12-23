@@ -1,7 +1,7 @@
 import 'v2.dart';
 import 'dart:io';
 import 'background.dart';
-import 'checkpoints.dart';
+
 import 'diagnostics.dart';
 import 'package:flutter/material.dart';
 
@@ -229,7 +229,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
           },
         ),
       const DiagnosticsTile(),
-      const CheckpointsTile(),
+
       const Divider(height: 40),
     ];
     return PopScope(
@@ -446,8 +446,6 @@ class AdvancedTools extends StatelessWidget {
                 }
               },
             ),
-
-          const CheckpointsTile(),
         ]),
         section(tr('应用更新'), [const UpdateSettings(preferencesOnly: true)]),
         section(tr('故障排查'), [const DiagnosticsTile()]),

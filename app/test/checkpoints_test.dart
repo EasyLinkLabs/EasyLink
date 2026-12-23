@@ -5,6 +5,38 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'Retention accepts supported intervals and expires inactive files only',
+    () async {
+      final tmp = await Directory.systemTemp.createTemp();
+      addTearDown(() async {
+        Transfer.resumeRoot = null;
+        Transfer.retentionHours = 24;
+        Transfer.receivingParts = false;
+        await tmp.delete(recursive: true);
+      });
+      final root = await Directory('${tmp.path}/checkpoints-v1').create();
+      Transfer.resumeRoot = root.path;
+      final pref = File('${tmp.path}/resume-hours');
+      await pref.writeAsString('0');
+      await loadRetention();
+      expect(Transfer.retentionHours, 24);
+      await pref.writeAsString('6');
+      await loadRetention();
+      expect(Transfer.retentionHours, 6);
+      final partial = await File(
+        '${root.path}/${'a' * 64}.part',
+      ).writeAsString('test');
+      await partial.setLastModified(
+        DateTime.now().subtract(const Duration(hours: 7)),
+      );
+      Transfer.receivingParts = true;
+      expect(await inspectParts(root), (1, 4));
+      Transfer.receivingParts = false;
+      expect(await inspectParts(root), (0, 0));
+    },
+  );
+
+  test(
     'Only expired or explicitly cleared private checkpoints are removed',
     () async {
       final root = await Directory.systemTemp.createTemp();

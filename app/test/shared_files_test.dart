@@ -53,6 +53,27 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
   });
 
+  testWidgets('External Android share keeps the descriptor until release', (
+    tester,
+  ) async {
+    const path = '/proc/self/fd/77/2/93/123456/video.mp4';
+    var first = true;
+    take = () async {
+      if (!first) return null;
+      first = false;
+      return [path];
+    };
+    final files = <XFile>[];
+    shares.start(
+      onFiles: (batch) async => files.addAll(batch),
+      onError: errors.add,
+    );
+    await tester.pump();
+    expect(await files.single.length(), 123456);
+    shares.release([path]);
+    await tester.pump();
+    expect(released, [path]);
+  });
   testWidgets(
     'Android picker releases cached paths and reports insufficient space',
     (tester) async {

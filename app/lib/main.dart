@@ -59,7 +59,9 @@ Future<void> main(List<String> args) async {
   }
   if (Transfer.resumeRoot != null) {
     try {
+      await loadRetention();
       await inspectParts(Directory(Transfer.resumeRoot!));
+      unawaited(cleanStaleUpdates());
     } on FileSystemException {
       /* Best effort on startup. */
     }
@@ -622,6 +624,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     _receiver.removeListener(_changed);
     _receiver.dispose();
     _profile.dispose();
+    _dismiss?.cancel();
     _history.dispose();
     _release(_files.keys.toList());
     _share.dispose();
@@ -632,10 +635,68 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Transfer? _focused;
   bool _wasSending = false, _wasReceiving = false;
   void _collapse() => setState(() => _focused = null);
+
+  HistoryEntry? _seenSend, _seenReceive, _result;
+  Timer? _dismiss;
+  void _finishResult() {
+    _dismiss?.cancel();
+    if (mounted) setState(() => _result = null);
+  }
+
+  void _showOutcome(Transfer task, HistoryEntry entry) {
+    final sent = !entry.incoming;
+    final ok = entry.result == HistoryResult.completed;
+    if (sent && ok) {
+      _release(_files.keys.toList());
+      _files.clear();
+    }
+    if (sent &&
+        entry.result == HistoryResult.partial &&
+        task.retryBatch != null) {
+      final keep = task.retryBatch!.outstanding.map((f) => f.path).toSet();
+      final done = _files.keys.where((k) => !keep.contains(k)).toList();
+      _release(done);
+      _files.removeWhere((k, v) => !keep.contains(k));
+    }
+    if (entry.result == HistoryResult.cancelled ||
+        entry.result == HistoryResult.rejected ||
+        _focused != task) {
+      final msg = task.status;
+      if (msg != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(behavior: SnackBarBehavior.floating, content: Text(msg)),
+            );
+          }
+        });
+      }
+      return;
+    }
+    _dismiss?.cancel();
+    _result = entry;
+    if (ok && sent) _dismiss = Timer(const Duration(seconds: 3), _finishResult);
+  }
+
   void _changed() {
+    if (_seenSend != _transfer.latestResult) {
+      _seenSend = _transfer.latestResult;
+      if (_seenSend != null) _showOutcome(_transfer, _seenSend!);
+    }
+    if (_seenReceive != _receiver.latestResult) {
+      _seenReceive = _receiver.latestResult;
+      if (_seenReceive != null) _showOutcome(_receiver, _seenReceive!);
+    }
+
     if ((_transfer.sending && !_wasSending) ||
         (_receiver.downloading && !_wasReceiving)) {
       ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    }
+    if ((_transfer.sending && !_wasSending) ||
+        (_receiver.downloading && !_wasReceiving) ||
+        _receiver.offer != null) {
+      _dismiss?.cancel();
+      _result = null;
     }
     if (_transfer.sending && !_wasSending) _focused = _transfer;
     if (_receiver.downloading && !_wasReceiving) _focused = _receiver;
@@ -873,7 +934,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       fit: StackFit.expand,
       children: [
         Offstage(
-          offstage: focus != null || request != null,
+          offstage: focus != null || request != null || _result != null,
           child: V2Frame(
             collapseProgress: focus == null ? null : _collapse,
             page: _page,
@@ -950,8 +1011,93 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             task: focus,
             send: focus == _transfer,
             collapse: _collapse,
-          ),
+          )
+        else if (_result case final entry?)
+          _resultPage(entry),
       ],
+    );
+  }
+
+  Widget _resultPage(HistoryEntry entry) {
+    final tx = entry.incoming ? _receiver : _transfer;
+    final ok = entry.result == HistoryResult.completed;
+    final bytes = entry.files.fold<int>(0, (n, f) => n + (f.size ?? 0));
+    final ms = entry.elapsedMs;
+    final title = ok
+        ? (entry.incoming ? tr('接收完成') : tr('发送完成'))
+        : entry.completed > 0
+        ? tr('部分完成')
+        : tr('传输中断');
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _finishResult();
+      },
+      child: Material(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      ok
+                          ? Icons.check_circle_rounded
+                          : Icons.error_outline_rounded,
+                      size: 80,
+                      color: ok
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.error,
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(entry.peer, textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${entry.completed} / ${tr('{0} 个文件', [entry.total])}',
+                      textAlign: TextAlign.center,
+                    ),
+                    if (bytes > 0)
+                      Text(
+                        [
+                          sizeLabel(bytes),
+                          if (ms > 0) '${(ms / 1000).toStringAsFixed(1)} s',
+                          if (ms > 0 && ok)
+                            '${sizeLabel((bytes * 1000 / ms).round())}/s',
+                        ].join(' · '),
+                        textAlign: TextAlign.center,
+                      ),
+                    const SizedBox(height: 24),
+                    if (entry.files.length == 1)
+                      Text(
+                        entry.files.single.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
+                    if (tx.status != null) _status(tx),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: 224,
+                      child: FilledButton(
+                        onPressed: _finishResult,
+                        child: Text(tr('完成')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -997,7 +1143,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             label: Text(tr('查看传输进度')),
           ),
 
-        if (receiving &&
+        if (rx.latestResult == null &&
+            receiving &&
             !rx.downloading &&
             rx.status != null &&
             offer == null &&
@@ -1005,7 +1152,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             rx.status != tr('已停止接收。') &&
             (!rx.receiving || rx.downloading || rx.completedFiles > 0))
           _status(rx),
-        if (!receiving &&
+        if (tx.latestResult == null &&
+            !receiving &&
             !tx.sending &&
             tx.status != null &&
             !_discovery &&
@@ -1247,42 +1395,13 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     final success = peer != null || sender != null;
     final active = tx.downloading || tx.sending;
     return _Panel(
-      tint: success ? Theme.of(context).colorScheme.primaryContainer : null,
+      tint: success ? Colors.transparent : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (success) ...[
-                Icon(
-                  Icons.check_circle_rounded,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: Semantics(
-                  liveRegion: !active,
-                  child: SelectableText(tx.status!),
-                ),
-              ),
-              if (!active && batch == null)
-                IconButton(
-                  tooltip: tr('收起提示'),
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close_rounded, size: 19),
-                  onPressed: () => setState(() {
-                    if (tx == _transfer) {
-                      _hiddenTx = tx.status;
-                    } else {
-                      _hiddenRx = tx.status;
-                    }
-                  }),
-                ),
-            ],
-          ),
-          if (progress != null) ...[
+          if (_result == null || !success)
+            Text(tx.status!, textAlign: TextAlign.center),
+          if (progress != null && _result == null) ...[
             const SizedBox(height: 12),
             if (progress.detail case final detail?) ...[
               Text(detail),
@@ -1320,6 +1439,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             ),
           ],
           Wrap(
+            alignment: WrapAlignment.center,
             spacing: 8,
             children: [
               if (batch != null && batch.expiresAt == null && !tx.scanning)
@@ -1373,11 +1493,14 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                         label: Text(tr('已信任的设备')),
                       )
                     : TextButton.icon(
-                        onPressed: () => _trust(
-                          peer?.alias ?? sender!.alias,
-                          peer?.icon ?? sender!.icon,
-                          pin,
-                        ),
+                        onPressed: () {
+                          _dismiss?.cancel();
+                          _trust(
+                            peer?.alias ?? sender!.alias,
+                            peer?.icon ?? sender!.icon,
+                            pin,
+                          );
+                        },
                         icon: const Icon(Icons.add_moderator_outlined),
                         label: Text(tr('信任此设备')),
                       ),
@@ -1790,6 +1913,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       }
                     },
             ),
+            row(tr('存储管理'), () => _detail(tr('存储管理'), const StorageTools())),
             group(tr('设备')),
             row(tr('本机核验码'), _myCodes),
             if (_desktop)

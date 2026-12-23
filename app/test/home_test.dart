@@ -1,3 +1,4 @@
+import 'package:easylink/history.dart';
 import 'dart:typed_data';
 
 import 'package:easylink/device_profile.dart';
@@ -244,6 +245,9 @@ void main() {
     await tap(tester, '设置');
     expect(find.text('隐私政策'), findsNothing);
     expect(find.text('关于 EasyLink'), findsNothing);
+    expect(find.text('存储管理'), findsOneWidget);
+    await tester.drag(find.text('存储管理'), const Offset(0, -280));
+    await tester.pumpAndSettle();
     expect(find.text('EasyLink'), findsOneWidget);
     expect(
       tester.getCenter(find.text('v$currentVersion')).dy,
@@ -291,7 +295,22 @@ void main() {
       await tester.tap(find.text('查看传输进度'));
       await tester.pump();
       expect(find.text('25%'), findsOneWidget);
+      task.latestResult = HistoryEntry(
+        incoming: !send,
+        peer: 'Orion',
+        time: DateTime.now(),
+        total: 1,
+        result: HistoryResult.completed,
+        files: const [HistoryFile(name: 'sample.zip', size: 100)],
+      );
       task.simulate(send, false);
+      await tester.pump();
+      expect(find.text(send ? '发送完成' : '接收完成'), findsOneWidget);
+      expect(find.text('设置'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      if (!send) {
+        await tester.tap(find.text('完成'));
+      }
       await tester.pump();
       expect(find.text('25%'), findsNothing);
       expect(find.text('设置'), findsOneWidget);

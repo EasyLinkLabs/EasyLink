@@ -1,5 +1,22 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "已暂停。继续发送需要接收方再次确认。":
+      "Paused. The receiver must approve again when you resume.",
+  "存储管理": "Storage management",
+  "完成": "Done",
+  "传输中断": "Transfer interrupted",
+  "发送完成": "Sent",
+  "接收完成": "Received",
+  "请用原设备重新发送同一文件。": "Resend the same file from the original device.",
+  "未完成接收": "Incomplete downloads",
+  "仅清理闲置缓存和日志，保留原文件及已接收文件。":
+      "Only unused cache and logs are cleared. Originals and received files are kept.",
+  "诊断日志": "Diagnostic logs",
+  "过期安装包": "Expired installers",
+  "发送临时文件": "Temporary outgoing files",
+  "{0} 小时": "{0} hours",
+  "续传缓存保留时间": "Keep resume data for",
+  "清理": "Clear",
   "请选择保存位置": "Choose where to save the installer",
   "下载安装包": "Download installer",
   "可在易连内下载并核对文件。未验证发布者，请手动安装。":
