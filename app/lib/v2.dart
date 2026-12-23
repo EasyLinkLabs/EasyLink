@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'background.dart';
 import 'device_profile.dart';
 import 'dart:io';
@@ -430,8 +431,9 @@ class Beacon extends StatefulWidget {
 class _BeaconState extends State<Beacon> with SingleTickerProviderStateMixin {
   late final controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1800),
+    duration: const Duration(milliseconds: 6000),
   );
+
   @override
   void dispose() {
     controller.dispose();
@@ -442,77 +444,137 @@ class _BeaconState extends State<Beacon> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final animate = widget.active && !MediaQuery.disableAnimationsOf(context);
     if (animate && !controller.isAnimating) {
-      controller.repeat(reverse: true);
+      controller.repeat();
     } else if (!animate) {
       controller.stop();
     }
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final size = MediaQuery.sizeOf(context);
-    final side = (size.shortestSide * .56).clamp(160.0, 242.0);
+    final side = (MediaQuery.sizeOf(context).shortestSide * .56).clamp(
+      160.0,
+      242.0,
+    );
     return Center(
       child: SizedBox.square(
         dimension: side * 1.12,
-        child: AnimatedBuilder(
-          animation: controller,
-          child: RepaintBoundary(child: CustomPaint(painter: _LinkMark(dark))),
-          builder: (context, child) {
-            final t = animate
-                ? Curves.easeInOutSine.transform(controller.value)
-                : .5;
-            return Opacity(
-              opacity: widget.active ? 0.82 + .18 * t : .45,
-              child: Transform.scale(
-                scale: (.90 + .15 * t) / 1.12,
-                child: child,
+        child: RepaintBoundary(
+          child: Opacity(
+            opacity: widget.active ? 1 : .45,
+            child: CustomPaint(
+              painter: _LinkMark(
+                Theme.of(context).brightness == Brightness.dark,
+                animate ? controller : null,
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-// Draw the three rounded strokes on a transparent canvas in the reference's
-// 300-unit coordinate space, trimming its outer margin symmetrically.
 class _LinkMark extends CustomPainter {
-  const _LinkMark(this.dark);
+  _LinkMark(this.dark, this.phase) : super(repaint: phase);
   final bool dark;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 200);
-    canvas.translate(-50, -50);
-    final teal = dark ? const Color(0xff53d9c8) : const Color(0xff10736b);
-    final mint = dark ? const Color(0xff99f4df) : const Color(0xff17bba5);
-    final pen = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 30;
-    canvas.drawPath(
-      Path()
-        ..moveTo(136, 107)
-        ..lineTo(164, 79)
-        ..cubicTo(201, 42, 258, 99, 221, 136)
-        ..lineTo(193, 164),
-      pen..color = teal,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(107, 136)
-        ..lineTo(79, 164)
-        ..cubicTo(42, 201, 99, 258, 136, 221)
-        ..lineTo(164, 193),
-      pen..color = mint,
-    );
-    canvas.drawLine(
-      const Offset(131, 169),
-      const Offset(169, 131),
-      pen..strokeWidth = 23,
-    );
+  final Animation<double>? phase;
+
+  // Original SVG centred at (150,150). Split the U into four cubic
+  // segments so every control point has a matching point on the ring.
+  static const magnet = [
+    Offset(-14, -43),
+    Offset(-14 + 28 / 3, -43 - 28 / 3),
+    Offset(14 - 28 / 3, -71 + 28 / 3),
+    Offset(14, -71),
+    Offset(32.5, -89.5),
+    Offset(56, -84.5),
+    Offset(70.25, -70.25),
+    Offset(84.5, -56),
+    Offset(89.5, -32.5),
+    Offset(71, -14),
+    Offset(71 - 28 / 3, -14 + 28 / 3),
+    Offset(43 + 28 / 3, 14 - 28 / 3),
+    Offset(43, 14),
+  ];
+
+  static double smooth(double value) {
+    final x = value.clamp(0.0, 1.0);
+    return x * x * (3 - 2 * x);
+  }
+
+  static Path morph(double bend, double gap, double angle, double length) {
+    final step = length / 4;
+    final k = 4 / 3 * math.tan(step / 4);
+    final shift = Offset(gap, -gap);
+    Offset mix(int i, Offset target) =>
+        Offset.lerp(magnet[i] + shift, target, bend)!;
+    Offset point(int i) =>
+        Offset.fromDirection(angle - math.pi / 4 + (i - 2) * step, 88);
+    var p = point(0);
+    final start = mix(0, p);
+    final path = Path()..moveTo(start.dx, start.dy);
+    for (var i = 1; i <= 4; i++) {
+      final q = point(i);
+      final a = mix(3 * i - 2, p + Offset(-p.dy, p.dx) * k);
+      final b = mix(3 * i - 1, q - Offset(-q.dy, q.dx) * k);
+      final c = mix(3 * i, q);
+      path.cubicTo(a.dx, a.dy, b.dx, b.dy, c.dx, c.dy);
+      p = q;
+    }
+    return path;
   }
 
   @override
-  bool shouldRepaint(_LinkMark oldDelegate) => dark != oldDelegate.dark;
+  void paint(Canvas canvas, Size size) {
+    final t = (phase?.value ?? 0) * 6000 - 1500;
+    final end = t - 3900;
+    final snap = smooth((end - 310) / 140);
+    final bounce = snap - smooth((end - 450) / 150);
+    final gap = 10 * smooth(t / 400) * (1 - snap) - 1.6 * bounce;
+    final bar = 1 - smooth(t / 350) + smooth((end - 340) / 155);
+    final bend = smooth((t - 400) / 500) - smooth((end - 170) / 220);
+
+    // Start turning 180 ms before the morph finishes. Integrating
+    // smoothstep avoids stopping at the boundary between the two motions.
+    final remaining = (-end).clamp(0.0, 200.0);
+    final x = end > -200
+        ? 3000 - remaining * remaining * (2 - remaining / 200) / 200
+        : t - 900;
+    final z = ((x + 180) / 360).clamp(0.0, 1.0);
+    final travel = x >= 180 ? x : 360 * z * z * z * (1 - z / 2);
+    final turn = travel * 2 * math.pi / 1500;
+    final wave = math.sin(turn);
+    final angle = turn - .45 * wave;
+    final stretch = 1.24 * wave * smooth(travel / 340);
+    final upper = dark ? const Color(0xfff6fff8) : const Color(0xff107368);
+    final lower = dark ? const Color(0xffb9f9a5) : const Color(0xff1cbaa2);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 30;
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(size.width / 250 * (1 + .06 * bounce));
+    canvas.drawPath(
+      morph(bend, gap, angle, math.pi - .56 + stretch),
+      pen..color = upper,
+    );
+    canvas.rotate(math.pi);
+    canvas.drawPath(
+      morph(bend, gap, angle, math.pi - .56 - stretch),
+      pen..color = lower,
+    );
+    if (bar > 0) {
+      canvas.drawLine(
+        Offset(-19, 19) * bar,
+        Offset(19, -19) * bar,
+        pen..strokeWidth = 23 * smooth(bar * 3),
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LinkMark oldDelegate) =>
+      dark != oldDelegate.dark || phase != oldDelegate.phase;
 }
 
 String modeLabel(ThemeMode mode) => switch (mode) {
