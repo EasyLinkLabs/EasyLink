@@ -196,7 +196,25 @@ class _GettingStartedState extends State<GettingStarted> {
                                 height: 1.55,
                               ),
                             ),
-                            if (!widget.coreAvailable) ...[
+                            if (widget.coreAvailable) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.check_circle_outline,
+                                    size: 18,
+                                    color: c.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      tr('文件传输组件已加载'),
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ] else ...[
                               const SizedBox(height: 10),
                               Text(tr('未加载文件传输组件。请从官网下载对应系统的完整安装包。')),
                             ],

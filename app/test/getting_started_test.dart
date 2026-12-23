@@ -143,6 +143,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expect(find.text('文件传输组件已加载'), findsOneWidget);
         await tap(tester, find.text('用安卓手机当摄像头或麦克风'));
         expect(calls, isEmpty);
         await tap(tester, find.text('检查会议组件'));
