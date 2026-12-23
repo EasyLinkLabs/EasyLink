@@ -281,7 +281,10 @@ void main() {
           home: Scaffold(
             body: ListView(
               children: [
-                UpdateNotice(controller: service),
+                UpdateBadge(
+                  controller: service,
+                  child: const Icon(Icons.settings),
+                ),
                 UpdateSettings(controller: service),
               ],
             ),
@@ -291,7 +294,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('检查更新'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('可更新至 v0.11.0'));
+      bool dot() => tester.widget<Badge>(find.byType(Badge)).isLabelVisible;
+      expect(dot(), isFalse);
+      await service.configure(enable: true);
+      await tester.pumpAndSettle();
+      expect(dot(), isTrue);
+      await service.configure(enable: false);
+      await tester.pumpAndSettle();
+      expect(dot(), isFalse);
+      await service.configure(enable: true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看 v0.11.0'));
       await tester.pumpAndSettle();
       expect(find.text('支持安装向导。'), findsOneWidget);
       expect(find.textContaining('立即更新'), findsOneWidget);
@@ -302,7 +315,11 @@ void main() {
       expect(find.textContaining('请勿直接卸载'), findsOneWidget);
       await tester.tap(find.text('跳过此版本'));
       await tester.pumpAndSettle();
-      expect(find.text('可更新至 v0.11.0'), findsNothing);
+      expect(dot(), isFalse);
+      await service.check();
+      await tester.pumpAndSettle();
+      expect(service.available, isNotNull);
+      expect(dot(), isFalse);
       expect(tester.takeException(), isNull);
     },
   );

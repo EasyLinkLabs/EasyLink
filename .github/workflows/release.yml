@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.10.5 ]]; then
+          if [[ "$APP_VERSION" == 0.10.6 ]]; then
+            changes="**本轮更新**　移除发送页更新横幅。开启启动时检查更新后，有新版本时在设置和检查更新处显示红点。"
+            news="Update dots on Settings and Check for updates replace the Send banner when startup checks are enabled."
+          elif [[ "$APP_VERSION" == 0.10.5 ]]; then
             changes="**本轮更新**　全屏确认发送和接收，显示实际保存目录。简化信任弹窗，固定二维码位置，统一收发进度页。"
             news="Full-screen transfer requests show files and the selected destination. Simpler device trust, stable QR layout and aligned progress details."
           elif [[ "$APP_VERSION" == 0.10.4 ]]; then

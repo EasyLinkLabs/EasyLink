@@ -15,7 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'strings.dart';
 
 // Tested against pubspec.yaml. Apple developer previews have a separate counter.
-const currentVersion = '0.10.5';
+const currentVersion = '0.10.6';
 const currentApplePreview = 1;
 const _repository = 'EasyLinkLabs/EasyLink';
 const _api = 'https://api.github.com/repos/$_repository/releases';
@@ -261,10 +261,9 @@ class UpdateController extends ChangeNotifier {
     }
   }
 
-  void dismiss() {
-    available = null;
-    notifyListeners();
-  }
+  // Manual checks can show skipped releases without restoring the dot.
+  AvailableUpdate? get notification =>
+      automatic && available?.version != _skipped ? available : null;
 }
 
 bool validDownloadHost(Uri uri) =>

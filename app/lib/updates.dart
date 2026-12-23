@@ -8,35 +8,27 @@ final _local = UpdateTarget.local == null
     ? null
     : UpdateController(UpdateTarget.local!);
 
-class UpdateNotice extends StatelessWidget {
-  const UpdateNotice({super.key, this.controller});
+class UpdateBadge extends StatelessWidget {
+  const UpdateBadge({super.key, required this.child, this.controller});
+  final Widget child;
   final UpdateController? controller;
 
   @override
   Widget build(BuildContext context) {
     final service = controller ?? _local;
-    if (service == null) return const SizedBox.shrink();
+    if (service == null) return child;
     return ListenableBuilder(
       listenable: service,
-      builder: (context, _) {
-        final update = service.available;
-        if (update == null) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Material(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            borderRadius: BorderRadius.circular(16),
-            child: ListTile(
-              leading: const Icon(Icons.system_update_alt),
-              title: Text(tr('可更新至 v{0}', [update.version])),
-              subtitle: Text(tr('查看更新内容和安装说明')),
-              onTap: () => _details(context, service, update),
-              trailing: IconButton(
-                tooltip: tr('稍后再看'),
-                icon: const Icon(Icons.close),
-                onPressed: service.dismiss,
-              ),
-            ),
+      child: child,
+      builder: (context, icon) {
+        final update = service.notification;
+        return Semantics(
+          label: update == null ? null : tr('可更新至 v{0}', [update.version]),
+          child: Badge(
+            isLabelVisible: update != null,
+            backgroundColor: Colors.red,
+            smallSize: 8,
+            child: icon,
           ),
         );
       },

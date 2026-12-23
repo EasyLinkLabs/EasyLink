@@ -975,7 +975,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         if (offer == null && receiving)
           ..._receiveBody()
         else if (offer == null) ...[
-          const UpdateNotice(),
           if (_packing) Text(tr("正在打包文件夹…")),
           const SizedBox(height: 14),
           _wrapDrop(_sources()),
@@ -1522,6 +1521,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       String? value,
       Widget? leading,
       VoidCallback? reset,
+      Widget? trailing,
     }) => Material(
       color: c.surface,
       child: InkWell(
@@ -1565,7 +1565,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   ),
                 ),
               const SizedBox(width: 8),
-              Glyph('chevron-right', size: 17, color: c.onSurfaceVariant),
+              trailing ??
+                  Glyph('chevron-right', size: 17, color: c.onSurfaceVariant),
             ],
           ),
         ),
@@ -1703,7 +1704,17 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   _detail(tr('高级选项'), AdvancedTools(pin: _profile.fingerprint)),
             ),
             row(tr('使用帮助'), _guide),
-            row(tr('检查更新'), () => checkNow(context)),
+            row(
+              tr('检查更新'),
+              () => checkNow(context),
+              trailing: UpdateBadge(
+                child: Glyph(
+                  'chevron-right',
+                  size: 17,
+                  color: c.onSurfaceVariant,
+                ),
+              ),
+            ),
             const SizedBox(height: 36),
             Center(
               child: Column(

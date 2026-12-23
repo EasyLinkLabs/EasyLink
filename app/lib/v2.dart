@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'sky.dart';
 import 'strings.dart';
 import 'workspace.dart';
+import 'updates.dart';
 
 final v2Prefs = Preferences();
 
@@ -240,11 +241,16 @@ class V2Frame extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       );
-      final icon = Badge(
-        isLabelVisible: i == 1 && receiving || i == activeMedia,
-        backgroundColor: request && i == 1 ? c.error : const Color(0xff14bf92),
-        child: Glyph(items[i].$2, color: color),
-      );
+      final glyph = Glyph(items[i].$2, color: color);
+      final icon = i == 4
+          ? UpdateBadge(child: glyph)
+          : Badge(
+              isLabelVisible: i == 1 && receiving || i == activeMedia,
+              backgroundColor: request && i == 1
+                  ? c.error
+                  : const Color(0xff14bf92),
+              child: glyph,
+            );
       return Semantics(
         selected: active,
         button: true,
