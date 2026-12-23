@@ -372,6 +372,7 @@ Future<void> _write(SecureSocket socket, Event message) async {
 }
 
 class MediaSignal {
+  static String invitationName(String code) => _parse(code).name;
   MediaSignal._(this._socket, this._iterator, this.remoteAlias, this.checkCode);
   final SecureSocket _socket;
   final StreamIterator<Event> _iterator;

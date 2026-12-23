@@ -11,12 +11,15 @@ void main() {
       expect(prefs.echo, isTrue);
       expect(prefs.gain, isTrue);
       expect(prefs.audioOutput, isTrue);
+      expect(prefs.backgroundMedia, isFalse);
+      prefs.backgroundMedia = true;
       prefs.echo = false;
       prefs.gain = false;
       prefs.videoOutput = false;
       prefs.withMic = true;
       final restored = Preferences()
         ..restoreMedia(prefs.serialize().split('\n'));
+      expect(restored.backgroundMedia, isTrue);
       expect(restored.height, 480);
       expect(restored.noise, isFalse);
       expect(restored.discoverable, isFalse);

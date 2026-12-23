@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.3 ]]; then
+          if [[ "$APP_VERSION" == 0.11.4 ]]; then
+            changes="**本轮更新**　摄像头和麦克风统一连接流程。点击电脑或扫码直接请求共享，连接进度在同一页面显示。安卓后台共享可在右上角设置。"
+            news="Camera and microphone use one connection screen. Tap a computer or scan to request sharing. Android background sharing is available in media settings."
+          elif [[ "$APP_VERSION" == 0.11.3 ]]; then
             changes="**本轮更新**　Windows 麦克风波形改用实际接收的声音。重新连接或切回易连时刷新音频设备状态，显示输出失败原因。"
             news="Windows now meters received audio independently of speaker playback, refreshes microphone status on reconnect and resume, and explains output failures."
           elif [[ "$APP_VERSION" == 0.11.2 ]]; then

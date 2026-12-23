@@ -1,3 +1,4 @@
+import 'background.dart';
 import 'device_profile.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ class Preferences {
       videoOutput = true,
       audioOutput = true,
       withMic = false;
+  bool backgroundMedia = false;
   bool discoverable = true;
   final hints = <bool>{};
   Future<File> file() async =>
@@ -42,6 +44,7 @@ class Preferences {
     gain = data.length < 8 || data[7] != 'off';
     videoOutput = data.length < 9 || data[8] != 'off';
     audioOutput = data.length < 10 || data[9] != 'off';
+    backgroundMedia = data.length > 11 && data[11] == 'on';
     withMic = data.length > 10 && data[10] == 'on';
   }
 
@@ -52,7 +55,14 @@ class Preferences {
     discoverable ? 'on' : 'off',
     hints.contains(true) ? 'yes' : 'no',
     hints.contains(false) ? 'yes' : 'no',
-    for (final value in [echo, gain, videoOutput, audioOutput, withMic])
+    for (final value in [
+      echo,
+      gain,
+      videoOutput,
+      audioOutput,
+      withMic,
+      backgroundMedia,
+    ])
       value ? 'on' : 'off',
   ].join('\n');
 
@@ -481,6 +491,7 @@ Future<void> mediaOptions(
   var height = p.height, noise = p.noise, echo = p.echo, gain = p.gain;
   var output = video ? p.videoOutput : p.audioOutput;
   var both = p.withMic;
+  var background = p.backgroundMedia;
   final saved = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
@@ -558,6 +569,22 @@ Future<void> mediaOptions(
                 value: output,
                 onChanged: (v) => update(() => output = v),
               ),
+              if (Platform.isAndroid)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(tr('后台和锁屏时继续共享')),
+                  value: background,
+                  onChanged: (v) async {
+                    final ok = v && await ForegroundTasks.permission();
+                    if (!ctx.mounted) return;
+                    update(() => background = ok);
+                    if (v && !ok) {
+                      ScaffoldMessenger.of(
+                        ctx,
+                      ).showSnackBar(SnackBar(content: Text(tr('请先开启通知权限'))));
+                    }
+                  },
+                ),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
@@ -570,6 +597,7 @@ Future<void> mediaOptions(
     ),
   );
   if (saved != true) return;
+  p.backgroundMedia = background;
   if (video) {
     p.height = height;
     p.videoOutput = output;

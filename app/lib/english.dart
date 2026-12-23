@@ -1,5 +1,10 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "在手机右上角设置共享选项。点击电脑或扫码发起请求，核对配对码后在电脑点「允许」。":
+      "Adjust sharing settings at the top right. Tap a computer or scan to request sharing. Verify the code and allow on the computer.",
+  "点击电脑或扫码请求共享{0}": "Tap a computer or scan to request sharing: {0}",
+  "正在建立共享…": "Starting sharing…",
+  "取消连接": "Cancel connection",
   "已检测到 VB-CABLE。请在手机麦克风设置中打开「用作会议设备」。":
       "VB-CABLE detected. Turn on Use in meeting apps in the phone microphone settings.",
   "网络自检": "Network check",
