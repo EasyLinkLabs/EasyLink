@@ -358,28 +358,82 @@ class AdvancedTools extends StatelessWidget {
   const AdvancedTools({super.key, this.pin});
   final String? pin;
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (pin != null)
-        ExpansionTile(title: Text(tr('文件传输身份')), children: [PinText(pin!)]),
-      if (Platform.isAndroid)
-        ListTile(
-          leading: const Icon(Icons.notifications_outlined),
-          title: Text(tr('开启传输通知')),
-          subtitle: Text(tr('在通知栏查看进度或取消传输。不开启也能收发文件。')),
-          onTap: () async {
-            final ok = await ForegroundTasks.permission();
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(ok ? tr('已允许通知') : tr('通知未开启，可在系统设置中允许通知。')),
-                ),
-              );
-            }
-          },
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget section(String label, List<Widget> rows) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 8, 6, 10),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: colors.primary,
+              fontWeight: FontWeight.w600,
+              fontSize: 14,
+            ),
+          ),
         ),
-      const DiagnosticsTile(),
-      const CheckpointsTile(),
-    ],
-  );
+        Material(
+          color: colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: ListTileTheme(
+            data: ListTileThemeData(
+              iconColor: colors.primary,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 4,
+              ),
+              subtitleTextStyle: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+            ),
+            child: Column(children: rows),
+          ),
+        ),
+        const SizedBox(height: 22),
+      ],
+    );
+    return Column(
+      children: [
+        section(tr('传输与安全'), [
+          if (pin != null)
+            ExpansionTile(
+              leading: const Icon(Icons.fingerprint),
+              title: Text(tr('文件传输身份')),
+              subtitle: Text(tr('与对方核对设备指纹')),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: PinText(pin!),
+                ),
+              ],
+            ),
+          if (Platform.isAndroid)
+            ListTile(
+              leading: const Icon(Icons.notifications_outlined),
+              title: Text(tr('开启传输通知')),
+              subtitle: Text(tr('在通知栏查看进度或取消传输。不开启也能收发文件。')),
+              onTap: () async {
+                final ok = await ForegroundTasks.permission();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok ? tr('已允许通知') : tr('通知未开启，可在系统设置中允许通知。'),
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+
+          const CheckpointsTile(),
+        ]),
+        section(tr('应用更新'), [const UpdateSettings(preferencesOnly: true)]),
+        section(tr('故障排查'), [const DiagnosticsTile()]),
+      ],
+    );
+  }
 }

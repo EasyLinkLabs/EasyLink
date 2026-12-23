@@ -24,6 +24,7 @@ void main() {
     final items = [sample('/a/报告.pdf', 999), sample('/b/报告.pdf', 1)];
     await tester.pumpWidget(EasyLinkApp(pickFiles: () async => items));
     await tester.pumpAndSettle();
+    await pick(tester, '发送');
     await pick(tester, '文件');
     await pick(tester, '文件');
     expect(find.text('已选 2 个文件 · 1.0 KB'), findsOneWidget);
@@ -45,6 +46,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await pick(tester, '发送');
     await pick(tester, '文件');
     await pick(tester, '文件');
     expect(find.text('已选 1 个文件 · 0 B'), findsOneWidget);
@@ -55,6 +57,7 @@ void main() {
       EasyLinkApp(pickFiles: () async => throw Exception()),
     );
     await tester.pumpAndSettle();
+    await pick(tester, '发送');
     await pick(tester, '文件');
     expect(find.text('无法打开文件选择器，请重试。'), findsOneWidget);
     expect(

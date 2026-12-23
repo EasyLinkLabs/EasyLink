@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.10.3 ]]; then
+          if [[ "$APP_VERSION" == 0.10.4 ]]; then
+            changes="**本轮更新**　启动即进入接收页。安卓「媒体」直达系统相册，Android 10 及以上默认保存到下载目录。重新整理高级选项，版本号移至设置底部。"
+            news="Receive opens first. Android uses the system photo picker and defaults to Downloads on Android 10+. Redesigned advanced settings and version footer."
+          elif [[ "$APP_VERSION" == 0.10.3 ]]; then
             changes="**本轮更新**　简化接收页和更新弹窗，扫码直接打开相机。Android 10 及以上默认保存到下载/EasyLink，新文件确认保存后清理临时副本。"
             news="Simpler receiving and updates, direct QR scanning, and automatic cleanup after verified saves. Android 10+ defaults to Downloads/EasyLink."
           elif [[ "$APP_VERSION" == 0.10.2 ]]; then

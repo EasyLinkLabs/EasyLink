@@ -277,13 +277,13 @@ class V2Frame extends StatelessWidget {
     }
 
     return PopScope(
-      canPop: page == 0 && collapseProgress == null,
+      canPop: page == 1 && collapseProgress == null,
       onPopInvokedWithResult: (pop, _) {
         if (pop) return;
         if (collapseProgress != null) {
           collapseProgress!();
         } else {
-          select(0);
+          select(1);
         }
       },
       child: Scaffold(
@@ -303,7 +303,7 @@ class V2Frame extends StatelessWidget {
                       vertical: 30,
                     ),
                     children: [
-                      for (int i = 0; i < 5; i++)
+                      for (final i in const [1, 0, 2, 3, 4])
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: item(i),
@@ -334,7 +334,7 @@ class V2Frame extends StatelessWidget {
                   minimum: const EdgeInsets.all(6),
                   child: Row(
                     children: [
-                      for (int i = 0; i < 5; i++)
+                      for (final i in const [1, 0, 2, 3, 4])
                         Expanded(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 1),

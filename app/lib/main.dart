@@ -4,7 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'sky.dart';
 import 'v2.dart';
 import 'update_service.dart' show currentVersion;
-import 'package:url_launcher/url_launcher.dart';
+
 import 'checkpoints.dart';
 import 'background.dart';
 import 'diagnostics.dart';
@@ -161,7 +161,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Section _section = Section.files;
   bool _discovery = false;
   bool _hasScanned = false;
-  int _page = 0;
+  int _page = 1;
   String? _hiddenTx;
   String? _hiddenRx;
 
@@ -188,7 +188,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         return;
       }
       if (action == 'camera' || action == 'microphone') {
-        _select(Section.preview);
+        _go(action == "camera" ? 2 : 3);
         if (_preview) {
           _videoPreset = action == 'camera';
           _page = _videoPreset! ? 2 : 3;
@@ -203,9 +203,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     await _profile.initialize();
     if (!mounted) return;
     setState(_applyProfile);
-    if (_page == 1 && _receiver.available && !_receiver.receiving) {
-      _toggle?.call(true);
-    }
     ForegroundTasks.shortcut = _shortcut;
     if (Platform.isAndroid) {
       await _shortcut();
@@ -236,6 +233,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         _receiver.offer == null) {
       _select(Section.preview);
       return;
+    }
+    if (_page == 1 && _receiver.available && !_receiver.receiving) {
+      _toggle?.call(true);
     }
     if (_transfer.available && !_transfer.sending && !_hasScanned) _search();
   }
@@ -424,7 +424,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   }
 
   Future<void> _import(List<XFile> items) async {
-    if (!mounted || _locked || ModalRoute.of(context)?.isCurrent != true) {
+    if (!mounted ||
+        _locked ||
+        _receiver.offer != null ||
+        ModalRoute.of(context)?.isCurrent != true) {
       _share.release(items.map((f) => f.path));
       if (mounted) _notify(tr('请先结束当前操作，再重新添加文件。'));
       return;
@@ -477,6 +480,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     if (_files.isNotEmpty) {
+      if (_receiver.receiving && !_receiver.downloading) _toggle?.call(false);
       _page = 0;
       _section = Section.files;
       if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -1766,9 +1770,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               value: _desktop
                   ? (_receiver.preferredDirectory ?? tr('每次接收时选择'))
                   : (_destination ??
-                        (Platform.isAndroid
-                            ? tr('下载 / EasyLink')
-                            : tr('应用内 / EasyLink'))),
+                        (Platform.isAndroid ? tr('下载') : tr('应用内 / EasyLink'))),
               reset:
                   (_desktop ? _receiver.preferredDirectory : _destination) ==
                       null
@@ -1811,41 +1813,46 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             group(tr('其他')),
             row(
               tr('高级选项'),
-              () => _detail(
-                tr('高级选项'),
-                Column(
-                  children: [
-                    AdvancedTools(pin: _profile.fingerprint),
-                    const UpdateSettings(preferencesOnly: true),
-                  ],
-                ),
-              ),
+              () =>
+                  _detail(tr('高级选项'), AdvancedTools(pin: _profile.fingerprint)),
             ),
             row(tr('使用帮助'), _guide),
-            row(tr('隐私政策'), () async {
-              if (!await launchUrl(
-                    Uri.parse(
-                      'https://easylinklabs.github.io/EasyLink-Web/privacy.html',
-                    ),
-                  ) &&
-                  mounted) {
-                _notify(tr('无法打开浏览器'));
-              }
-            }),
             row(tr('检查更新'), () => checkNow(context)),
-            row(
-              tr('关于 EasyLink'),
-              () => showAboutDialog(
-                context: context,
-                applicationName: 'EasyLink',
-                applicationVersion: 'v$currentVersion',
-                applicationIcon: Image.asset(
-                  'assets/brand/easylink.png',
-                  width: 44,
-                ),
+            const SizedBox(height: 36),
+            Center(
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Image.asset(
+                        'assets/brand/easylink.png',
+                        width: 36,
+                        height: 36,
+                        excludeFromSemantics: true,
+                      ),
+                      const SizedBox(width: 10),
+                      const Flexible(
+                        child: Text(
+                          'EasyLink',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.6,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'v$currentVersion',
+                    style: TextStyle(color: c.onSurfaceVariant, fontSize: 13),
+                  ),
+                ],
               ),
-              value: 'v$currentVersion',
             ),
+            const SizedBox(height: 12),
           ],
         ),
       ),

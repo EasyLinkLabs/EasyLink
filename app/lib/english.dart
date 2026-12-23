@@ -1,5 +1,10 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "下载": "Downloads",
+  "传输与安全": "Transfers and security",
+  "与对方核对设备指纹": "Compare fingerprints with the other device",
+  "应用更新": "App updates",
+  "故障排查": "Troubleshooting",
   "核验后打开系统安装界面。请勿直接卸载旧版。":
       "After verification, the system installer opens. Keep the current app installed.",
   "更新选项": "Update options",

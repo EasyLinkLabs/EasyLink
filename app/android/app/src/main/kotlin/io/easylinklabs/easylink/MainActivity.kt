@@ -1,5 +1,7 @@
 package io.easylinklabs.easylink
 
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
@@ -279,7 +281,7 @@ class MainActivity : FlutterActivity() {
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, source.name)
             put(android.provider.MediaStore.MediaColumns.MIME_TYPE, receivedMime(source))
-            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/EasyLink")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
             put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
         }
         return requireNotNull(contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
@@ -428,13 +430,19 @@ class MainActivity : FlutterActivity() {
         if (pendingPick != null) return reply.error("busy", null, null)
         pendingPick = reply
         try {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-                if (media) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }, PICK_REQUEST)
+            val picker = if (media) {
+                // Use the platform photo grid (or its system backport) without broad library access.
+                ActivityResultContracts.PickMultipleVisualMedia().createIntent(
+                    this, PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                )
+            } else {
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+            }
+            startActivityForResult(picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_REQUEST)
         } catch (_: Exception) {
             pendingPick = null
             reply.error("unavailable", null, null)

@@ -64,16 +64,23 @@ class UpdateSettings extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              tr('版本与更新'),
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(tr('当前版本 v{0}', [service.target.installed])),
+            if (!preferencesOnly) ...[
+              Text(
+                tr('版本与更新'),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(tr('当前版本 v{0}', [service.target.installed])),
+            ],
             SwitchListTile(
-              contentPadding: EdgeInsets.zero,
+              secondary: preferencesOnly
+                  ? const Icon(Icons.system_update_alt)
+                  : null,
+              contentPadding: preferencesOnly
+                  ? const EdgeInsets.symmetric(horizontal: 16, vertical: 6)
+                  : EdgeInsets.zero,
               title: Text(tr('启动时检查更新')),
               subtitle: Text(tr('检查时会访问 GitHub，不发送设备名、文件或传输记录，不会自动安装。')),
               value: service.automatic,

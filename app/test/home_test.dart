@@ -5,6 +5,7 @@ import 'package:easylink/device_settings.dart';
 import 'package:easylink/main.dart';
 import 'package:easylink/network_help.dart';
 import 'package:easylink/transfer.dart';
+import 'package:easylink/update_service.dart' show currentVersion;
 import 'package:easylink/workspace.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -123,6 +124,34 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('Receive first, back to Receive, grouped tools and branding', (
+    tester,
+  ) async {
+    await start(tester, const Size(390, 920));
+    expect(tx.scans, 0);
+    expect(find.text('媒体'), findsNothing);
+    expect(
+      tester.getCenter(find.text('接收')).dx,
+      lessThan(tester.getCenter(find.text('发送')).dx),
+    );
+    await tap(tester, '发送');
+    expect(find.text('媒体'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('媒体'), findsNothing);
+    await tap(tester, '设置');
+    expect(find.text('隐私政策'), findsNothing);
+    expect(find.text('关于 EasyLink'), findsNothing);
+    expect(find.text('EasyLink'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('v$currentVersion')).dy,
+      greaterThan(tester.getCenter(find.text('EasyLink')).dy),
+    );
+    await tap(tester, '高级选项');
+    for (final title in ['传输与安全', '应用更新', '故障排查']) {
+      expect(find.text(title), findsOneWidget);
+    }
+  });
   testWidgets('history accessibility target opens the history route', (
     tester,
   ) async {
@@ -142,8 +171,8 @@ void main() {
       tester,
     ) async {
       await start(tester, const Size(320, 680));
-      if (!send) {
-        await tester.tap(find.text('接收'));
+      if (send) {
+        await tester.tap(find.text('发送'));
         await tester.pump();
       }
       final task = send ? tx : rx;
@@ -219,6 +248,8 @@ void main() {
       tester,
     ) async {
       await start(tester, Size(width, 840));
+      expect(tx.scans, 0);
+      await tap(tester, '发送');
       expect(tx.scans, 1);
       expect(find.text('接收'), findsOneWidget);
       expect(rx.receiving, isFalse);

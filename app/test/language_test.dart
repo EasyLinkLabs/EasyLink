@@ -39,6 +39,9 @@ void main() {
     lang.apply('en');
     await tester.pumpWidget(EasyLinkApp(pickFiles: () async => []));
     await tester.pumpAndSettle();
+    expect(find.text('Files'), findsNothing);
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
     expect(find.text('Files'), findsOneWidget);
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();

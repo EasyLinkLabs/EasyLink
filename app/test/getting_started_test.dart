@@ -60,7 +60,8 @@ void main() {
     }
 
     await start();
-    expect(find.text('文件').hitTestable(), findsOneWidget);
+    expect(find.text('文件'), findsNothing);
+    expect(find.text('接收'), findsOneWidget);
     expect(find.byType(GuideHint), findsNothing);
     await tap(tester, find.text('设置'));
     await tester.scrollUntilVisible(
