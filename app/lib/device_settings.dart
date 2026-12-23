@@ -331,23 +331,41 @@ Future<bool> confirmTrust(
         scrollable: true,
         title: Text(tr('信任这台设备？')),
         content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(alias, style: Theme.of(context).textTheme.titleMedium),
+            Portrait(alias, size: 72),
             const SizedBox(height: 8),
-            Text(tr('请在对方的「设置 → 高级选项 → 文件传输身份」中核对指纹。')),
-            PinText(pin),
-            Text(tr('仅用于辨认设备。收发文件仍需确认，也不会开启相机或麦克风。')),
+            Text(
+              alias,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(tr('仅记住设备，收发仍需确认。'), textAlign: TextAlign.center),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(tr('核对设备指纹')),
+              children: [PinText(pin)],
+            ),
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(tr('一致，添加信任')),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonal(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(tr('取消')),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(tr('信任')),
+                ),
+              ),
+            ],
           ),
         ],
       ),

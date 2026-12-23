@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.10.4 ]]; then
+          if [[ "$APP_VERSION" == 0.10.5 ]]; then
+            changes="**本轮更新**　全屏确认发送和接收，显示实际保存目录。简化信任弹窗，固定二维码位置，统一收发进度页。"
+            news="Full-screen transfer requests show files and the selected destination. Simpler device trust, stable QR layout and aligned progress details."
+          elif [[ "$APP_VERSION" == 0.10.4 ]]; then
             changes="**本轮更新**　启动即进入接收页。安卓「媒体」直达系统相册，Android 10 及以上默认保存到下载目录。重新整理高级选项，版本号移至设置底部。"
             news="Receive opens first. Android uses the system photo picker and defaults to Downloads on Android 10+. Redesigned advanced settings and version footer."
           elif [[ "$APP_VERSION" == 0.10.3 ]]; then

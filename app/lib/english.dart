@@ -1,5 +1,10 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "核对设备指纹": "Verify fingerprint",
+  "{0} 个文件 · {1}": "{0} files \u00b7 {1}",
+  "仅重传未确认的文件，可能产生副本。": "Retrying unconfirmed files may create duplicates.",
+  "仅记住设备，收发仍需确认。": "Remember this device. Transfers still require approval.",
+  "信任": "Trust",
   "下载": "Downloads",
   "传输与安全": "Transfers and security",
   "与对方核对设备指纹": "Compare fingerprints with the other device",

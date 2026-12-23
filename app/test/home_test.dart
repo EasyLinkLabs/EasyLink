@@ -53,13 +53,25 @@ class _Transfer extends Transfer {
     notifyListeners();
   }
 
-  void request() {
+  bool waiting = false;
+  @override
+  bool get receiving => waiting || super.receiving;
+
+  void readyCode(bool ready) {
+    waiting = true;
+    fingerprint = ready ? 'AA' * 32 : null;
+    notifyListeners();
+  }
+
+  void request({int count = 1}) {
     offer = Offer.fromEvent({
       'id': '1',
       'alias': '书房电脑',
       'fingerprint': 'EF' * 32,
       'files': [
         {'name': '相册.zip', 'size': 500},
+        for (var i = 1; i < count; i++)
+          {'name': '${"旅行照片" * 12}-$i.zip', 'size': 500},
       ],
     });
     notifyListeners();
@@ -123,6 +135,40 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Long batch scrolls independently of the receive actions', (
+    tester,
+  ) async {
+    await start(tester, const Size(320, 540));
+    rx.request(count: 50);
+    await tester.pumpAndSettle();
+    final accept = find.text('接收文件');
+    final before = tester.getRect(accept);
+    await tester.drag(find.byType(ListView), const Offset(0, -380));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('旅行照片'), findsWidgets);
+    expect(tester.getRect(accept), before);
+    await tap(tester, '拒绝');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('QR readiness does not move the receive controls', (
+    tester,
+  ) async {
+    await start(tester, const Size(320, 680));
+    rx.readyCode(false);
+    await tester.pump();
+    final qr = find.text('二维码');
+    final before = tester.getRect(qr);
+    FilledButton button() => tester.widget<FilledButton>(
+      find.ancestor(of: qr, matching: find.bySubtype<FilledButton>()),
+    );
+    expect(button().onPressed, isNull);
+    rx.readyCode(true);
+    await tester.pump();
+    expect(button().onPressed, isNotNull);
+    expect(tester.getRect(qr), before);
+  });
 
   testWidgets('Receive first, back to Receive, grouped tools and branding', (
     tester,
@@ -267,13 +313,19 @@ void main() {
       await tap(tester, '取消');
       expect(profile.additions, 0);
       await tap(tester, '信任此设备');
-      await tap(tester, '一致，添加信任');
+      await tap(tester, '信任');
       expect(profile.additions, 1);
       await tap(tester, '设置');
       rx.request();
       await tester.pumpAndSettle();
       expect(find.text('收到文件请求'), findsOneWidget);
       expect(find.text('接收文件'), findsOneWidget);
+      expect(find.text('设置'), findsNothing);
+      expect(find.text('应用内 / EasyLink'), findsOneWidget);
+      expect(find.text('查看完整指纹'), findsNothing);
+      await tester.tap(find.byTooltip('核对设备指纹'));
+      await tester.pumpAndSettle();
+      await tap(tester, '关闭');
       expect(rx.downloading, isFalse);
       await tap(tester, '拒绝');
       await tap(tester, '发送');

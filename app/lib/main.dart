@@ -34,6 +34,7 @@ import 'media.dart';
 import 'pairing.dart';
 import 'shared_files.dart';
 import 'transfer.dart';
+import 'transfer_views.dart';
 import 'updates.dart';
 
 export 'transfer.dart' show sizeLabel;
@@ -200,7 +201,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   }
 
   Future<void> _initialize() async {
-    await _profile.initialize();
+    await Future.wait([_profile.initialize(), _loadDestination()]);
     if (!mounted) return;
     setState(_applyProfile);
     ForegroundTasks.shortcut = _shortcut;
@@ -594,7 +595,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     _receiver.copyFailed = () {
       if (mounted) _notify(tr('自动另存失败，文件已保留在应用内。请检查目录授权和剩余空间。'));
     };
-    unawaited(_loadDestination());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _share.start(
@@ -653,6 +653,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   bool _wasSending = false, _wasReceiving = false;
   void _collapse() => setState(() => _focused = null);
   void _changed() {
+    if ((_transfer.sending && !_wasSending) ||
+        (_receiver.downloading && !_wasReceiving)) {
+      ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    }
     if (_transfer.sending && !_wasSending) _focused = _transfer;
     if (_receiver.downloading && !_wasReceiving) _focused = _receiver;
     _wasSending = _transfer.sending;
@@ -686,6 +690,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     );
     final offer = _receiver.offer;
     if (offer != null && offer != _lastOffer) {
+      ScaffoldMessenger.of(context).removeCurrentSnackBar();
       _page = 1;
       _section = Section.files;
       _hiddenRx = null;
@@ -714,48 +719,28 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (!_profile.ready || _locked || _files.isEmpty) return;
     if (_transfer.scanning) _transfer.stop();
     final files = retry ?? _files.values.map((item) => item.file).toList();
-    final size = files.fold<int>(0, (sum, f) => sum + _files[f.path]!.bytes);
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     setState(() => _confirming = true);
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(tr('确认发送')),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _peerLabel(peer),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 10),
-              if (_changedPin(peer.alias, peer.fingerprint)) _pinWarning(),
-              if (expiresAt == null) ...[
-                Text(tr('与对方「设置 → 高级选项 → 文件传输身份」中的指纹前四组核对，一致后再发送。')),
-                ReceiverCheck(peer.fingerprint),
-              ] else ...[
-                Text(tr('已核验二维码和设备指纹。请确认下方文件和收件设备。')),
-                PinText(peer.fingerprint),
-              ],
-              const Divider(height: 24),
-              if (retry != null) Text(tr('仅重传未获确认的文件。断网时对方可能已收到，请先核对，以免生成副本。')),
-              Text(tr('准备发送 {0} 个文件 · {1}', [files.length, sizeLabel(size)])),
-              for (final file in files) Text(file.name),
-            ],
-          ),
+    final entries = [
+      for (final file in files)
+        (name: file.name, size: _files[file.path]!.bytes),
+    ];
+    final approved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        fullscreenDialog: true,
+        builder: (ctx) => TransferReview(
+          name: _peerLabel(peer),
+          kind: peer.icon,
+          files: entries,
+          pin: peer.fingerprint,
+          trusted: _profile.isTrusted(peer.fingerprint),
+          retry: retry != null,
+          warning: _changedPin(peer.alias, peer.fingerprint)
+              ? _pinWarning()
+              : null,
+          approve: () => Navigator.pop(ctx, true),
+          decline: () => Navigator.pop(ctx, false),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(tr('发送')),
-          ),
-        ],
       ),
     );
     if (!mounted) return;
@@ -898,11 +883,12 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final media = _page == 2 || _page == 3;
     final focus = _focused;
+    final request = _receiver.offer;
     return Stack(
       fit: StackFit.expand,
       children: [
         Offstage(
-          offstage: focus != null,
+          offstage: focus != null || request != null,
           child: V2Frame(
             collapseProgress: focus == null ? null : _collapse,
             page: _page,
@@ -938,68 +924,15 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             ),
           ),
         ),
-        if (focus != null) _progressPage(focus),
-      ],
-    );
-  }
-
-  Widget _progressPage(Transfer task) {
-    final send = task == _transfer;
-    final fraction = task.progress?.fraction;
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: tr('收起进度页'),
-          icon: const Icon(Icons.keyboard_arrow_down),
-          onPressed: _collapse,
-        ),
-        title: Text(send ? tr('正在发送') : tr('正在接收')),
-        centerTitle: true,
-      ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox.square(
-                    dimension: 156,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      fit: StackFit.expand,
-                      children: [
-                        CircularProgressIndicator(
-                          value: fraction,
-                          strokeWidth: 9,
-                          strokeCap: StrokeCap.round,
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.primaryContainer,
-                        ),
-                        Center(
-                          child: fraction == null
-                              ? Glyph(send ? 'upload' : 'download', size: 48)
-                              : Text(
-                                  '${(fraction * 100).floor()}%',
-                                  style: Theme.of(
-                                    context,
-                                  ).textTheme.headlineLarge,
-                                ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 36),
-                  if (task.status != null) _status(task),
-                ],
-              ),
-            ),
+        if (request != null)
+          _incoming(request)
+        else if (focus != null)
+          TransferActivity(
+            task: focus,
+            send: focus == _transfer,
+            collapse: _collapse,
           ),
-        ),
-      ),
+      ],
     );
   }
 
@@ -1024,7 +957,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             icon: const Icon(Icons.open_in_full),
             label: Text(tr('查看传输进度')),
           ),
-        if (offer != null) _incoming(offer),
+
         if (receiving &&
             !rx.downloading &&
             rx.status != null &&
@@ -1228,15 +1161,16 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       ),
       const SizedBox(height: 24),
       if (!rx.available) Text(tr('未加载文件传输组件。请安装包含 EasyLink Core 的版本。')),
-      if (on && pin != null) ...[
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 10,
-          children: [
-            Semantics(
+      if (rx.available)
+        Center(
+          child: SizedBox(
+            height: 52,
+            child: Semantics(
               identifier: 'receiver-profile-${_profile.storageState}',
               child: FilledButton.tonalIcon(
-                onPressed: rx.downloading
+                onPressed: !on && _profile.ready && rx.status != null
+                    ? () => _toggle?.call(true)
+                    : !on || pin == null || rx.downloading
                     ? null
                     : () => showReceiveCode(
                         context,
@@ -1244,17 +1178,13 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                         reverse: canScanReceiveCode ? _scanDesktop : null,
                       ),
                 icon: const Glyph('scan-line'),
-                label: Text(tr('二维码')),
+                label: Text(
+                  !on && _profile.ready && rx.status != null
+                      ? tr('开启接收')
+                      : tr('二维码'),
+                ),
               ),
             ),
-          ],
-        ),
-      ],
-      if (!on && rx.available)
-        Center(
-          child: TextButton(
-            onPressed: _toggle == null ? null : () => _toggle?.call(true),
-            child: Text(tr('开启接收')),
           ),
         ),
     ];
@@ -1345,20 +1275,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           Wrap(
             spacing: 8,
             children: [
-              if (tx.sending && tx.reusedBytes > 0)
-                Text(tr('已复用 {0}', [sizeLabel(tx.reusedBytes)])),
-              if (tx.canPause)
-                TextButton.icon(
-                  onPressed: tx.pauseTransfer,
-                  icon: const Icon(Icons.pause),
-                  label: Text(tr('暂停')),
-                ),
-              if (active)
-                TextButton.icon(
-                  onPressed: tx.cancelling ? null : tx.cancelTransfer,
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: Text(tx.sending ? tr('取消发送') : tr('取消接收')),
-                ),
               if (batch != null && batch.expiresAt == null && !tx.scanning)
                 TextButton.icon(
                   onPressed: _locked
@@ -1506,37 +1422,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _saveLocation([StateSetter? refresh]) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(tr('本次运行的默认保存位置')),
-    subtitle: Text(
-      _receiver.preferredDirectory ?? tr('每次接收时选择'),
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    ),
-    enabled: !_accepting && !_receiver.downloading,
-    onTap: () async {
-      try {
-        final path = await getDirectoryPath(confirmButtonText: tr('保存到这里'));
-        if (mounted && path != null) {
-          setState(() => _receiver.preferredDirectory = path);
-          refresh?.call(() {});
-        }
-      } catch (_) {
-        if (mounted) _notify(tr('无法选择文件夹，请检查权限。'));
-      }
-    },
-    trailing: _receiver.preferredDirectory == null
-        ? const Icon(Icons.folder_open)
-        : IconButton(
-            tooltip: tr('恢复每次选择'),
-            onPressed: () {
-              setState(() => _receiver.preferredDirectory = null);
-              refresh?.call(() {});
-            },
-            icon: const Icon(Icons.clear),
-          ),
-  );
+  String get _destinationLabel => _desktop
+      ? (_receiver.preferredDirectory ?? tr('每次接收时选择'))
+      : (_destination ??
+            (Platform.isAndroid ? tr('下载') : tr('应用内 / EasyLink')));
 
   Future<void> _diagnose() async {
     final retry = await showDialog<bool>(
@@ -1767,10 +1656,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             row(
               tr('文件保存位置'),
               _pickDestination,
-              value: _desktop
-                  ? (_receiver.preferredDirectory ?? tr('每次接收时选择'))
-                  : (_destination ??
-                        (Platform.isAndroid ? tr('下载') : tr('应用内 / EasyLink'))),
+              value: _destinationLabel,
               reset:
                   (_desktop ? _receiver.preferredDirectory : _destination) ==
                       null
@@ -1860,80 +1746,25 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   }
 
   Widget _incoming(Offer offer) {
-    final fingerprint = offer.fingerprint;
-    final total = offer.files.fold(0, (sum, item) => sum + item.size);
-    return _Panel(
-      tint: Theme.of(context).colorScheme.tertiaryContainer,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            liveRegion: true,
-            child: _Heading(Icons.download_rounded, tr('收到文件请求')),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            tr('{0} 想发送 {1} 个文件 · {2}', [
-              offer.alias,
-              offer.files.length,
-              sizeLabel(total),
-            ]),
-          ),
-          const SizedBox(height: 8),
-          if (_desktop) _saveLocation(),
-          if (fingerprint != null) ...[
-            if (_profile.isTrusted(fingerprint))
-              Text(tr('指纹与已信任的设备一致，请核对文件。'))
-            else if (_changedPin(offer.alias, fingerprint))
-              _pinWarning()
-            else
-              Text(tr('请确认认识对方，再接收文件。')),
-            Text(
-              tr('发送方核对码  {0}', [shortCode(fingerprint)]),
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              dense: true,
-              title: Text(tr('查看完整指纹')),
-              children: [PinText(fingerprint)],
-            ),
-          ] else
-            Text(tr('对方未提供设备指纹，请仅接收来自可信设备的文件。')),
-          _BoundedList(
-            count: offer.files.length,
-            itemBuilder: (context, index) {
-              final file = offer.files[index];
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(file.name),
-                subtitle: Text(sizeLabel(file.size)),
-              );
+    final pin = offer.fingerprint;
+    return TransferReview(
+      key: ValueKey(offer.id),
+      name: offer.alias,
+      kind: offer.icon,
+      files: offer.files,
+      pin: pin,
+      trusted: pin != null && _profile.isTrusted(pin),
+      warning: pin != null && _changedPin(offer.alias, pin)
+          ? _pinWarning()
+          : null,
+      destination: _destinationLabel,
+      changeFolder: _desktop && !_accepting ? _pickDestination : null,
+      approve: _accepting ? null : () => _accept(offer),
+      decline: _accepting
+          ? null
+          : () {
+              if (_receiver.offer == offer) _receiver.reject();
             },
-          ),
-          const SizedBox(height: 12),
-          Text(switch (Theme.of(context).platform) {
-            TargetPlatform.iOS ||
-            TargetPlatform.android => tr('文件将保存在应用文档的 EasyLink 文件夹。'),
-            _ => tr('接收时选择文件的保存位置。'),
-          }),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(
-                onPressed: _accepting ? null : _receiver.reject,
-                child: Text(tr('拒绝')),
-              ),
-              FilledButton(
-                onPressed: _accepting ? null : () => _accept(offer),
-                child: Text(_accepting ? tr('正在接收…') : tr('接收文件')),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1950,27 +1781,6 @@ class _Panel extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       child: Padding(padding: const EdgeInsets.all(16), child: child),
     ),
-  );
-}
-
-class _Heading extends StatelessWidget {
-  const _Heading(this.icon, this.title);
-  final IconData icon;
-  final String title;
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Icon(icon, color: Theme.of(context).colorScheme.primary),
-      const SizedBox(width: 10),
-      Expanded(
-        child: Text(
-          title,
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-        ),
-      ),
-    ],
   );
 }
 
