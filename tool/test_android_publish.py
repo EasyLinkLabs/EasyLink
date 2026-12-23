@@ -44,7 +44,14 @@ class AndroidPublishPolicy(unittest.TestCase):
         self.assertTrue(self.permits(history + [dict(ambiguous, draft=True)]))
 
     def test_publishing_requires_signed_job_and_upgrade(self):
-        self.assertEqual(WORKFLOW.count("steps.signing.outputs.preview_only != 'true'"), 2)
+        for name in ('Download only the expected raw artifacts and verify SHA-256',
+                     'Sign Windows update metadata',
+                     'Publish a complete pair as the latest release'):
+            step = WORKFLOW.split('- name: ' + name + '\n', 1)[1].split('- name:', 1)[0]
+            self.assertIn("steps.build.outputs.publish == 'true' && "
+                          "steps.signing.outputs.preview_only != 'true'", step)
+        self.assertIn('secrets.EASYLINK_UPDATE_KEY', WORKFLOW)
+        self.assertIn('openssl pkeyutl -sign -rawin', WORKFLOW)
         self.assertIn('[[ "$ANDROID_SIGNING" == success ]]', WORKFLOW)
         self.assertIn('.name=="android-upgrade" and .conclusion=="success"', WORKFLOW)
 
