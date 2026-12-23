@@ -25,6 +25,8 @@ class HistoryFile {
 }
 
 class HistoryEntry {
+  // Live peer identity only. Never persist fingerprints in transfer history.
+  static final sessionIdentity = Expando<({String pin, String icon})>();
   HistoryEntry({
     required this.incoming,
     this.elapsedMs = 0,
@@ -279,6 +281,9 @@ class TransferHistory extends ChangeNotifier {
 
   Future<bool> add(HistoryEntry entry) => _enqueue(() async {
     final safe = HistoryEntry._decode(entry._encode());
+    if (safe.peer == entry.peer) {
+      HistoryEntry.sessionIdentity[safe] = HistoryEntry.sessionIdentity[entry];
+    }
     _items = _bounded([safe, ..._items]);
     if (_readFailed) return false;
     await _store(_items);

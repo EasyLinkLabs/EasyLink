@@ -2177,7 +2177,11 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
                                         : c.primary,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: SizedBox(
+                                  child: AnimatedContainer(
+                                    duration: Duration(
+                                      milliseconds: engine.phone ? 100 : 60,
+                                    ),
+                                    curve: Curves.easeOut,
                                     height:
                                         muted ||
                                             level == null ||

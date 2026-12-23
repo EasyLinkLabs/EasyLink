@@ -30,12 +30,14 @@ class HistoryView extends StatefulWidget {
   const HistoryView({
     super.key,
     required this.history,
+    this.trustAction,
     this.embedded = false,
     this.unified = false,
     this.directory,
   });
 
   final TransferHistory history;
+  final Future<void> Function()? Function(HistoryEntry)? trustAction;
   final bool embedded, unified;
   final String? directory;
 
@@ -118,6 +120,18 @@ class _HistoryViewState extends State<HistoryView> {
                   children: [
                     if (showDate) _DateLabel(entry.time),
                     _EntryCard(entry, compact: widget.unified),
+                    if (widget.trustAction?.call(entry) case final action?)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () async {
+                            await action();
+                            if (mounted) setState(() {});
+                          },
+                          icon: const Icon(Icons.add_moderator_outlined),
+                          label: Text(tr('信任此设备')),
+                        ),
+                      ),
                   ],
                 );
               },
@@ -331,7 +345,7 @@ class _EntryCard extends StatelessWidget {
       }
       void showDetails() => Navigator.of(
         context,
-      ).push<void>(MaterialPageRoute(builder: (_) => _BatchView(entry)));
+      ).push<void>(MaterialPageRoute(builder: (_) => BatchView(entry)));
       return ListTile(
         contentPadding: EdgeInsets.zero,
         leading: Icon(
@@ -429,7 +443,7 @@ class _EntryCard extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(builder: (_) => _BatchView(entry)),
+                    MaterialPageRoute(builder: (_) => BatchView(entry)),
                   ),
                   icon: const Icon(
                     Icons.format_list_bulleted_rounded,
@@ -445,8 +459,8 @@ class _EntryCard extends StatelessWidget {
   }
 }
 
-class _BatchView extends StatelessWidget {
-  const _BatchView(this.entry);
+class BatchView extends StatelessWidget {
+  const BatchView(this.entry, {super.key});
   final HistoryEntry entry;
 
   @override

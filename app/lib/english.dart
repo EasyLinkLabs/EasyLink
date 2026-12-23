@@ -1,5 +1,7 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "无法打开文件，请在文件夹中查看。": "Could not open the file. View it in its folder.",
+  "{0} 秒": "{0} s",
   "已暂停。继续发送需要接收方再次确认。":
       "Paused. The receiver must approve again when you resume.",
   "存储管理": "Storage management",

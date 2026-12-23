@@ -616,7 +616,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     ForegroundTasks.cancelFiles = null;
     ForegroundTasks.transfer(null);
     _fileScreen.set(false);
-    _pairingCode.dispose();
     _scroll.dispose();
     _transfer.removeListener(_changed);
     _transfer.dispose();
@@ -624,7 +623,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     _receiver.removeListener(_changed);
     _receiver.dispose();
     _profile.dispose();
-    _dismiss?.cancel();
     _history.dispose();
     _release(_files.keys.toList());
     _share.dispose();
@@ -637,9 +635,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   void _collapse() => setState(() => _focused = null);
 
   HistoryEntry? _seenSend, _seenReceive, _result;
-  Timer? _dismiss;
   void _finishResult() {
-    _dismiss?.cancel();
     if (mounted) setState(() => _result = null);
   }
 
@@ -673,9 +669,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       }
       return;
     }
-    _dismiss?.cancel();
     _result = entry;
-    if (ok && sent) _dismiss = Timer(const Duration(seconds: 3), _finishResult);
   }
 
   void _changed() {
@@ -695,7 +689,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if ((_transfer.sending && !_wasSending) ||
         (_receiver.downloading && !_wasReceiving) ||
         _receiver.offer != null) {
-      _dismiss?.cancel();
       _result = null;
     }
     if (_transfer.sending && !_wasSending) _focused = _transfer;
@@ -858,7 +851,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   final _mediaKey = GlobalKey<MediaPreviewPageState>();
   int _liveMask = 0;
-  final _pairingCode = ValueNotifier<String?>(null);
   void _go(int i) {
     if (_page == i) return;
     if (_receiver.offer != null && i != 1) {
@@ -918,6 +910,16 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       MaterialPageRoute<void>(
         builder: (ctx) => HistoryView(
           history: _history,
+          trustAction: (entry) {
+            final identity = HistoryEntry.sessionIdentity[entry];
+            if (identity == null ||
+                !_profile.persistent ||
+                identity.pin == _profile.fingerprint ||
+                _profile.isTrusted(identity.pin)) {
+              return null;
+            }
+            return () => _trust(entry.peer, identity.icon, identity.pin);
+          },
           unified: true,
           directory: _receiver.preferredDirectory,
         ),
@@ -953,9 +955,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       enabled: media,
                       child: MediaPreviewPage(
                         key: _mediaKey,
-                        onCode: (value) {
-                          if (mounted) _pairingCode.value = value;
-                        },
                         onLiveMask: (mask) {
                           if (mounted && mask != _liveMask) {
                             setState(() => _liveMask = mask);
@@ -1058,31 +1057,62 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                     const SizedBox(height: 10),
-                    Text(entry.peer, textAlign: TextAlign.center),
-                    const SizedBox(height: 8),
                     Text(
-                      '${entry.completed} / ${tr('{0} 个文件', [entry.total])}',
+                      tr(entry.incoming ? '来自 {0}' : '发往 {0}', [entry.peer]),
                       textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge,
                     ),
-                    if (bytes > 0)
+                    const SizedBox(height: 28),
+                    if (entry.completed > 0)
+                      Text(
+                        entry.completed == 1
+                            ? entry.files.single.name
+                            : tr('{0} 个文件', [entry.completed]),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    if (entry.files.isNotEmpty &&
+                        entry.files.every((f) => f.size != null))
+                      Text(
+                        sizeLabel(bytes),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    if (entry.completed == 1 &&
+                        entry.incoming &&
+                        entry.files.single.path != null)
+                      ReceivedFileActions(
+                        path: entry.files.single.path!,
+                        expectedName: entry.files.single.name,
+                        expectedSize: entry.files.single.size,
+                        centered: true,
+                      ),
+                    if (entry.completed > 1)
+                      TextButton.icon(
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(builder: (_) => BatchView(entry)),
+                        ),
+                        icon: const Icon(Icons.format_list_bulleted),
+                        label: Text(tr('查看 {0} 个文件', [entry.completed])),
+                      ),
+                    if (!ok && tx.status != null) _status(tx),
+                    if (ms > 0 && ok) ...[
+                      const SizedBox(height: 20),
                       Text(
                         [
-                          sizeLabel(bytes),
-                          if (ms > 0) '${(ms / 1000).toStringAsFixed(1)} s',
-                          if (ms > 0 && ok)
+                          tr('{0} 秒', [(ms / 1000).toStringAsFixed(1)]),
+                          if (bytes > 0)
                             '${sizeLabel((bytes * 1000 / ms).round())}/s',
                         ].join(' · '),
                         textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    const SizedBox(height: 24),
-                    if (entry.files.length == 1)
-                      Text(
-                        entry.files.single.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                      ),
-                    if (tx.status != null) _status(tx),
+                    ],
                     const SizedBox(height: 20),
                     SizedBox(
                       width: 224,
@@ -1472,9 +1502,13 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     _desktop ? tr('让手机重新扫码，重传未确认文件') : tr('重新扫码并重传未确认文件'),
                   ),
                 ),
-              if (saved != null && !active && tx.completedFiles == 1)
+              if (_result == null &&
+                  saved != null &&
+                  !active &&
+                  tx.completedFiles == 1)
                 ReceivedFileActions(path: saved),
-              if (saved != null &&
+              if (_result == null &&
+                  saved != null &&
                   !active &&
                   tx.completedFiles > 1 &&
                   !_preview)
@@ -1483,7 +1517,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   icon: const Icon(Icons.history),
                   label: Text(tr('查看已收文件')),
                 ),
-              if (success &&
+              if (_result == null &&
+                  success &&
                   pin != null &&
                   _profile.persistent &&
                   pin != _profile.fingerprint)
@@ -1494,7 +1529,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       )
                     : TextButton.icon(
                         onPressed: () {
-                          _dismiss?.cancel();
                           _trust(
                             peer?.alias ?? sender!.alias,
                             peer?.icon ?? sender!.icon,
@@ -1669,69 +1703,6 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             child: ListView(padding: pageInsets(ctx), children: [content]),
           ),
         ),
-      ),
-    );
-  }
-
-  Future<void> _myCodes() async {
-    final pin = _profile.fingerprint;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        title: Text(tr('本机核验码')),
-        content: SizedBox(
-          width: 400,
-          height: 310,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(tr('文件传输身份'), style: Theme.of(ctx).textTheme.titleSmall),
-                const SizedBox(height: 10),
-                if (pin == null)
-                  Text(tr('当前使用临时身份'))
-                else ...[
-                  SelectableText(
-                    shortCode(pin),
-                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                      color: Theme.of(ctx).colorScheme.primary,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  ExpansionTile(
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(tr('查看完整指纹')),
-                    children: [PinText(pin)],
-                  ),
-                ],
-                if (supportsMediaPreview) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    tr('本次音视频配对码'),
-                    style: Theme.of(ctx).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  ValueListenableBuilder<String?>(
-                    valueListenable: _pairingCode,
-                    builder: (_, code, _) => code == null
-                        ? Text(tr('连接时生成，断开后失效'))
-                        : SelectableText(code),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(tr('关闭')),
-          ),
-        ],
       ),
     );
   }
@@ -1913,9 +1884,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       }
                     },
             ),
-            row(tr('存储管理'), () => _detail(tr('存储管理'), const StorageTools())),
             group(tr('设备')),
-            row(tr('本机核验码'), _myCodes),
             if (_desktop)
               row(tr('会议设备'), () => _mediaKey.currentState?.openDevices()),
             row(tr('可信设备'), _settings, value: '${_profile.trusted.length}'),

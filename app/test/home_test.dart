@@ -1,3 +1,4 @@
+import 'package:easylink/workspace.dart';
 import 'package:easylink/history.dart';
 import 'dart:typed_data';
 
@@ -7,7 +8,7 @@ import 'package:easylink/main.dart';
 import 'package:easylink/network_help.dart';
 import 'package:easylink/transfer.dart';
 import 'package:easylink/update_service.dart' show currentVersion;
-import 'package:easylink/workspace.dart';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -158,18 +159,8 @@ void main() {
       (tester) async {
         await start(tester, size);
         await tap(tester, '设置');
-        await tap(tester, '本机核验码');
-        final box = find
-            .descendant(
-              of: find.byType(AlertDialog),
-              matching: find.byType(Material),
-            )
-            .first;
-        final old = tester.getRect(box);
-        await tap(tester, '查看完整指纹');
-        expect(find.byType(PinText), findsOneWidget);
-        expect(tester.getRect(box), old);
-        await tap(tester, '关闭');
+        expect(find.text('本机核验码'), findsNothing);
+        expect(find.text('存储管理'), findsNothing);
         for (final title in ['摄像头设置', '麦克风设置']) {
           await tap(tester, title);
           expect(find.byType(BottomSheet), findsNothing);
@@ -245,8 +236,8 @@ void main() {
     await tap(tester, '设置');
     expect(find.text('隐私政策'), findsNothing);
     expect(find.text('关于 EasyLink'), findsNothing);
-    expect(find.text('存储管理'), findsOneWidget);
-    await tester.drag(find.text('存储管理'), const Offset(0, -280));
+    expect(find.text('存储管理'), findsNothing);
+    await tester.drag(find.text('文件保存位置'), const Offset(0, -280));
     await tester.pumpAndSettle();
     expect(find.text('EasyLink'), findsOneWidget);
     expect(
@@ -308,9 +299,8 @@ void main() {
       expect(find.text(send ? '发送完成' : '接收完成'), findsOneWidget);
       expect(find.text('设置'), findsNothing);
       await tester.pump(const Duration(seconds: 3));
-      if (!send) {
-        await tester.tap(find.text('完成'));
-      }
+      expect(find.text('sample.zip'), findsOneWidget);
+      await tester.tap(find.text('完成'));
       await tester.pump();
       expect(find.text('25%'), findsNothing);
       expect(find.text('设置'), findsOneWidget);

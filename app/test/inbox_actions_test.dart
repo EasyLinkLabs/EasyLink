@@ -227,12 +227,38 @@ void main() {
   );
 
   testWidgets(
+    'Result actions omit duplicate labels and open an image on Windows',
+    (tester) async {
+      final photo = File(p.join(folder.path, 'image.png'))..createSync();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReceivedFileActions(
+              path: photo.path,
+              expectedName: 'image.png',
+              expectedSize: 0,
+              centered: true,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('image.png'), findsNothing);
+      await tester.tap(find.text('打开'));
+      await waitFor(tester, () => calls.isNotEmpty);
+      expect(calls.single.arguments['url'], Uri.file(photo.path).toString());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
     'desktop never passes an executable to the external handler',
     (tester) async {
       final exe = File(p.join(folder.path, 'untrusted.exe'))..createSync();
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ReceivedFileActions(path: exe.path)),
+          home: Scaffold(
+            body: ReceivedFileActions(path: exe.path, centered: true),
+          ),
         ),
       );
       expect(find.text('打开'), findsNothing);

@@ -94,11 +94,13 @@ class ReceivedFileActions extends StatefulWidget {
     required this.path,
     this.expectedName,
     this.compactSubtitle,
+    this.centered = false,
     this.identifier,
     this.expectedSize,
   });
 
   final String path;
+  final bool centered;
   final String? expectedName, compactSubtitle, identifier;
   final int? expectedSize;
 
@@ -117,6 +119,22 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
   }
+
+  bool get _openable =>
+      widget.centered &&
+      defaultTargetPlatform == TargetPlatform.windows &&
+      const {
+        '.png',
+        '.jpg',
+        '.jpeg',
+        '.webp',
+        '.gif',
+        '.mp4',
+        '.mp3',
+        '.wav',
+        '.txt',
+        '.pdf',
+      }.contains(p.extension(widget.path).toLowerCase());
 
   Future<void> _perform(_Action action) async {
     if (_pending != null) return;
@@ -214,6 +232,13 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
         if (action == _Action.export && ok == true) {
           _notify(tr('文件已另存到所选位置。'));
         }
+      } else if (action == _Action.open && _openable) {
+        if (!await launchUrl(
+          Uri.file(path),
+          mode: LaunchMode.externalApplication,
+        )) {
+          _notify(tr('无法打开文件，请在文件夹中查看。'));
+        }
       } else if (platform == TargetPlatform.iOS) {
         await showDialog<void>(
           context: context,
@@ -266,7 +291,7 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
     _Action.copy => tr('复制失败，请稍后重试。'),
     _Action.details || _Action.remove => tr('操作失败，请重试。'),
     _Action.export => tr('暂时无法另存，请检查存储空间和文件权限。'),
-    _Action.open => tr('无法打开文件，请试试另存为。'),
+    _Action.open => _openable ? tr('无法打开文件，请在文件夹中查看。') : tr('无法打开文件，请试试另存为。'),
     _Action.preview => tr('暂时无法预览，请试试另存为。'),
     _Action.share => tr('暂时无法分享，请试试另存为。'),
     _Action.locate => tr('无法定位文件，请检查保存位置和访问权限。'),
@@ -338,6 +363,7 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
       );
     }
     final actions = Wrap(
+      alignment: widget.centered ? WrapAlignment.center : WrapAlignment.start,
       spacing: 4,
       children: [
         if (platform == TargetPlatform.android) ...[
@@ -351,6 +377,8 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
           _button(_Action.locate, Icons.folder_open_outlined, tr('查看位置')),
           _button(_Action.copy, Icons.copy_outlined, tr('复制文件名')),
         ] else ...[
+          if (_openable)
+            _button(_Action.open, Icons.open_in_new_rounded, tr('打开')),
           _button(_Action.locate, Icons.folder_open_outlined, tr('打开所在文件夹')),
           _button(_Action.copy, Icons.copy_outlined, tr('复制路径')),
         ],
@@ -361,7 +389,9 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
     // on desktops so users can distinguish identical names in different folders.
     final desktop =
         platform != TargetPlatform.android && platform != TargetPlatform.iOS;
-    if (!desktop && widget.expectedName != null) return actions;
+    if (widget.centered || !desktop && widget.expectedName != null) {
+      return actions;
+    }
     final theme = Theme.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,

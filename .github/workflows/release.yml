@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.8 ]]; then
+          if [[ "$APP_VERSION" == 0.11.9 ]]; then
+            changes="**本轮更新**　精简传输结果页，发送完成后可手动关闭。信任设备入口移至传输历史，简化设置，改善手机麦克风波形流畅度。"
+            news="Transfer results stay open until dismissed. Trust devices from recent transfer history, enjoy simpler settings and see smoother microphone levels on mobile."
+          elif [[ "$APP_VERSION" == 0.11.8 ]]; then
             changes="**本轮更新**　新版设备间发送大文件可边传边校验。新增存储管理、续传缓存保留时间和全屏传输结果。"
             news="Stream checksums for large transfers between updated devices. Manage storage and resume retention, and view transfer results full screen."
           elif [[ "$APP_VERSION" == 0.11.7 ]]; then

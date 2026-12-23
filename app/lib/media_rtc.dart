@@ -331,6 +331,49 @@ class PreviewRtc {
   double? get displayLevel =>
       _meterTimer == null ? stats.level : levels.lastOrNull;
 
+  // Keep voice samples separate from connection diagnostics and video timing.
+  PreviewStats? _localSample;
+  Future<void> _pollLocalMeter(Timer timer) async {
+    final sender = _senders['audio'];
+    if (_closed ||
+        _readingMeter ||
+        sender == null ||
+        sender.track?.enabled != true) {
+      return;
+    }
+    _readingMeter = true;
+    try {
+      final reports = await sender.getStats().timeout(
+        const Duration(seconds: 1),
+      );
+      if (!timer.isActive || _closed || sender.track?.enabled != true) return;
+      final sample = PreviewStats.read(
+        reports,
+        phone: true,
+        previous: _localSample,
+      );
+      _localSample = sample;
+      if (sample.level case final level?) {
+        if (levels.length >= 24) levels.removeAt(0);
+        levels.add(level);
+      } else if (sample.audioSample == null) {
+        // Some backends expose media-source only in full connection stats.
+        timer.cancel();
+        _meterTimer = null;
+        levels.clear();
+      }
+      meterTick.value++;
+    } catch (_) {
+      if (timer.isActive) {
+        timer.cancel();
+        _meterTimer = null;
+        levels.clear();
+      }
+    } finally {
+      _readingMeter = false;
+    }
+  }
+
   // Remote playout gain is zero outside explicit monitoring. Its inbound
   // stats can be zero even when the PCM delivered to VB-CABLE is audible.
   Future<void> _pollMeter(Timer timer) async {
@@ -493,6 +536,12 @@ class PreviewRtc {
           }
           onLive();
           if (_closed) return;
+          if (phone && choice.microphone && _senders.containsKey('audio')) {
+            _meterTimer = Timer.periodic(
+              const Duration(milliseconds: 100),
+              _pollLocalMeter,
+            );
+          }
           _timer ??= Timer.periodic(
             const Duration(milliseconds: 500),
             (_) => _sample(pc),
@@ -829,6 +878,7 @@ class PreviewRtc {
   }
 
   Future<void> mute(bool muted) async {
+    _localSample = null;
     levels.clear();
     final track = _capture!.getAudioTracks().single;
     // Detach the sender as well as silencing the track. No system-wide mute.
@@ -840,7 +890,13 @@ class PreviewRtc {
     final track = _capture!.getTracks().singleWhere((t) => t.kind == kind);
     track.enabled = false;
     final sender = _senders.remove(kind)!;
-    if (kind == 'video') _releaseVideo();
+    if (kind == 'video') {
+      _releaseVideo();
+    } else {
+      _meterTimer?.cancel();
+      levels.clear();
+      _audioStopped = true;
+    }
     await Future.wait([
       sender.replaceTrack(null),
       track.stop(),

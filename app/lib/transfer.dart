@@ -478,6 +478,13 @@ class Transfer extends ChangeNotifier {
       result: result,
       files: confirmed,
     );
+    if (result == HistoryResult.completed) {
+      final pin = incoming ? _incoming?.fingerprint : lastSentTo?.fingerprint;
+      final icon = incoming ? _incoming?.icon : lastSentTo?.icon;
+      if (pin != null && icon != null && pin.isNotEmpty) {
+        HistoryEntry.sessionIdentity[latestResult!] = (pin: pin, icon: icon);
+      }
+    }
     if (log != null) unawaited(log.add(latestResult!));
   }
 
