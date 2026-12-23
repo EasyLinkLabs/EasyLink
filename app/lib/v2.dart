@@ -447,29 +447,72 @@ class _BeaconState extends State<Beacon> with SingleTickerProviderStateMixin {
       controller.stop();
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return SizedBox(
-      height: 238,
-      child: Center(
+    final size = MediaQuery.sizeOf(context);
+    final side = (size.shortestSide * .56).clamp(160.0, 242.0);
+    return Center(
+      child: SizedBox.square(
+        dimension: side * 1.12,
         child: AnimatedBuilder(
           animation: controller,
-          child: Image.asset(
-            'assets/v2/link-${dark ? 'dark' : 'light'}.png',
-            width: 176,
-            color: widget.active ? null : Colors.grey,
-          ),
+          child: RepaintBoundary(child: CustomPaint(painter: _LinkMark(dark))),
           builder: (context, child) {
             final t = animate
-                ? Curves.easeInOut.transform(controller.value)
-                : .6;
+                ? Curves.easeInOutSine.transform(controller.value)
+                : .5;
             return Opacity(
-              opacity: widget.active ? 0.72 + .28 * t : .45,
-              child: Transform.scale(scale: .88 + .20 * t, child: child),
+              opacity: widget.active ? 0.82 + .18 * t : .45,
+              child: Transform.scale(
+                scale: (.90 + .15 * t) / 1.12,
+                child: child,
+              ),
             );
           },
         ),
       ),
     );
   }
+}
+
+// Draw the three rounded strokes on a transparent canvas in the reference's
+// 300-unit coordinate space, trimming its outer margin symmetrically.
+class _LinkMark extends CustomPainter {
+  const _LinkMark(this.dark);
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 200);
+    canvas.translate(-50, -50);
+    final teal = dark ? const Color(0xff53d9c8) : const Color(0xff10736b);
+    final mint = dark ? const Color(0xff99f4df) : const Color(0xff17bba5);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 30;
+    canvas.drawPath(
+      Path()
+        ..moveTo(136, 107)
+        ..lineTo(164, 79)
+        ..cubicTo(201, 42, 258, 99, 221, 136)
+        ..lineTo(193, 164),
+      pen..color = teal,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(107, 136)
+        ..lineTo(79, 164)
+        ..cubicTo(42, 201, 99, 258, 136, 221)
+        ..lineTo(164, 193),
+      pen..color = mint,
+    );
+    canvas.drawLine(
+      const Offset(131, 169),
+      const Offset(169, 131),
+      pen..strokeWidth = 23,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LinkMark oldDelegate) => dark != oldDelegate.dark;
 }
 
 String modeLabel(ThemeMode mode) => switch (mode) {

@@ -1,5 +1,6 @@
 import 'package:easylink/workspace.dart';
 import 'package:easylink/history.dart';
+import 'package:easylink/v2.dart';
 import 'dart:typed_data';
 
 import 'package:easylink/device_profile.dart';
@@ -195,6 +196,25 @@ void main() {
     await tap(tester, '拒绝');
     expect(tester.takeException(), isNull);
   });
+
+  for (final size in [const Size(320, 640), const Size(1180, 820)]) {
+    testWidgets('Receive logo stays centered above name at $size', (
+      tester,
+    ) async {
+      await start(tester, size);
+      rx.readyCode(true);
+      await tester.pump();
+      final logo = find.byType(Beacon);
+      final name = find.text(profile.alias);
+      expect(find.byType(Portrait), findsNothing);
+      final bounds = tester.getRect(name);
+      expect(tester.getCenter(logo).dx, closeTo(bounds.center.dx, 1));
+      expect(tester.getRect(logo).bottom, lessThanOrEqualTo(bounds.top));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(tester.getRect(name), bounds);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('QR readiness does not move the receive controls', (
     tester,

@@ -1137,69 +1137,91 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     final rx = _receiver;
     final tx = _transfer;
     final selected = _files.isNotEmpty;
+    final content = <Widget>[
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          if (receiving && rx.available)
+            Semantics(
+              identifier: 'receiver-profile-${_profile.storageState}',
+              child: IconButton(
+                icon: Icon(Icons.qr_code_rounded, semanticLabel: tr('二维码')),
+                onPressed:
+                    rx.receiving && rx.fingerprint != null && !rx.downloading
+                    ? () => showReceiveCode(
+                        context,
+                        rx,
+                        reverse: canScanReceiveCode ? _scanDesktop : null,
+                      )
+                    : null,
+              ),
+            ),
+          cornerAction(
+            Icon(Icons.history, semanticLabel: tr('传输历史')),
+            _historyPage,
+          ),
+        ],
+      ),
+      if (offer == null && (receiving ? rx.downloading : tx.sending))
+        FilledButton.tonalIcon(
+          onPressed: () => setState(() => _focused = receiving ? rx : tx),
+          icon: const Icon(Icons.open_in_full),
+          label: Text(tr('查看传输进度')),
+        ),
+
+      if (rx.latestResult == null &&
+          receiving &&
+          !rx.downloading &&
+          rx.status != null &&
+          offer == null &&
+          rx.status != _hiddenRx &&
+          rx.status != tr('已停止接收。') &&
+          (!rx.receiving || rx.downloading || rx.completedFiles > 0))
+        _status(rx),
+      if (tx.latestResult == null &&
+          !receiving &&
+          !tx.sending &&
+          tx.status != null &&
+          !_discovery &&
+          tx.status != _hiddenTx)
+        _status(tx),
+      if (offer == null && !receiving) ...[
+        if (_packing) Text(tr("正在打包文件夹…")),
+        const SizedBox(height: 14),
+        _wrapDrop(_sources()),
+        if (selected || !tx.available) _selection(),
+        if (tx.available) _devices(),
+        if (!tx.available) Text(tr('未加载文件传输组件。请安装包含 EasyLink Core 的版本。')),
+      ],
+    ];
+    final insets = pageInsets(context);
+    if (receiving && offer == null) {
+      return CustomScrollView(
+        key: ValueKey(_page),
+        controller: _scroll,
+        slivers: [
+          SliverPadding(
+            padding: insets.copyWith(bottom: 0),
+            sliver: SliverList.list(children: content),
+          ),
+          SliverPadding(
+            padding: insets.copyWith(top: 0),
+            sliver: SliverFillRemaining(
+              hasScrollBody: false,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: _receiveBody(),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return ListView(
       key: ValueKey(_page),
       controller: _scroll,
-      padding: pageInsets(context),
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            if (receiving && rx.available)
-              Semantics(
-                identifier: 'receiver-profile-${_profile.storageState}',
-                child: IconButton(
-                  icon: Icon(Icons.qr_code_rounded, semanticLabel: tr('二维码')),
-                  onPressed:
-                      rx.receiving && rx.fingerprint != null && !rx.downloading
-                      ? () => showReceiveCode(
-                          context,
-                          rx,
-                          reverse: canScanReceiveCode ? _scanDesktop : null,
-                        )
-                      : null,
-                ),
-              ),
-            cornerAction(
-              Icon(Icons.history, semanticLabel: tr('传输历史')),
-              _historyPage,
-            ),
-          ],
-        ),
-        if (offer == null && (receiving ? rx.downloading : tx.sending))
-          FilledButton.tonalIcon(
-            onPressed: () => setState(() => _focused = receiving ? rx : tx),
-            icon: const Icon(Icons.open_in_full),
-            label: Text(tr('查看传输进度')),
-          ),
-
-        if (rx.latestResult == null &&
-            receiving &&
-            !rx.downloading &&
-            rx.status != null &&
-            offer == null &&
-            rx.status != _hiddenRx &&
-            rx.status != tr('已停止接收。') &&
-            (!rx.receiving || rx.downloading || rx.completedFiles > 0))
-          _status(rx),
-        if (tx.latestResult == null &&
-            !receiving &&
-            !tx.sending &&
-            tx.status != null &&
-            !_discovery &&
-            tx.status != _hiddenTx)
-          _status(tx),
-        if (offer == null && receiving)
-          ..._receiveBody()
-        else if (offer == null) ...[
-          if (_packing) Text(tr("正在打包文件夹…")),
-          const SizedBox(height: 14),
-          _wrapDrop(_sources()),
-          if (selected || !tx.available) _selection(),
-          if (tx.available) _devices(),
-          if (!tx.available) Text(tr('未加载文件传输组件。请安装包含 EasyLink Core 的版本。')),
-        ],
-      ],
+      padding: insets,
+      children: content,
     );
   }
 
@@ -1385,21 +1407,14 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       Center(
         child: TextButton(
           onPressed: _profile.ready ? _rename : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Portrait(_profile.alias, size: 66),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  _localLabel,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 27,
-                  ),
-                ),
-              ),
-            ],
+          child: Text(
+            _localLabel,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: _desktop ? 40 : 34,
+              height: 1.2,
+            ),
           ),
         ),
       ),

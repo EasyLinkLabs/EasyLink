@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.9 ]]; then
+          if [[ "$APP_VERSION" == 0.11.10 ]]; then
+            changes="**本轮更新**　接收首页采用更大的双色呼吸标志，适配浅色和深色模式。设备名放大并独立居中，移除名称旁的星球头像。"
+            news="The Receive screen now features a larger animated two-tone logo for light and dark themes. The device name is larger and centered without an avatar."
+          elif [[ "$APP_VERSION" == 0.11.9 ]]; then
             changes="**本轮更新**　精简传输结果页，发送完成后可手动关闭。信任设备入口移至传输历史，简化设置，改善手机麦克风波形流畅度。"
             news="Transfer results stay open until dismissed. Trust devices from recent transfer history, enjoy simpler settings and see smoother microphone levels on mobile."
           elif [[ "$APP_VERSION" == 0.11.8 ]]; then
