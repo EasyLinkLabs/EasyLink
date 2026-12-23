@@ -5,6 +5,7 @@ import 'background.dart';
 import 'screen_awake.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show sqrt;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -724,6 +725,9 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _foreground = true;
+      if (_desktopHost && _session != null && _audio?.idle == true) {
+        unawaited(_audio?.check());
+      }
       _schedule();
     }
     if (state == AppLifecycleState.resumed &&
@@ -915,6 +919,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
         return;
       }
       _signal = signal;
+      if (_desktopHost) unawaited(_audio?.check());
       _session = PreviewSession(
         phone: widget.phone,
         remoteAlias: signal.remoteAlias,
@@ -1972,7 +1977,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     final engine = s.rtc!;
     final view = engine.renderer;
     final stats = engine.stats;
-    final level = stats.level;
+
     Future<void> adjust({double? x, double? y, double? factor}) async {
       final ok = await engine.lens(x: x, y: y, factor: factor);
       if (!mounted || !_current(s) || !s.active) return;
@@ -2033,11 +2038,25 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
         );
       },
     );
+    final recheckAudio =
+        _audio != null &&
+        switch (_audio!.device) {
+          MicrophoneDevice.changed ||
+          MicrophoneDevice.busy ||
+          MicrophoneDevice.defaultOutput ||
+          MicrophoneDevice.unavailable => true,
+          _ => false,
+        };
     Future<void> switchOutput(bool video) async {
+      if (!video && recheckAudio) {
+        await _audio!.check();
+        return;
+      }
       if (!_installed(video)) {
         await openDevices();
         return;
       }
+      if (!video) _sentAudio = true;
       if (!_live(video)) {
         await _startOutput(video, s);
         return;
@@ -2118,73 +2137,85 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
           ),
         ]),
       if (currentMic)
-        _sectionCard([
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 28, 22, 26),
-            child: Column(
-              children: [
-                CircleAvatar(
-                  radius: 34,
-                  backgroundColor: muted
-                      ? c.surfaceContainerHighest
-                      : c.primaryContainer,
-                  child: Icon(
-                    muted ? Icons.mic_off_outlined : Icons.mic_none_rounded,
-                    size: 36,
-                    color: muted ? c.onSurfaceVariant : c.primary,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  height: 64,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      for (var i = 0; i < 24; i++)
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: muted || level == null
-                                    ? c.outlineVariant
-                                    : c.primary,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: SizedBox(
-                                height:
-                                    muted ||
-                                        level == null ||
-                                        i < 24 - engine.levels.length
-                                    ? 4
-                                    : 4 +
-                                          60 *
-                                              engine
-                                                  .levels[i -
-                                                      24 +
-                                                      engine.levels.length]
-                                                  .clamp(0.0, 1.0),
+        ValueListenableBuilder<int>(
+          valueListenable: engine.meterTick,
+          builder: (_, _, _) {
+            final level = engine.displayLevel;
+            return _sectionCard([
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 28, 22, 26),
+                child: Column(
+                  children: [
+                    CircleAvatar(
+                      radius: 34,
+                      backgroundColor: muted
+                          ? c.surfaceContainerHighest
+                          : c.primaryContainer,
+                      child: Icon(
+                        muted ? Icons.mic_off_outlined : Icons.mic_none_rounded,
+                        size: 36,
+                        color: muted ? c.onSurfaceVariant : c.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      height: 64,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          for (var i = 0; i < 24; i++)
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                ),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: muted || level == null
+                                        ? c.outlineVariant
+                                        : c.primary,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: SizedBox(
+                                    height:
+                                        muted ||
+                                            level == null ||
+                                            i < 24 - engine.levels.length
+                                        ? 4
+                                        : 4 +
+                                              60 *
+                                                  sqrt(
+                                                    engine
+                                                        .levels[i -
+                                                            24 +
+                                                            engine
+                                                                .levels
+                                                                .length]
+                                                        .clamp(0.0, 1.0),
+                                                  ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
-                  ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      muted
+                          ? tr('麦克风已静音')
+                          : level == null
+                          ? tr('麦克风已开启，等待电平数据。')
+                          : tr('麦克风电平 {0}%', [(level * 100).round()]),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  muted
-                      ? tr('麦克风已静音')
-                      : level == null
-                      ? tr('麦克风已开启，等待电平数据。')
-                      : tr('麦克风电平 {0}%', [(level * 100).round()]),
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ],
-            ),
-          ),
-        ]),
+              ),
+            ]);
+          },
+        ),
       if (!phone) ...[
         for (final video in [
           if (currentVideo && s.allowCamera) true,
@@ -2204,15 +2235,39 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
                           : _windows != null
                           ? 'CABLE Output'
                           : 'EasyLink Microphone')
+                    : !video && _audio != null
+                    ? _audio!.message ??
+                          (_audio!.idle &&
+                                  _installed(false) &&
+                                  _audioFeed() != null &&
+                                  !muted
+                              ? tr('未开启')
+                              : MicrophoneCard.description(
+                                  _audio!,
+                                  allowed: true,
+                                  monitoring: s.monitor || s.monitorBusy,
+                                  muted: muted,
+                                  ready: _audioFeed() != null,
+                                ))
                     : tr('未开启'),
               ),
               trailing: TextButton(
-                onPressed: () => switchOutput(video),
+                onPressed:
+                    !video &&
+                        _audio != null &&
+                        !_live(false) &&
+                        (!_audio!.idle ||
+                            (_installed(false) &&
+                                (_audioFeed() == null || muted)))
+                    ? null
+                    : () => switchOutput(video),
                 child: Text(
                   _live(video)
                       ? tr('停止输出')
                       : _installed(video)
                       ? tr('开启输出')
+                      : !video && recheckAudio
+                      ? tr('重新检测')
                       : tr('会议设备'),
                 ),
               ),

@@ -218,6 +218,7 @@ class WindowsMicrophone extends ChangeNotifier {
     } else if (!stopped) {
       message = tr('已停止续传，请确认会议软件中的输入状态。');
     }
+    record(Signal.audioOutput, [failed ? 1 : 0, device.index, stopped ? 1 : 0]);
     _set(MicrophonePhase.idle);
   }
 

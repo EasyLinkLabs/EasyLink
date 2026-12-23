@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.2 ]]; then
+          if [[ "$APP_VERSION" == 0.11.3 ]]; then
+            changes="**本轮更新**　Windows 麦克风波形改用实际接收的声音。重新连接或切回易连时刷新音频设备状态，显示输出失败原因。"
+            news="Windows now meters received audio independently of speaker playback, refreshes microphone status on reconnect and resume, and explains output failures."
+          elif [[ "$APP_VERSION" == 0.11.2 ]]; then
             changes="**本轮更新**　优化连接和断开页面。摄像头和麦克风设置移到右上角，发起请求时读取保存的偏好。设置新增本机核验码，更新使用帮助。"
             news="Redesigned sharing and disconnect screens, saved camera and microphone settings, verification codes in Settings and refreshed help."
           elif [[ "$APP_VERSION" == 0.11.1 ]]; then

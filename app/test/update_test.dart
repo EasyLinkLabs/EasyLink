@@ -72,7 +72,7 @@ void main() {
   );
   const android = UpdateTarget.android;
   const mac = UpdateTarget.mac;
-  final example = AvailableUpdate.fromFeed(android, release(android, '0.11.3'));
+  final example = AvailableUpdate.fromFeed(android, release(android, '0.11.4'));
   testWidgets('manual check goes straight to the install dialog', (
     tester,
   ) async {
@@ -304,7 +304,7 @@ void main() {
       expect(dot(), isFalse);
       await service.configure(enable: true);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('查看 v0.11.3'));
+      await tester.tap(find.text('查看 v0.11.4'));
       await tester.pumpAndSettle();
       expect(find.text('支持安装向导。'), findsOneWidget);
       expect(find.textContaining('立即更新'), findsOneWidget);

@@ -164,8 +164,13 @@ class MicrophoneCard extends StatelessWidget {
   final bool allowInstall;
   final WindowsCableSetup Function() createSetup;
 
-  String _description() {
-    final state = microphone;
+  static String description(
+    WindowsMicrophone state, {
+    bool? allowed,
+    bool monitoring = false,
+    bool muted = false,
+    bool ready = false,
+  }) {
     switch (state.phase) {
       case MicrophonePhase.checking:
         return tr('正在检测电脑的音频设备…');
@@ -214,7 +219,7 @@ class MicrophoneCard extends StatelessWidget {
         '无法使用音频设备。请检查 Windows 声音设置，或安装最新的易连 Windows 版。',
       ),
       MicrophoneDevice.ready when allowed == null => tr(
-        '已检测到 VB-CABLE。配对时在手机上勾选「允许用作电脑麦克风」。',
+        '已检测到 VB-CABLE。请在手机麦克风设置中打开「用作会议设备」。',
       ),
       MicrophoneDevice.ready when monitoring => tr('请先关掉下方的「在电脑上试听」，再开启虚拟麦克风。'),
       MicrophoneDevice.ready when muted => tr('请先在手机上取消静音。'),
@@ -267,7 +272,15 @@ class MicrophoneCard extends StatelessWidget {
               ready: state.idle && state.device == MicrophoneDevice.ready,
             ),
             const SizedBox(height: 8),
-            Text(_description()),
+            Text(
+              description(
+                state,
+                allowed: allowed,
+                monitoring: monitoring,
+                muted: muted,
+                ready: ready,
+              ),
+            ),
             if (allowed == true)
               MeetingCheck(
                 video: false,

@@ -31,6 +31,8 @@ enum Signal {
   rtc,
   camera,
   microphone,
+  audioRtp,
+  audioOutput,
   mediaStopped,
   backgroundDenied,
 }

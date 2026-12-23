@@ -325,6 +325,46 @@ class PreviewRtc {
   };
   RTCVideoRenderer? renderer;
   final levels = <double>[];
+  final meterTick = ValueNotifier<int>(0);
+  Timer? _meterTimer;
+  bool _readingMeter = false;
+  double? get displayLevel =>
+      _meterTimer == null ? stats.level : levels.lastOrNull;
+
+  // Remote playout gain is zero outside explicit monitoring. Its inbound
+  // stats can be zero even when the PCM delivered to VB-CABLE is audible.
+  Future<void> _pollMeter(Timer timer) async {
+    final connection = audioConnectionId;
+    if (_readingMeter || connection == null || !isolatedAudio) return;
+    _readingMeter = true;
+    try {
+      final sample = await _audioBridge!
+          .invokeMethod<double>('easylinkAudioLevel', {
+            'connection': connection,
+            'track': receivedAudio!.id,
+          })
+          .timeout(const Duration(seconds: 1));
+      if (!timer.isActive ||
+          !isolatedAudio ||
+          audioConnectionId != connection) {
+        return;
+      }
+      if (sample != null && sample >= 0 && sample <= 1) {
+        if (levels.length >= 24) levels.removeAt(0);
+        levels.add(sample);
+      } else {
+        levels.clear();
+      }
+      meterTick.value++;
+    } on Exception {
+      timer.cancel();
+      _meterTimer = null;
+      levels.clear();
+    } finally {
+      _readingMeter = false;
+    }
+  }
+
   final loss = LossWindow();
   bool _adjustingLens = false;
   double zoom = 1;
@@ -551,11 +591,31 @@ class PreviewRtc {
           if (_closed) return;
         }
         loss.update(reports);
-        if (sample.level case final level?) {
-          if (levels.length >= 24) levels.removeAt(0);
-          levels.add(level);
-        } else {
-          levels.clear();
+        if (choice.microphone && !_audioStopped) {
+          for (final report in reports) {
+            final values = report.values;
+            if (report.type != (phone ? 'outbound-rtp' : 'inbound-rtp') ||
+                (values['kind'] ?? values['mediaType']) != 'audio') {
+              continue;
+            }
+            record(Signal.audioRtp, [
+              phone ? 1 : 0,
+              int.tryParse(
+                "${values[phone ? 'packetsSent' : 'packetsReceived']}",
+              ),
+              int.tryParse("${values[phone ? 'bytesSent' : 'bytesReceived']}"),
+              ((displayLevel ?? sample.level ?? -1) * 1000).round(),
+            ], 10);
+            break;
+          }
+        }
+        if (_meterTimer == null) {
+          if (sample.level case final level?) {
+            if (levels.length >= 24) levels.removeAt(0);
+            levels.add(level);
+          } else {
+            levels.clear();
+          }
         }
         stats = sample;
         onChange();
@@ -717,6 +777,13 @@ class PreviewRtc {
     if (_closed || _audioStopped) return;
     if (!silenced) return onLost();
     _isolatedAudio = true;
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      levels.clear();
+      _meterTimer = Timer.periodic(
+        const Duration(milliseconds: 50),
+        _pollMeter,
+      );
+    }
     onChange();
   }
 
@@ -787,6 +854,8 @@ class PreviewRtc {
       _releaseVideo();
     } else {
       _audioStopped = true;
+      _meterTimer?.cancel();
+      levels.clear();
       _incomingAudio?.enabled = false;
       _incomingAudio = null;
     }
@@ -812,6 +881,8 @@ class PreviewRtc {
   void close() {
     if (_closed) return;
     _closed = true;
+    _meterTimer?.cancel();
+    meterTick.dispose();
     _timer?.cancel();
     _releaseVideo();
     if (_incomingAudio?.enabled == true) _incomingAudio!.enabled = false;

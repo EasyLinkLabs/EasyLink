@@ -190,6 +190,25 @@ void main() {
     expect(bridge.calls, hasLength(3));
   });
 
+  testWidgets('device recovery permits an explicit retry in the same session', (
+    tester,
+  ) async {
+    await mic.check();
+    bridge.failure = MicrophoneDevice.changed;
+    bridge.startOk = false;
+    await mic.start();
+    expect(mic.device, MicrophoneDevice.changed);
+    bridge.startOk = true;
+    await mic.check();
+    expect(mic.idle, isTrue);
+    expect(bridge.calls, ['start:false', 'stop:false']);
+    await mic.start();
+    await tester.pump(const Duration(milliseconds: 520));
+    expect(mic.phase, MicrophonePhase.live);
+    expect(bridge.calls.last, 'renew:false');
+    await mic.stop();
+  });
+
   testWidgets(
     'native start failure shows its precise cause and no active state',
     (tester) async {

@@ -1,5 +1,7 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "已检测到 VB-CABLE。请在手机麦克风设置中打开「用作会议设备」。":
+      "VB-CABLE detected. Turn on Use in meeting apps in the phone microphone settings.",
   "网络自检": "Network check",
   "常见问题": "Common questions",
   "在哪里核对设备？": "How do I verify a device?",
