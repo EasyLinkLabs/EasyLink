@@ -25,7 +25,9 @@ enum MicrophoneDevice {
   format,
   changed,
   unsupported,
-  unavailable;
+  unavailable,
+  defaultPlayback,
+  defaultCommunications;
 
   static MicrophoneDevice parse(String? response) => switch (response) {
     'ready' => ready,
@@ -38,6 +40,8 @@ enum MicrophoneDevice {
     'incompatible' => incompatible,
     'ambiguous' => ambiguous,
     'default_output' => defaultOutput,
+    'default_playback' => defaultPlayback,
+    'default_communications' => defaultCommunications,
     'busy' => busy,
     'format' => format,
     'changed' => changed,
@@ -114,12 +118,50 @@ class WindowsMicrophone extends ChangeNotifier {
     }
   }
 
+  Timer? _debounce;
+  MicrophoneFeed? _resumeOnce;
+  static const _routes = MethodChannel('io.easylinklabs.easylink/audio-routes');
+  bool _watching = false;
+
+  void watchRoutes() {
+    _watching = true;
+    _routes.setMethodCallHandler((call) async {
+      if (call.method == 'changed') routeChanged();
+    });
+  }
+
+  void routeChanged() {
+    if (_disposed) return;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 450), () {
+      if (_disposed) return;
+      if (idle) {
+        unawaited(check());
+      } else if (phase != MicrophonePhase.live) {
+        routeChanged();
+      }
+      // Live output has its own native fail-closed route watcher.
+    });
+  }
+
   Future<void> check() async {
     if (!idle || _disposed) return;
+    _debounce?.cancel();
     _set(MicrophonePhase.checking);
     message = null;
     device = await _probe();
     _set(MicrophonePhase.idle);
+    // Only resume an interrupted live lease on the exact same unmuted
+    // track. A conflict, source change or explicit stop consumes the retry.
+    final previous = _resumeOnce;
+    _resumeOnce = null;
+    if (!_disposed &&
+        previous != null &&
+        previous == _feed() &&
+        !previous.muted &&
+        device == MicrophoneDevice.ready) {
+      await start();
+    }
   }
 
   Future<bool> _command(String action, MicrophoneFeed feed) async {
@@ -132,7 +174,7 @@ class WindowsMicrophone extends ChangeNotifier {
     }
   }
 
-  /// Only a click in the authorized live session may invoke this method.
+  /// Only the authorized live session may supply a feed.
   Future<void> start() async {
     if (_disposed || !idle || device != MicrophoneDevice.ready) return;
     final feed = _feed();
@@ -197,7 +239,10 @@ class WindowsMicrophone extends ChangeNotifier {
     if (!ok) await _finish(failed: true);
   }
 
-  Future<void> stop() => _finish(failed: false);
+  Future<void> stop() {
+    _resumeOnce = null;
+    return _finish(failed: false);
+  }
 
   Future<void> _finish({required bool failed}) async {
     if (!active) return;
@@ -206,6 +251,7 @@ class WindowsMicrophone extends ChangeNotifier {
     _timer = null;
     _inFlight = 0;
     final bound = _bound!;
+    _resumeOnce = failed && phase == MicrophonePhase.live ? bound : null;
     _bound = null;
     _set(MicrophonePhase.stopping);
     final failure = failed ? _probe(last: true) : null;
@@ -218,6 +264,14 @@ class WindowsMicrophone extends ChangeNotifier {
     } else if (!stopped) {
       message = tr('已停止续传，请确认会议软件中的输入状态。');
     }
+    if (!stopped || device != MicrophoneDevice.changed) _resumeOnce = null;
+    if (failed &&
+        (device == MicrophoneDevice.changed ||
+            device == MicrophoneDevice.defaultOutput ||
+            device == MicrophoneDevice.defaultCommunications ||
+            device == MicrophoneDevice.defaultPlayback)) {
+      routeChanged();
+    }
     record(Signal.audioOutput, [failed ? 1 : 0, device.index, stopped ? 1 : 0]);
     _set(MicrophonePhase.idle);
   }
@@ -225,6 +279,8 @@ class WindowsMicrophone extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (_watching) _routes.setMethodCallHandler(null);
+    _debounce?.cancel();
     unawaited(stop());
     super.dispose();
   }

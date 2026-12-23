@@ -209,8 +209,14 @@ class MicrophoneCard extends StatelessWidget {
       MicrophoneDevice.ambiguous => tr(
         '检测到多组虚拟音频设备。请保留一组已启用的标准版 VB-CABLE 后重新检测。',
       ),
+      MicrophoneDevice.defaultPlayback => tr(
+        '默认播放输出是 VB-CABLE。请将 Windows 输出切换到耳机或音箱。',
+      ),
+      MicrophoneDevice.defaultCommunications => tr(
+        '默认通信输出仍是 VB-CABLE。请在「更多声音设置 → 播放」中右键耳机或音箱，设为默认通信设备。',
+      ),
       MicrophoneDevice.defaultOutput => tr(
-        'CABLE Input 正在接收电脑的默认声音。为避免把电脑声音传进会议，请将默认输出和默认通信输出改为耳机或扬声器。',
+        '默认播放输出和默认通信输出均为 VB-CABLE。请将耳机或音箱同时设为默认设备和默认通信设备。',
       ),
       MicrophoneDevice.busy => tr('其他应用正在使用 CABLE Input。请关闭占用它的播放应用，再重新检测。'),
       MicrophoneDevice.format => tr('请检查 CABLE Input 是否支持 48 kHz、双声道和独占模式。'),
@@ -327,6 +333,8 @@ class MicrophoneCard extends StatelessWidget {
                   spacing: 4,
                   children: [
                     if (switch (state.device) {
+                      MicrophoneDevice.defaultPlayback ||
+                      MicrophoneDevice.defaultCommunications ||
                       MicrophoneDevice.defaultOutput ||
                       MicrophoneDevice.driverIdentity ||
                       MicrophoneDevice.driverCatalog ||

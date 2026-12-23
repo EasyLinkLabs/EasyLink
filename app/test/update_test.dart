@@ -32,6 +32,21 @@ Map<String, dynamic> release(UpdateTarget target, String version) {
 
 void main() {
   test(
+    'Windows permits download without granting installer execution',
+    () async {
+      final feed = release(UpdateTarget.windows, '1.0.0');
+      final manual = AvailableUpdate.fromFeed(UpdateTarget.windows, feed);
+      expect(manual.target.canSave, isTrue);
+      expect(manual.canInstall, isFalse);
+      expect(await manual.verifyWindowsSignature(), isFalse);
+      feed['body'] = "Notes\n<!-- EasyLink-Ed25519: ${'A' * 86}== -->\n";
+      final forged = AvailableUpdate.fromFeed(UpdateTarget.windows, feed);
+      expect(forged.signature, isNotNull);
+      expect(await forged.verifyWindowsSignature(), isFalse);
+    },
+  );
+
+  test(
     'staging retains recent installers and cleans only stale update files',
     () async {
       final root = await Directory.systemTemp.createTemp();
@@ -72,7 +87,7 @@ void main() {
   );
   const android = UpdateTarget.android;
   const mac = UpdateTarget.mac;
-  final example = AvailableUpdate.fromFeed(android, release(android, '0.11.7'));
+  final example = AvailableUpdate.fromFeed(android, release(android, '0.11.8'));
   testWidgets('manual check goes straight to the install dialog', (
     tester,
   ) async {
@@ -304,7 +319,7 @@ void main() {
       expect(dot(), isFalse);
       await service.configure(enable: true);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('查看 v0.11.7'));
+      await tester.tap(find.text('查看 v0.11.8'));
       await tester.pumpAndSettle();
       expect(find.text('支持安装向导。'), findsOneWidget);
       expect(find.textContaining('立即更新'), findsOneWidget);

@@ -642,7 +642,9 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     } else if (!widget.phone &&
         defaultTargetPlatform == TargetPlatform.windows) {
       _windows = WindowsCamera(_feed)..addListener(_outputChanged);
-      _audio = WindowsMicrophone(_audioFeed)..addListener(_outputChanged);
+      _audio = WindowsMicrophone(_audioFeed)
+        ..watchRoutes()
+        ..addListener(_outputChanged);
       _checkWindowsDevices();
     }
   }
@@ -716,7 +718,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _foreground = true;
-      if (_desktopHost && _session != null && _audio?.idle == true) {
+      if (_desktopHost && _audio?.idle == true) {
         unawaited(_audio?.check());
       }
       _schedule();
@@ -2040,6 +2042,8 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
         switch (_audio!.device) {
           MicrophoneDevice.changed ||
           MicrophoneDevice.busy ||
+          MicrophoneDevice.defaultPlayback ||
+          MicrophoneDevice.defaultCommunications ||
           MicrophoneDevice.defaultOutput ||
           MicrophoneDevice.unavailable => true,
           _ => false,

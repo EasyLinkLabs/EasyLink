@@ -419,6 +419,12 @@ class _ComponentCheckState extends State<_ComponentCheck> {
     MicrophoneDevice.missing => tr(
       '需要 VB-CABLE 标准版。在「设置 → 会议设备」中点「安装虚拟麦克风」，需管理员确认。',
     ),
+    MicrophoneDevice.defaultPlayback => tr(
+      '默认播放输出是 VB-CABLE。请将 Windows 输出切换到耳机或音箱。',
+    ),
+    MicrophoneDevice.defaultCommunications => tr(
+      '默认通信输出仍是 VB-CABLE。请在「更多声音设置 → 播放」中右键耳机或音箱，设为默认通信设备。',
+    ),
     MicrophoneDevice.defaultOutput => tr('请将默认输出和默认通信输出改为耳机或扬声器，避免电脑声音传入会议。'),
     MicrophoneDevice.unsupported => tr('虚拟麦克风需要 Windows 11 x64。'),
     _ => tr('麦克风组件暂不可用。请在「设置 → 会议设备」查看原因并重新检测。'),

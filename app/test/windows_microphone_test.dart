@@ -45,6 +45,21 @@ void main() {
     mic = WindowsMicrophone(() => feed, platform: bridge);
   });
   tearDown(() => mic.dispose());
+  testWidgets(
+    'Bluetooth route changes refresh without restarting or opening audio',
+    (tester) async {
+      bridge.device = MicrophoneDevice.parse('default_communications');
+      await mic.check();
+      expect(mic.device, MicrophoneDevice.defaultCommunications);
+      bridge.device = MicrophoneDevice.ready;
+      mic.routeChanged();
+      await tester.pump(const Duration(milliseconds: 300));
+      mic.routeChanged();
+      await tester.pump(const Duration(milliseconds: 460));
+      expect(mic.device, MicrophoneDevice.ready);
+      expect(bridge.calls, isEmpty);
+    },
+  );
 
   test(
     'unknown status and an ordinary sound device cannot receive audio',
@@ -171,6 +186,25 @@ void main() {
     expect(mic.idle, isTrue);
     expect(mic.message, isNull);
     expect(mic.device, MicrophoneDevice.ready);
+  });
+
+  testWidgets('safe route replacement resumes the same active track only', (
+    tester,
+  ) async {
+    await mic.check();
+    await mic.start();
+    bridge.failure = MicrophoneDevice.changed;
+    bridge.renewOk = false;
+    await tester.pump(const Duration(milliseconds: 510));
+    expect(mic.idle, isTrue);
+    bridge.renewOk = true;
+    await tester.pump(const Duration(milliseconds: 460));
+    expect(mic.phase, MicrophonePhase.live);
+    bridge.renewOk = false;
+    await tester.pump(const Duration(milliseconds: 510));
+    await mic.stop();
+    await tester.pump(const Duration(milliseconds: 460));
+    expect(mic.idle, isTrue);
   });
 
   testWidgets('default device changed: stop and require a manual retry', (

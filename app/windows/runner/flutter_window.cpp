@@ -20,6 +20,7 @@ void Tray(HWND window, DWORD operation) {
 }  // namespace
 
 #include "camera_channel.h"
+#include "audio_routes.h"
 #include "flutter/generated_plugin_registrant.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -43,6 +44,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  audio_routes_ = std::make_unique<AudioRoutes>(GetHandle(), flutter_controller_->engine()->messenger());
   camera_channel_ = std::make_unique<CameraChannel>(
       GetHandle(), flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -61,6 +63,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  audio_routes_.reset();
   camera_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -81,6 +84,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
       SetForegroundWindow(hwnd);
     }
+    return 0;
+  }
+  if (message == AudioRoutes::kChanged) {
+    if (audio_routes_) audio_routes_->Deliver();
     return 0;
   }
   if (message == CameraChannel::kReady) {

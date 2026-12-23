@@ -231,6 +231,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         'launched' => tr('已打开安装程序，请按系统提示确认。'),
         'denied' => tr('未获得安装权限。可以重试，或选择仅保存安装包。'),
         'unavailable' => tr('无法打开安装程序，请选择仅保存安装包。'),
+        'checksumOnly' => tr('安装包已保存，大小和 SHA-256 已核对。未验证发布者，请确认来源后手动安装。'),
         'saved' => tr('已核对文件和签名并保存。请在传输结束后手动打开安装包。'),
         'cancelled' => tr('操作已取消。'),
         'signerMismatch' =>
@@ -262,12 +263,18 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                     _save();
                     return;
                   }
+                  if (value == 'website') {
+                    _website();
+                    return;
+                  }
                   widget.service.configure(skip: true);
                   Navigator.pop(context);
                 },
                 itemBuilder: (_) => [
-                  if (update.target.canSave && !_blocked)
+                  if (update.canInstall && !_blocked)
                     PopupMenuItem(value: 'save', child: Text(tr('仅保存安装包'))),
+                  if (update.target == UpdateTarget.windows)
+                    PopupMenuItem(value: 'website', child: Text(tr('查看官网说明'))),
                   PopupMenuItem(value: 'skip', child: Text(tr('跳过此版本'))),
                 ],
               ),
@@ -285,9 +292,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               Text(switch (update.target) {
                 UpdateTarget.android => tr('核验后打开系统安装界面。请勿直接卸载旧版。'),
                 UpdateTarget.windows =>
-                  update.target.canSave
-                      ? tr('请先结束传输和共享。核验发布者签名后将打开安装程序，请按系统提示确认。')
-                      : tr('此版本未配置发布者证书核验。请通过官网手动下载并核对来源，保留系统安全防护。'),
+                  update.canInstall
+                      ? tr('请先结束传输和共享。核验更新签名后打开安装程序，Windows 可能提示未知发布者。')
+                      : tr('可在易连内下载并核对文件。未验证发布者，请手动安装。'),
                 UpdateTarget.mac => tr('Mac 开发版未经公证，系统可能阻止打开。请先阅读官网说明。'),
                 UpdateTarget.ios => tr('iPhone 开发包未签名，不能直接安装。请查看官网的签名要求。'),
               }, style: Theme.of(context).textTheme.bodySmall),
@@ -297,7 +304,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               LinearProgressIndicator(value: _verifying ? null : _progress),
               Text(
                 _verifying
-                    ? tr('正在核验签名或等待系统确认…')
+                    ? update.canInstall
+                          ? tr('正在核验签名或等待系统确认…')
+                          : tr('请选择保存位置')
                     : tr('正在下载 {0}%', [(_progress * 100).floor()]),
               ),
             ],
@@ -333,11 +342,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 Expanded(
                   child: FilledButton(
                     onPressed: update.target.canSave && !_blocked
-                        ? () => _save(install: true)
+                        ? () => _save(install: update.canInstall)
                         : _website,
                     child: Text(
                       update.target.canSave && !_blocked
-                          ? tr('立即更新')
+                          ? update.canInstall
+                                ? tr('立即更新')
+                                : tr('下载安装包')
                           : tr('查看官网说明'),
                       textAlign: TextAlign.center,
                     ),

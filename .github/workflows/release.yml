@@ -180,6 +180,28 @@ jobs:
               sys.exit('Missing migration baseline')
           PY
           echo "APK_FINGERPRINT=$fingerprint" >> "$GITHUB_ENV"
+      - name: Sign Windows update metadata
+        if: steps.build.outputs.publish == 'true' && steps.signing.outputs.preview_only != 'true'
+        env:
+          UPDATE_KEY: ${{ secrets.EASYLINK_UPDATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$UPDATE_KEY" ]]; then
+            echo "::error::Missing EASYLINK_UPDATE_KEY for Windows update signing"
+            exit 1
+          fi
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          printf %s "$UPDATE_KEY" | base64 -d > "$work/key"
+          unset UPDATE_KEY
+          pub=$(openssl pkey -inform DER -in "$work/key" -pubout -outform DER | tail -c 32 | base64 -w0)
+          [[ "$pub" == '18qGNkBXkUHvzkGu2qTY+DXZnxZGYicGWcvj2SqQph0=' ]]
+          file=EasyLink-Setup-x64.exe
+          printf 'EasyLinkLabs/EasyLink|windows-x64|%s|%s|%s|%s' "$TAG" "$file" "$(stat -c %s "$file")" "$(sha256sum "$file" | cut -d' ' -f1)" > "$work/message"
+          sig=$(openssl pkeyutl -sign -rawin -keyform DER -inkey "$work/key" -in "$work/message" | base64 -w0)
+          echo "UPDATE_SIGNATURE=$sig" >> "$GITHUB_ENV"
       - name: Publish a complete pair as the latest release
         if: steps.build.outputs.publish == 'true' && steps.signing.outputs.preview_only != 'true'
         shell: bash
@@ -192,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.6 ]]; then
+          if [[ "$APP_VERSION" == 0.11.7 ]]; then
+            changes="**本轮更新**　Windows 支持在易连内下载后续更新。切换音箱或耳机后自动刷新虚拟麦克风状态，分别提示默认播放与默认通信输出冲突。"
+            news="Download future Windows updates in EasyLink. Audio device changes now refresh microphone readiness and distinguish playback and communications conflicts."
+          elif [[ "$APP_VERSION" == 0.11.6 ]]; then
             changes="**本轮更新**　修复取消摄像头或麦克风请求后立即重连可能失败的问题。电脑立即恢复配对，手机自动刷新附近电脑。"
             news="Fixed camera and microphone retries after cancellation. Desktops resume pairing immediately and phones refresh nearby computers."
           elif [[ "$APP_VERSION" == 0.11.5 ]]; then
@@ -286,6 +311,9 @@ jobs:
 
           [官网](https://easylinklabs.github.io/EasyLink-Web/) · [构建记录](https://github.com/$GH_REPO/actions/runs/$BUILD_ID)
           NOTES
+          if [[ -n "${UPDATE_SIGNATURE:-}" ]]; then
+            printf '\n<!-- EasyLink-Ed25519: %s -->\n' "$UPDATE_SIGNATURE" >> notes.md
+          fi
           # A draft can be resumed only for this exact build commit. An existing
           # tag on a different commit would silently override --target.
           gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" |

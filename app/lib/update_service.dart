@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' as signatures;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'strings.dart';
 
 // Tested against pubspec.yaml. Apple developer previews have a separate counter.
-const currentVersion = '0.11.6';
+const currentVersion = '0.11.7';
 const currentApplePreview = 1;
 const _repository = 'EasyLinkLabs/EasyLink';
 const _api = 'https://api.github.com/repos/$_repository/releases';
@@ -31,8 +32,7 @@ enum UpdateTarget {
   const UpdateTarget(this.fileName);
   final String fileName;
   bool get apple => this == mac || this == ios;
-  bool get canSave =>
-      this == android || (this == windows && _hash.hasMatch(_windowsPin));
+  bool get canSave => this == android || this == windows;
   String get installed =>
       apple ? '$currentVersion-dev.$currentApplePreview' : currentVersion;
   Uri get feed => Uri.parse(apple ? '$_api?per_page=30' : '$_api/latest');
@@ -69,8 +69,9 @@ class AvailableUpdate {
     this.summary,
     this.uri,
     this.size,
-    this.digest,
-  );
+    this.digest, [
+    this.signature,
+  ]);
 
   final UpdateTarget target;
   final String version;
@@ -78,6 +79,25 @@ class AvailableUpdate {
   final Uri uri;
   final int size;
   final String digest;
+  final String? signature;
+  bool get canInstall =>
+      target == UpdateTarget.android ||
+      (target == UpdateTarget.windows &&
+          (_hash.hasMatch(_windowsPin) || signature != null));
+
+  Future<bool> verifyWindowsSignature() async {
+    if (target != UpdateTarget.windows || signature == null) return false;
+    final key = signatures.SimplePublicKey(
+      base64Decode('18qGNkBXkUHvzkGu2qTY+DXZnxZGYicGWcvj2SqQph0='),
+      type: signatures.KeyPairType.ed25519,
+    );
+    final message =
+        'EasyLinkLabs/EasyLink|windows-x64|v$version|${target.fileName}|$size|$digest';
+    return signatures.Ed25519().verify(
+      utf8.encode(message),
+      signature: signatures.Signature(base64Decode(signature!), publicKey: key),
+    );
+  }
 
   // Never interpret release notes as markup, commands or download URLs.
   static AvailableUpdate fromFeed(UpdateTarget target, Object? data) {
@@ -129,6 +149,10 @@ class AvailableUpdate {
               line.contains(RegExp(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069]'))
           ? tr('请在官网查看本次更新内容。')
           : line;
+      final signed = RegExp(
+        r'^<!-- EasyLink-Ed25519: ([A-Za-z0-9+/]{86}==) -->$',
+        multiLine: true,
+      ).firstMatch(item['body']?.toString() ?? '');
       newest = AvailableUpdate(
         target,
         version,
@@ -136,6 +160,7 @@ class AvailableUpdate {
         Uri.parse(url),
         size,
         digest.substring(7),
+        target == UpdateTarget.windows ? signed?.group(1) : null,
       );
     }
     if (newest == null) throw const FormatException('No matching release');
@@ -398,7 +423,19 @@ class UpdateDownload {
         keep = outcome == 'launched';
         return outcome;
       }
-      if (!await _trustedInstaller(file)) return 'signerMismatch';
+      // A configured Authenticode pin remains mandatory. Never auto-run
+      // a download authenticated only by the release feed's checksum.
+      if (compareVersions(update.version, currentVersion) <= 0 ||
+          (update.signature != null &&
+              !await update.verifyWindowsSignature()) ||
+          (_windowsPin.isNotEmpty && !await _trustedInstaller(file)) ||
+          (install && !update.canInstall)) {
+        return 'signerMismatch';
+      }
+      // Preserve Windows Attachment Manager / SmartScreen checks.
+      await File(
+        '${file.path}:Zone.Identifier',
+      ).writeAsString('[ZoneTransfer]\r\nZoneId=3\r\n', flush: true);
       if (_cancelled) return 'cancelled';
       if (install) {
         try {
@@ -418,8 +455,9 @@ class UpdateDownload {
         ],
       );
       if (location == null) return 'cancelled';
+      if (!location.path.toLowerCase().endsWith('.exe')) return 'invalid';
       await file.copy(location.path);
-      return 'saved';
+      return update.canInstall ? 'saved' : 'checksumOnly';
     } finally {
       _http.close(force: true);
       try {

@@ -1,5 +1,19 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "请选择保存位置": "Choose where to save the installer",
+  "下载安装包": "Download installer",
+  "可在易连内下载并核对文件。未验证发布者，请手动安装。":
+      "Download and check the file in EasyLink. Publisher unverified. Install manually.",
+  "请先结束传输和共享。核验更新签名后打开安装程序，Windows 可能提示未知发布者。":
+      "Finish transfers and sharing first. After update signature verification, setup will open. Windows may warn about an unknown publisher.",
+  "安装包已保存，大小和 SHA-256 已核对。未验证发布者，请确认来源后手动安装。":
+      "Installer saved. Size and SHA-256 match. Publisher unverified. Confirm the source before installing manually.",
+  "默认通信输出仍是 VB-CABLE。请在「更多声音设置 → 播放」中右键耳机或音箱，设为默认通信设备。":
+      "Communications still use VB-CABLE. In More sound settings → Playback, right-click your speakers or headphones and set them as the default communications device.",
+  "默认播放输出是 VB-CABLE。请将 Windows 输出切换到耳机或音箱。":
+      "Playback uses VB-CABLE. Select speakers or headphones for Windows sound output.",
+  "默认播放输出和默认通信输出均为 VB-CABLE。请将耳机或音箱同时设为默认设备和默认通信设备。":
+      "Playback and communications both use VB-CABLE. Set speakers or headphones as both default devices.",
   "将文件拖到这里，或点击选择文件": "Drop files here or click to choose files",
   "在手机右上角设置共享选项。点击电脑或扫码发起请求，核对配对码后在电脑点「允许」。":
       "Adjust sharing settings at the top right. Tap a computer or scan to request sharing. Verify the code and allow on the computer.",
