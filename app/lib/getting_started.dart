@@ -126,7 +126,7 @@ class _GettingStartedState extends State<GettingStarted> {
       _ => tr('请检查易连的本地网络权限。'),
     };
     return Scaffold(
-      appBar: AppBar(title: Text(tr('新手指南与自检'))),
+      appBar: AppBar(title: Text(tr('使用帮助')), centerTitle: true),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -135,85 +135,117 @@ class _GettingStartedState extends State<GettingStarted> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
               children: [
-                Text(tr('先把两台设备连起来'), style: theme.textTheme.titleLarge),
-                const SizedBox(height: 8),
-                Text(tr('两端都装好并打开易连，连接同一个可信的 Wi-Fi 或热点。电脑也可以接同一路由器的网线。')),
-                const SizedBox(height: 16),
-                Material(
-                  color: theme.colorScheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(18),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          widget.coreAvailable
-                              ? tr('文件传输组件已加载')
-                              : tr('未加载文件传输组件。请从官网下载对应系统的完整安装包。'),
-                        ),
-                        const SizedBox(height: 8),
-                        FutureBuilder<bool?>(
-                          future: _network,
-                          builder: (context, snapshot) {
-                            final busy =
-                                snapshot.connectionState !=
-                                ConnectionState.done;
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                FutureBuilder<bool?>(
+                  future: _network,
+                  builder: (ctx, snapshot) {
+                    final busy =
+                        snapshot.connectionState != ConnectionState.done;
+                    final ready = snapshot.data == true && widget.coreAvailable;
+                    final c = theme.colorScheme;
+                    return Material(
+                      color: ready ? c.primaryContainer : c.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(24),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
                               children: [
-                                Text(
-                                  busy
-                                      ? tr('正在读取本机网络…')
-                                      : switch (snapshot.data) {
-                                          true => tr(
-                                            '已找到本机局域网地址。能否连到对方，还要看网络是否允许设备互访。',
-                                          ),
-                                          false => tr(
-                                            '未找到常用的局域网地址。请检查 Wi-Fi、热点或网线后重试。',
-                                          ),
-                                          null => tr('无法读取本机网络。请检查系统网络权限后重试。'),
-                                        },
+                                Icon(
+                                  ready
+                                      ? Icons.wifi_rounded
+                                      : Icons.wifi_find_rounded,
+                                  size: 28,
+                                  color: c.primary,
                                 ),
-                                TextButton.icon(
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    tr('网络自检'),
+                                    style: theme.textTheme.titleLarge?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: tr('重新检查网络'),
                                   onPressed: busy
                                       ? null
                                       : () => setState(() {
                                           _network = widget.checkNetwork();
                                         }),
-                                  icon: const Icon(Icons.refresh),
-                                  label: Text(tr('重新检查网络')),
+                                  icon: const Icon(Icons.refresh_rounded),
                                 ),
                               ],
-                            );
-                          },
-                        ),
-                        Text(permissions),
-                        if (mobile)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              onPressed: _openSettings,
-                              child: Text(tr('打开应用设置')),
                             ),
-                          ),
-                      ],
-                    ),
+                            const SizedBox(height: 10),
+                            Text(
+                              busy
+                                  ? tr('正在读取本机网络…')
+                                  : switch (snapshot.data) {
+                                      true => tr(
+                                        '已找到本机局域网地址。能否连到对方，还要看网络是否允许设备互访。',
+                                      ),
+                                      false => tr(
+                                        '未找到常用的局域网地址。请检查 Wi-Fi、热点或网线后重试。',
+                                      ),
+                                      null => tr('无法读取本机网络。请检查系统网络权限后重试。'),
+                                    },
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                height: 1.55,
+                              ),
+                            ),
+                            if (!widget.coreAvailable) ...[
+                              const SizedBox(height: 10),
+                              Text(tr('未加载文件传输组件。请从官网下载对应系统的完整安装包。')),
+                            ],
+                            if (!ready) ...[
+                              const SizedBox(height: 10),
+                              Text(permissions),
+                              if (mobile)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    onPressed: _openSettings,
+                                    child: Text(tr('打开应用设置')),
+                                  ),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  tr('常见问题'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 20),
-                Text(tr('试发一个文件'), style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Text(tr('1.  接收方进入「接收」，保持易连在前台。')),
-                const SizedBox(height: 8),
-                Text(tr('2.  发送方点「媒体」，选一张照片，点对方设备名。')),
-                const SizedBox(height: 8),
-                Text(tr('3.  发送前核对设备。接收方确认发送者和文件后点「接收文件」。')),
                 const SizedBox(height: 12),
+                _Topic(
+                  title: tr('试发一个文件'),
+                  icon: Icons.send_outlined,
+                  children: [
+                    Text(tr('两端都装好并打开易连，连接同一个可信的 Wi-Fi 或热点。电脑也可以接同一路由器的网线。')),
+                    Text(tr('1.  接收方进入「接收」，保持易连在前台。')),
+                    Text(tr('2.  发送方点「媒体」，选一张照片，点对方设备名。')),
+                    Text(tr('3.  发送前核对设备。接收方确认发送者和文件后点「接收文件」。')),
+                  ],
+                ),
                 _Topic(
                   title: tr('找不到对方？'),
                   icon: Icons.wifi_find,
                   children: [
+                    Text(permissions),
+                    if (mobile)
+                      TextButton(
+                        onPressed: _openSettings,
+                        child: Text(tr('打开应用设置')),
+                      ),
                     Text(tr('在「发送」点刷新。访客网络和部分热点会禁止设备互访，换一个网络再试。')),
                     Text(
                       mobile
@@ -224,17 +256,22 @@ class _GettingStartedState extends State<GettingStarted> {
                     ),
                   ],
                 ),
+                _Topic(
+                  title: tr('在哪里核对设备？'),
+                  icon: Icons.fingerprint,
+                  children: [
+                    Text(tr('进入「设置 → 本机核验码」，按前四组字符核对文件传输身份。音视频配对码只在本次连接期间有效。')),
+                  ],
+                ),
                 if (desktop || platform == TargetPlatform.android)
                   _Topic(
                     icon: Icons.videocam_outlined,
                     title: tr('用安卓手机当摄像头或麦克风'),
                     children: [
                       Text(tr('电脑打开易连。手机进入「摄像头」或「麦克风」，点附近电脑或扫码。')),
-                      Text(tr('手机点「开始共享」，核对配对码后在电脑点「允许」。长按电脑头像可重新选择共享选项。')),
+                      Text(tr('在手机页面右上角设置共享选项。点「开始共享」，核对配对码后在电脑点「允许」。')),
                       Text(
-                        tr(
-                          '在电脑「设置 → 会议设备」安装组件或取消自动接受。只想预览时，在手机「更多选项」关闭「用作会议设备」。',
-                        ),
+                        tr('在电脑「设置 → 会议设备」安装组件或取消自动接受。仅需预览时，在手机右上角关闭「用作会议设备」。'),
                       ),
                       if (desktop) _ComponentCheck(platform: platform),
                     ],
@@ -295,16 +332,42 @@ class _Topic extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => ExpansionTile(
-    leading: Icon(icon),
-    tilePadding: EdgeInsets.zero,
-    title: Text(title),
-    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final child in children)
-        Padding(padding: const EdgeInsets.only(bottom: 12), child: child),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: c.surfaceContainerLow,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: BorderRadius.circular(18),
+        child: ExpansionTile(
+          shape: const Border(),
+          collapsedShape: const Border(),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          leading: Icon(icon, color: c.primary),
+          title: Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          childrenPadding: const EdgeInsets.fromLTRB(18, 2, 18, 6),
+          children: [
+            for (final child in children)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(height: 1.55, color: c.onSurfaceVariant),
+                  child: child,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Only read installation state on request. Never start a session, enable a

@@ -1,5 +1,27 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "网络自检": "Network check",
+  "常见问题": "Common questions",
+  "在哪里核对设备？": "How do I verify a device?",
+  "进入「设置 → 本机核验码」，按前四组字符核对文件传输身份。音视频配对码只在本次连接期间有效。":
+      "Go to Settings \u2192 My verification codes and compare the first four groups for file transfers. Media pairing codes expire when the session ends.",
+  "在手机页面右上角设置共享选项。点「开始共享」，核对配对码后在电脑点「允许」。":
+      "Set sharing options in the upper right on your phone. Tap Start sharing, compare pairing codes and allow on the computer.",
+  "在电脑「设置 → 会议设备」安装组件或取消自动接受。仅需预览时，在手机右上角关闭「用作会议设备」。":
+      "Manage components and approvals in Settings \u2192 Meeting devices on the computer. For preview only, turn off Use in meeting apps in the top right on your phone.",
+  "本机核验码": "My verification codes",
+  "当前使用临时身份": "Using a temporary identity",
+  "本次音视频配对码": "Media pairing code",
+  "连接时生成，断开后失效": "Available during a media session only",
+  "连接已断开": "Disconnected",
+  "重新查找设备": "Find devices again",
+  "断开原因": "Why did it disconnect?",
+  "更改在下次共享时生效": "Changes apply the next time you share",
+  "关闭后仅在易连中预览": "Turn off for preview in EasyLink only",
+  "共享摄像头和麦克风": "Share camera and microphone",
+  "未开启": "Off",
+  "已连接": "Connected",
+
   "允许后自动启用已就绪的会议设备": "Ready meeting devices will start when you allow sharing.",
   "在手机上选择「{0}」": "Select \u201c{0}\u201d on your phone",
   "核对配对码": "Compare pairing codes",

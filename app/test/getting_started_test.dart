@@ -98,9 +98,9 @@ void main() {
       expect(find.textContaining('未加载文件传输组件'), findsOneWidget);
       expect(find.textContaining('未找到常用'), findsOneWidget);
       expect(find.textContaining('「本地网络」'), findsOneWidget);
-      await tap(tester, find.text('重新检查网络'));
+      await tap(tester, find.byTooltip('重新检查网络'));
       expect(find.textContaining('还要看网络是否允许设备互访'), findsOneWidget);
-      await tap(tester, find.text('重新检查网络'));
+      await tap(tester, find.byTooltip('重新检查网络'));
       expect(find.textContaining('无法读取本机网络'), findsOneWidget);
       expect(find.textContaining('用安卓手机'), findsNothing);
       await tap(tester, find.text('用 iPhone 在 Mac 上开会'));

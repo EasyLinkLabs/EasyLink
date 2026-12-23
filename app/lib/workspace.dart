@@ -59,6 +59,10 @@ ThemeData easyTheme(Brightness brightness) {
   return ThemeData(
     colorScheme: colors.copyWith(onPrimary: colors.surface),
     scaffoldBackgroundColor: colors.surface,
+    expansionTileTheme: const ExpansionTileThemeData(
+      shape: Border(),
+      collapsedShape: Border(),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),

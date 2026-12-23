@@ -11,7 +11,12 @@ final v2Prefs = Preferences();
 
 class Preferences {
   int height = 720;
-  bool noise = true;
+  bool noise = true,
+      echo = true,
+      gain = true,
+      videoOutput = true,
+      audioOutput = true,
+      withMic = false;
   bool discoverable = true;
   final hints = <bool>{};
   Future<File> file() async =>
@@ -19,23 +24,41 @@ class Preferences {
   Future<void> load() async {
     try {
       final data = await (await file()).readAsLines();
-      final h = int.tryParse(data[1]);
-      if ([480, 720, 1080].contains(h)) height = h!;
-      noise = data[2] != 'off';
-      discoverable = data.length < 4 || data[3] != 'off';
-      if (data.length > 4 && data[4] == 'yes') hints.add(true);
-      if (data.length > 5 && data[5] == 'yes') hints.add(false);
+      restoreMedia(data);
       appearance.value = ThemeMode.values.byName(data[0]);
     } catch (_) {
       /* use defaults */
     }
   }
 
+  void restoreMedia(List<String> data) {
+    final h = int.tryParse(data[1]);
+    if ([480, 720, 1080].contains(h)) height = h!;
+    noise = data[2] != 'off';
+    discoverable = data.length < 4 || data[3] != 'off';
+    if (data.length > 4 && data[4] == 'yes') hints.add(true);
+    if (data.length > 5 && data[5] == 'yes') hints.add(false);
+    echo = data.length < 7 || data[6] != 'off';
+    gain = data.length < 8 || data[7] != 'off';
+    videoOutput = data.length < 9 || data[8] != 'off';
+    audioOutput = data.length < 10 || data[9] != 'off';
+    withMic = data.length > 10 && data[10] == 'on';
+  }
+
+  String serialize() => [
+    appearance.value.name,
+    '$height',
+    noise ? 'on' : 'off',
+    discoverable ? 'on' : 'off',
+    hints.contains(true) ? 'yes' : 'no',
+    hints.contains(false) ? 'yes' : 'no',
+    for (final value in [echo, gain, videoOutput, audioOutput, withMic])
+      value ? 'on' : 'off',
+  ].join('\n');
+
   Future<bool> save() async {
     try {
-      await (await file()).writeAsString(
-        '${appearance.value.name}\n$height\n${noise ? "on" : "off"}\n${discoverable ? "on" : "off"}\n${hints.contains(true) ? "yes" : "no"}\n${hints.contains(false) ? "yes" : "no"}',
-      );
+      await (await file()).writeAsString(serialize(), flush: true);
       return true;
     } catch (_) {
       return false;
@@ -449,37 +472,115 @@ String qualityLabel(int h) => switch (h) {
   1080 => tr('超清'),
   _ => tr('高清'),
 };
-Future<void> mediaOptions(BuildContext context, bool video) async {
-  final choice = await showDialog<int>(
+Future<void> mediaOptions(
+  BuildContext context,
+  bool video, {
+  bool active = false,
+}) async {
+  final p = v2Prefs;
+  var height = p.height, noise = p.noise, echo = p.echo, gain = p.gain;
+  var output = video ? p.videoOutput : p.audioOutput;
+  var both = p.withMic;
+  final saved = await showModalBottomSheet<bool>(
     context: context,
-    builder: (ctx) => SimpleDialog(
-      title: Text(video ? tr('画质') : tr('环境降噪')),
-      children: [
-        for (final item in video ? [480, 720, 1080] : [1, 0])
-          ListTile(
-            title: Text(
-              video
-                  ? qualityLabel(item)
-                  : item == 1
-                  ? tr('降噪开启')
-                  : tr('降噪关闭'),
-            ),
-            trailing:
-                (video ? v2Prefs.height == item : v2Prefs.noise == (item == 1))
-                ? const Icon(Icons.check)
-                : null,
-            onTap: () => Navigator.pop(ctx, item),
+    showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 500),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                video ? tr('摄像头设置') : tr('麦克风设置'),
+                style: Theme.of(ctx).textTheme.titleLarge,
+                textAlign: TextAlign.center,
+              ),
+              if (active)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(tr('更改在下次共享时生效'), textAlign: TextAlign.center),
+                ),
+              const SizedBox(height: 20),
+              if (video) ...[
+                Text(tr('画质'), style: Theme.of(ctx).textTheme.labelLarge),
+                const SizedBox(height: 10),
+                SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final h in [480, 720, 1080])
+                      ButtonSegment(
+                        value: h,
+                        label: Text(
+                          qualityLabel(h),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                  ],
+                  selected: {height},
+                  onSelectionChanged: (v) => update(() => height = v.single),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(tr('同时共享麦克风')),
+                  value: both,
+                  onChanged: (v) => update(() => both = v),
+                ),
+              ] else ...[
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(tr('环境降噪')),
+                  value: noise,
+                  onChanged: (v) => update(() => noise = v),
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(tr('消除回声')),
+                  value: echo,
+                  onChanged: (v) => update(() => echo = v),
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(tr('自动调节音量')),
+                  value: gain,
+                  onChanged: (v) => update(() => gain = v),
+                ),
+              ],
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('用作会议设备')),
+                subtitle: Text(tr('关闭后仅在易连中预览')),
+                value: output,
+                onChanged: (v) => update(() => output = v),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(tr('保存')),
+              ),
+            ],
           ),
-      ],
+        ),
+      ),
     ),
   );
-  if (choice == null) return;
+  if (saved != true) return;
   if (video) {
-    v2Prefs.height = choice;
+    p.height = height;
+    p.videoOutput = output;
+    p.withMic = both;
   } else {
-    v2Prefs.noise = choice == 1;
+    p.noise = noise;
+    p.echo = echo;
+    p.gain = gain;
+    p.audioOutput = output;
   }
-  if (!await v2Prefs.save() && context.mounted) {
+  if (!await p.save() && context.mounted) {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(tr('无法保存偏好，本次修改仅在当前运行时生效。'))));

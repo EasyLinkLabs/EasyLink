@@ -640,6 +640,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     ForegroundTasks.cancelFiles = null;
     ForegroundTasks.transfer(null);
     _fileScreen.set(false);
+    _pairingCode.dispose();
     _scroll.dispose();
     _transfer.removeListener(_changed);
     _transfer.dispose();
@@ -822,6 +823,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   final _mediaKey = GlobalKey<MediaPreviewPageState>();
   int _liveMask = 0;
+  final _pairingCode = ValueNotifier<String?>(null);
   void _go(int i) {
     if (_page == i) return;
     if (_receiver.offer != null && i != 1) {
@@ -916,6 +918,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       enabled: media,
                       child: MediaPreviewPage(
                         key: _mediaKey,
+                        onCode: (value) {
+                          if (mounted) _pairingCode.value = value;
+                        },
                         onLiveMask: (mask) {
                           if (mounted && mask != _liveMask) {
                             setState(() => _liveMask = mask);
@@ -1535,6 +1540,58 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _myCodes() async {
+    final pin = _profile.fingerprint;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(tr('本机核验码')),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(tr('文件传输身份'), style: Theme.of(ctx).textTheme.titleSmall),
+            const SizedBox(height: 10),
+            if (pin == null)
+              Text(tr('当前使用临时身份'))
+            else ...[
+              SelectableText(
+                shortCode(pin),
+                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                  color: Theme.of(ctx).colorScheme.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(tr('查看完整指纹')),
+                children: [PinText(pin)],
+              ),
+            ],
+            if (supportsMediaPreview) ...[
+              const SizedBox(height: 16),
+              Text(tr('本次音视频配对码'), style: Theme.of(ctx).textTheme.titleSmall),
+              const SizedBox(height: 8),
+              ValueListenableBuilder<String?>(
+                valueListenable: _pairingCode,
+                builder: (_, code, _) => code == null
+                    ? Text(tr('连接时生成，断开后失效'))
+                    : SelectableText(code),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(tr('关闭')),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _preferences() {
     final c = Theme.of(context).colorScheme;
     Widget group(String title) => Padding(
@@ -1713,6 +1770,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     },
             ),
             group(tr('设备')),
+            row(tr('本机核验码'), _myCodes),
             if (_desktop)
               row(tr('会议设备'), () => _mediaKey.currentState?.openDevices()),
             row(tr('可信设备'), _settings, value: '${_profile.trusted.length}'),
@@ -1720,7 +1778,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               row(
                 video ? tr('摄像头设置') : tr('麦克风设置'),
                 () async {
-                  await mediaOptions(context, video);
+                  await mediaOptions(context, video, active: _liveMask != 0);
                   if (mounted) {
                     setState(() {});
                     _mediaKey.currentState?.applyOptions();
