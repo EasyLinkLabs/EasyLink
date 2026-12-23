@@ -192,7 +192,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.5 ]]; then
+          if [[ "$APP_VERSION" == 0.11.6 ]]; then
+            changes="**本轮更新**　修复取消摄像头或麦克风请求后立即重连可能失败的问题。电脑立即恢复配对，手机自动刷新附近电脑。"
+            news="Fixed camera and microphone retries after cancellation. Desktops resume pairing immediately and phones refresh nearby computers."
+          elif [[ "$APP_VERSION" == 0.11.5 ]]; then
             changes="**本轮更新**　电脑端启动窗口居中，发送页支持拖入或点击选取文件，设置页隐藏滚动条。稳定本机核验码弹窗尺寸，摄像头和麦克风设置改为居中弹窗。"
             news="Centered desktop launch window, one drop zone for sending files, hidden Settings scrollbar, stable verification dialog and centered camera and microphone settings."
           elif [[ "$APP_VERSION" == 0.11.4 ]]; then

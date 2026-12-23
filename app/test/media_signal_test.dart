@@ -21,7 +21,13 @@ void main() {
         'alias': '电脑',
         'expiry': DateTime.now().millisecondsSinceEpoch + 60000,
       };
-      expect(MediaSignal.invitationName(jsonEncode(valid)), '电脑');
+      final nearby = {'A' * 64: jsonEncode(valid), 'other': 'untouched'};
+      final qr = jsonEncode({
+        ...valid,
+        'hosts': ['192.168.1.2', '192.168.1.3'],
+      });
+      expect(MediaSignal.takeInvitation(qr, nearby), '电脑');
+      expect(nearby, {'other': 'untouched'});
       for (final bad in [
         {
           'hosts': ['8.8.8.8'],
@@ -42,7 +48,10 @@ void main() {
         {'protocol': 'file'},
       ]) {
         expect(
-          () => MediaSignal.invitationName(jsonEncode({...valid, ...bad})),
+          () => MediaSignal.takeInvitation(
+            jsonEncode({...valid, ...bad}),
+            nearby,
+          ),
           throwsFormatException,
         );
         await expectLater(

@@ -372,7 +372,14 @@ Future<void> _write(SecureSocket socket, Event message) async {
 }
 
 class MediaSignal {
-  static String invitationName(String code) => _parse(code).name;
+  // A host closes its ephemeral listener after the first handshake. The QR
+  // and broadcast may list different addresses for that same listener.
+  static String takeInvitation(String code, Map<String, String> nearby) {
+    final target = _parse(code);
+    nearby.remove(target.pin);
+    return target.name;
+  }
+
   MediaSignal._(this._socket, this._iterator, this.remoteAlias, this.checkCode);
   final SecureSocket _socket;
   final StreamIterator<Event> _iterator;

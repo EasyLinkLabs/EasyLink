@@ -219,7 +219,7 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
       if (!widget.phone) {
         _reset();
         widget.onEnded?.call();
-        _schedule(1);
+        _schedule();
       }
       return;
     }
@@ -876,9 +876,15 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     if (widget.phone && widget.embedded) {
       if (invitation == null || !_foreground) return;
       try {
-        _targetName = MediaSignal.invitationName(invitation);
+        _targetName = MediaSignal.takeInvitation(invitation, _computers);
       } on FormatException {
-        setState(() => _error = tr('请扫描电脑上的音视频配对码。文件收件码不能用于预览。'));
+        setState(() {
+          if (!scan) _computers.removeWhere((_, value) => value == invitation);
+          _error = scan
+              ? tr('请扫描电脑上的音视频配对码。文件收件码不能用于预览。')
+              : tr('配对已过期，请重新生成配对码。');
+        });
+        unawaited(_discover());
         return;
       }
       _readOptions();
@@ -951,6 +957,12 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
           _host = null;
           _busy = false;
         });
+        if (widget.phone &&
+            widget.embedded &&
+            _session == null &&
+            _foreground) {
+          unawaited(_discover());
+        }
       }
     }
   }
