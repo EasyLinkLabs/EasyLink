@@ -147,6 +147,7 @@ class MainActivity : FlutterActivity() {
                     "prepareDownloads" -> prepareDownloads(call.arguments as? List<*> ?: emptyList<Any>(), reply)
                     "finishDownload" -> finishDownload(call.argument<String>("id") ?: "", call.argument<Boolean>("publish") == true, reply)
                     "copyToFolder" -> copyToFolder(call.arguments as? Map<*, *>, reply)
+                    "historyInfo" -> historyInfo(call.arguments as? Map<*, *>, reply)
                     "receivedAction" -> receivedAction(call.arguments as? Map<*, *>, reply)
                     "share" -> shareFile(call.arguments as? String, reply)
                     "pick" -> pickDocuments(reply)
@@ -193,6 +194,7 @@ class MainActivity : FlutterActivity() {
 
     private val folderPrefs by lazy { getSharedPreferences("destination", Context.MODE_PRIVATE) }
     private var folderReply: MethodChannel.Result? = null
+    private val historyWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val copyWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun shareFile(name: String?, reply: MethodChannel.Result) {
@@ -236,6 +238,53 @@ class MainActivity : FlutterActivity() {
     }
 
     // A journal entry carries only a random handle. Never accept a URI from the journal.
+    // Resolve only app-issued handles. A missing grant or offline volume is not a deletion.
+    private fun historyInfo(args: Map<*, *>?, reply: MethodChannel.Result) {
+        val id = args?.get("id") as? String ?: return reply.success(null)
+        val name = args["name"] as? String ?: return reply.success(null)
+        if (folderPrefs.getString("name:$id", null) != name) return reply.success(null)
+        val value = folderPrefs.getString("saved:$id", null) ?: return reply.success(null)
+        historyWorker.execute {
+            val result = runCatching {
+                val uri = Uri.parse(value)
+                val tree = DocumentsContract.isTreeUri(uri)
+                val info = mutableMapOf<String, Any>()
+                if (!tree && android.os.Build.VERSION.SDK_INT >= 29) {
+                    val column = android.provider.MediaStore.MediaColumns.RELATIVE_PATH
+                    contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
+                        if (it.moveToFirst()) {
+                            it.getString(0)?.let { path -> info["folder"] = path.trimEnd('/') }
+                        } else if (android.os.Environment.getExternalStorageState() == android.os.Environment.MEDIA_MOUNTED) {
+                            info["missing"] = true
+                        }
+                    }
+                } else if (tree) {
+                    val parent = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+                    contentResolver.query(parent, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+                        if (it.moveToFirst()) it.getString(0)?.let { title -> info["folder"] = title }
+                    }
+                    if (info.containsKey("folder")) {
+                        contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use {
+                            if (!it.moveToFirst()) info["missing"] = true
+                        }
+                    }
+                }
+                if (args["preview"] == true && android.os.Build.VERSION.SDK_INT >= 29 &&
+                    receivedMime(File(name)).startsWith("image/")) {
+                    runCatching {
+                        val bitmap = contentResolver.loadThumbnail(uri, android.util.Size(144,144), null)
+                        try {
+                            val out = java.io.ByteArrayOutputStream()
+                            if (bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)) info["image"] = out.toByteArray()
+                        } finally { bitmap.recycle() }
+                    }
+                }
+                info
+            }.getOrNull()
+            runOnUiThread { reply.success(result) }
+        }
+    }
+
     private fun receivedAction(args: Map<*, *>?, reply: MethodChannel.Result) {
         val id = args?.get("id") as? String ?: return reply.error("source_invalid", "Missing id", null)
         val name = args["name"] as? String ?: return reply.error("source_invalid", "Missing name", null)
@@ -693,6 +742,7 @@ class MainActivity : FlutterActivity() {
         SessionService.bridge = null
         SessionService.shutdown(this)
         copyWorker.execute { downloads.keys.toList().forEach { discardPending(it) } }
+        historyWorker.shutdownNow()
         copyWorker.shutdown()
         shares?.close()
         shares = null

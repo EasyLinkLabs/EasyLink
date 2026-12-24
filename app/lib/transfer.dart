@@ -502,6 +502,7 @@ class Transfer extends ChangeNotifier {
     required int total,
     required List<HistoryFile> confirmed,
     required HistoryResult fallback,
+    String? source,
   }) {
     final log = history;
     final result = confirmed.length == total
@@ -525,6 +526,7 @@ class Transfer extends ChangeNotifier {
         HistoryEntry.sessionIdentity[latestResult!] = (pin: pin, icon: icon);
       }
     }
+    if (source != null) HistoryEntry.sessionSource[latestResult!] = source;
     if (log != null) unawaited(log.add(latestResult!));
   }
 
@@ -535,6 +537,9 @@ class Transfer extends ChangeNotifier {
     _record(
       incoming: false,
       peer: batch.peer.alias,
+      source: Platform.isWindows && batch.files.length == 1
+          ? batch.files.single.path
+          : null,
       total: batch.files.length,
       confirmed: [
         for (final (index, file) in batch.files.indexed)

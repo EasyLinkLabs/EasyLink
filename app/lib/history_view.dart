@@ -1,5 +1,6 @@
 import 'dart:io';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 
 import 'strings.dart';
@@ -31,12 +32,14 @@ class HistoryView extends StatefulWidget {
     super.key,
     required this.history,
     this.trustAction,
+    this.resend,
     this.embedded = false,
     this.unified = false,
     this.directory,
   });
 
   final TransferHistory history;
+  final ValueChanged<String>? resend;
   final Future<void> Function()? Function(HistoryEntry)? trustAction;
   final bool embedded, unified;
   final String? directory;
@@ -48,6 +51,105 @@ class HistoryView extends StatefulWidget {
 class _HistoryViewState extends State<HistoryView> {
   _Scope _scope = _Scope.all;
   bool _clearing = false;
+
+  final _selected = <HistoryEntry>{};
+  bool selecting = false;
+  void _exit() {
+    setState(() {
+      selecting = false;
+      _selected.clear();
+    });
+  }
+
+  void _toggle(HistoryEntry e) => setState(() {
+    if (!_selected.add(e)) _selected.remove(e);
+  });
+  Future<void> _remove(Set<HistoryEntry> items) async {
+    if (items.isEmpty || _clearing) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('删除 {0} 条记录？', [items.length])),
+        content: Text(tr('仅删除传输记录，保留原文件。')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(tr('取消')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(tr('删除')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirm != true) return;
+    setState(() => _clearing = true);
+    final ok = await widget.history.remove(items);
+    if (!mounted) return;
+    setState(() => _clearing = false);
+    if (ok) {
+      _exit();
+    } else {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tr('未能清空记录，请稍后重试。'))));
+    }
+  }
+
+  Future<void> _clean() async {
+    if (_clearing) return;
+    setState(() => _clearing = true);
+    final missing = <HistoryEntry>{};
+    for (final e in widget.history.received) {
+      if (!mounted) return;
+      if (_scope == _Scope.sent ||
+          e.files.isEmpty ||
+          e.result != HistoryResult.completed) {
+        continue;
+      }
+      var gone = true;
+      for (final f in e.files) {
+        final path = f.path;
+        if (path == null || !isLocalHistoryPath(path)) {
+          gone = false;
+          break;
+        }
+        if (receivedHandle(path) != null) {
+          if ((await historyInfo(path))?['missing'] != true) {
+            gone = false;
+            break;
+          }
+        } else {
+          try {
+            final parent = Directory(p.dirname(path));
+            if (!await parent.exists() ||
+                await FileSystemEntity.type(path, followLinks: false) !=
+                    FileSystemEntityType.notFound) {
+              gone = false;
+              break;
+            }
+          } on FileSystemException {
+            gone = false;
+            break;
+          }
+        }
+      }
+      if (gone) missing.add(e);
+    }
+    if (!mounted) return;
+    setState(() => _clearing = false);
+    if (missing.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tr('未发现失效的接收记录'))));
+      return;
+    }
+    await _remove(missing);
+  }
 
   Future<void> _clear() async {
     if (_clearing) return;
@@ -119,19 +221,24 @@ class _HistoryViewState extends State<HistoryView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (showDate) _DateLabel(entry.time),
-                    _EntryCard(entry, compact: widget.unified),
-                    if (widget.trustAction?.call(entry) case final action?)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: () async {
+                    if (widget.unified)
+                      _HistoryRow(
+                        entry,
+                        remove: () => _remove({entry}),
+                        trust: switch (widget.trustAction?.call(entry)) {
+                          final action? => () async {
                             await action();
                             if (mounted) setState(() {});
                           },
-                          icon: const Icon(Icons.add_moderator_outlined),
-                          label: Text(tr('信任此设备')),
-                        ),
-                      ),
+                          null => null,
+                        },
+                        resend: widget.resend,
+                        directory: widget.directory,
+                        selected: selecting ? _selected.contains(entry) : null,
+                        toggle: () => _toggle(entry),
+                      )
+                    else
+                      _EntryCard(entry),
                   ],
                 );
               },
@@ -143,31 +250,49 @@ class _HistoryViewState extends State<HistoryView> {
     if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(
-        title: Text(tr(widget.unified ? '传输历史' : '传输记录')),
+        leading: selecting
+            ? IconButton(icon: const Icon(Icons.close), onPressed: _exit)
+            : null,
+        title: Text(
+          selecting
+              ? tr('已选 {0} 项', [_selected.length])
+              : tr(widget.unified ? '传输历史' : '传输记录'),
+        ),
         actions: [
-          if (widget.unified)
+          if (selecting) ...[
+            TextButton(
+              onPressed: () => setState(
+                () => _selected.addAll(
+                  history.entries.where(
+                    (e) =>
+                        _scope.incoming == null ||
+                        e.incoming == _scope.incoming,
+                  ),
+                ),
+              ),
+              child: Text(tr('全选')),
+            ),
+            IconButton(
+              tooltip: tr('删除记录'),
+              onPressed: _selected.isEmpty
+                  ? null
+                  : () => _remove({..._selected}),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ] else if (widget.unified)
             PopupMenuButton<String>(
+              enabled: !_clearing,
               tooltip: tr('历史选项'),
               icon: Icon(Icons.more_vert, semanticLabel: tr('历史选项')),
-              onSelected: (key) async {
-                if (key == 'clear') {
-                  await _clear();
-                  return;
-                }
-                try {
-                  if (await launchUrl(Uri.directory(widget.directory!))) return;
-                } catch (_) {}
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(tr('无法打开文件夹，请复制路径后在文件管理器中查看。'))),
-                  );
-                }
+              onSelected: (key) {
+                if (key == 'select') setState(() => selecting = true);
+                if (key == 'clean') _clean();
+                if (key == 'clear') _clear();
               },
               itemBuilder: (_) => [
-                if (!Platform.isAndroid &&
-                    !Platform.isIOS &&
-                    widget.directory != null)
-                  PopupMenuItem(value: 'folder', child: Text(tr('打开保存目录'))),
+                PopupMenuItem(value: 'select', child: Text(tr('批量选择'))),
+                if (_scope != _Scope.sent)
+                  PopupMenuItem(value: 'clean', child: Text(tr('清除失效的接收记录'))),
                 PopupMenuItem(value: 'clear', child: Text(tr('清空记录'))),
               ],
             ),
@@ -225,7 +350,7 @@ class _HistoryViewState extends State<HistoryView> {
                 label: Text(scope.label),
                 selected: scope == _scope,
                 showCheckmark: true,
-                onSelected: _clearing
+                onSelected: _clearing || selecting
                     ? null
                     : (_) => setState(() => _scope = scope),
               ),
@@ -306,8 +431,7 @@ String _direction(HistoryEntry entry) =>
     entry.incoming ? tr('来自 {0}', [entry.peer]) : tr('发往 {0}', [entry.peer]);
 
 class _EntryCard extends StatelessWidget {
-  const _EntryCard(this.entry, {required this.compact});
-  final bool compact;
+  const _EntryCard(this.entry);
   final HistoryEntry entry;
 
   @override
@@ -332,35 +456,6 @@ class _EntryCard extends StatelessWidget {
       if (only?.size != null) sizeLabel(only!.size!),
       if (incoming && only != null && only.path == null) tr('保存位置不可用'),
     ];
-    if (compact) {
-      final subtitle = '${_direction(entry)} · ${entry.resultLabel} · $time';
-      if (incoming && only?.path != null) {
-        return ReceivedFileActions(
-          path: only!.path!,
-          expectedName: only.name,
-          expectedSize: only.size,
-          compactSubtitle: subtitle,
-          identifier: 'transfer-incoming-${entry.result.name}',
-        );
-      }
-      void showDetails() => Navigator.of(
-        context,
-      ).push<void>(MaterialPageRoute(builder: (_) => BatchView(entry)));
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(
-          incoming ? Icons.south_west : Icons.north_east,
-          color: tone,
-        ),
-        title: Text(entry.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(subtitle),
-        trailing: IconButton(
-          icon: const Icon(Icons.more_vert),
-          onPressed: showDetails,
-        ),
-        onTap: showDetails,
-      );
-    }
     return Card.outlined(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
@@ -501,4 +596,482 @@ class BatchView extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _HistoryRow extends StatefulWidget {
+  const _HistoryRow(
+    this.entry, {
+    required this.remove,
+    required this.toggle,
+    this.selected,
+    this.trust,
+    this.resend,
+    this.directory,
+  });
+  final HistoryEntry entry;
+  final VoidCallback remove, toggle;
+  final bool? selected;
+  final Future<void> Function()? trust;
+  final ValueChanged<String>? resend;
+  final String? directory;
+  @override
+  State<_HistoryRow> createState() => _HistoryRowState();
+}
+
+class _HistoryRowState extends State<_HistoryRow> {
+  HistoryEntry get e => widget.entry;
+  HistoryFile? get file => e.total == 1 ? e.files.firstOrNull : null;
+  String? get source => HistoryEntry.sessionSource[e];
+  String? get path => file?.path ?? source;
+  String get title => e.total > 1
+      ? tr('{0} 个文件', [e.total])
+      : file?.name ?? (source == null ? e.title : p.basename(source!));
+  int? get bytes => e.files.isEmpty || e.files.any((f) => f.size == null)
+      ? null
+      : e.files.fold<int>(0, (n, f) => n + f.size!);
+  String get clock => MaterialLocalizations.of(context).formatTimeOfDay(
+    TimeOfDay.fromDateTime(e.time),
+    alwaysUse24HourFormat: true,
+  );
+  String get ext => p.extension(title).toLowerCase();
+  bool get photo => const {
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.webp',
+    '.heic',
+    '.gif',
+    '.avif',
+  }.contains(ext);
+
+  late final preview = _preview();
+  Future<Widget?> _preview() async {
+    final value = path;
+    if (!photo || value == null) return null;
+    if (receivedHandle(value) != null) {
+      final data = (await historyInfo(value, preview: true))?['image'];
+      if (data is Uint8List) {
+        return Image.memory(
+          data,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _icon(),
+        );
+      }
+    } else if (source != null ||
+        widget.directory != null &&
+            p.equals(p.dirname(value), widget.directory!)) {
+      try {
+        if (await matchesReceivedFile(
+          value,
+          expectedName: title,
+          expectedSize: file?.size,
+        )) {
+          return Image.file(
+            File(value),
+            cacheWidth: 144,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _icon(),
+          );
+        }
+      } on FileSystemException {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  Widget _icon() {
+    final colors = Theme.of(context).colorScheme;
+    final symbol = switch (ext) {
+      '.mp4' || '.mkv' || '.mov' || '.avi' || '.webm' => Icons.movie_outlined,
+      '.pdf' => Icons.picture_as_pdf_outlined,
+      '.mp3' || '.wav' || '.aac' => Icons.audiotrack_outlined,
+      '.zip' || '.rar' || '.7z' => Icons.folder_zip_outlined,
+      _ =>
+        e.total > 1
+            ? Icons.folder_outlined
+            : photo
+            ? Icons.image_outlined
+            : Icons.insert_drive_file_outlined,
+    };
+    return ColoredBox(
+      color: ext == '.pdf' ? colors.errorContainer : colors.primaryContainer,
+      child: Icon(
+        symbol,
+        color: ext == '.pdf' ? colors.error : colors.primary,
+        size: 24,
+      ),
+    );
+  }
+
+  Widget _thumb() => ClipRRect(
+    borderRadius: BorderRadius.circular(10),
+    child: SizedBox.square(
+      dimension: 46,
+      child: FutureBuilder<Widget?>(
+        future: preview,
+        builder: (_, snapshot) => snapshot.data ?? _icon(),
+      ),
+    ),
+  );
+  void _batch() => Navigator.push(
+    context,
+    MaterialPageRoute<void>(builder: (_) => BatchView(e)),
+  );
+  Future<void> _details() async {
+    String? folder;
+    if (file?.path case final value?) {
+      folder = receivedHandle(value) == null
+          ? p.dirname(value)
+          : (await historyInfo(value))?['folder'] as String?;
+    }
+    if (!mounted) return;
+    final date = e.time;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final fields = {
+      tr('传输状态'): e.resultLabel,
+      tr('对方设备'): e.peer,
+      if (e.total > 1) tr('已完成'): '${e.completed} / ${e.total}',
+      if (bytes != null) tr('文件大小'): sizeLabel(bytes!),
+      tr('传输时间'): '${date.year}-${two(date.month)}-${two(date.day)} $clock',
+      if (e.elapsedMs > 0)
+        tr('传输耗时'): e.elapsedMs < 100
+            ? '< 0.1 s'
+            : '${(e.elapsedMs / 1000).toStringAsFixed(1)} s',
+      if (e.elapsedMs > 0 &&
+          bytes != null &&
+          e.result == HistoryResult.completed)
+        tr('平均速度'): '${sizeLabel((bytes! * 1000 / e.elapsedMs).round())}/s',
+      tr('保存位置'): ?folder,
+    };
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+        title: Row(
+          children: [
+            Expanded(child: Text(tr('传输详情'))),
+            IconButton(
+              tooltip: tr('关闭'),
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  _thumb(),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SelectableText(
+                      title,
+                      style: Theme.of(ctx).textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              for (final item in fields.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          item.key,
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          item.value,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            color: item.key == tr('传输状态') ? _tone : null,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(tr('完成')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color get _tone {
+    final c = Theme.of(context).colorScheme;
+    return switch (e.result) {
+      HistoryResult.completed => c.primary,
+      HistoryResult.failed || HistoryResult.partial => c.error,
+      _ => c.onSurfaceVariant,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (path == null) return _row(null, false);
+    return ReceivedFileActions(
+      path: path!,
+      expectedName: title,
+      expectedSize: file?.size,
+      historyBuilder: _row,
+    );
+  }
+
+  Widget _row(void Function(FileCommand)? run, bool openable) {
+    final c = Theme.of(context).colorScheme;
+    final mobile =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    final active = e.total > 1 && e.files.isNotEmpty;
+    final pick = widget.selected != null;
+    final open = defaultTargetPlatform == TargetPlatform.iOS
+        ? FileCommand.preview
+        : mobile || openable
+        ? FileCommand.open
+        : FileCommand.locate;
+    void primary() {
+      if (active) {
+        _batch();
+      } else if (run != null && e.result == HistoryResult.completed) {
+        run(open);
+      } else {
+        _details();
+      }
+    }
+
+    Future<void> menu(Offset point) async {
+      final overlay =
+          Overlay.of(context).context.findRenderObject()! as RenderBox;
+      PopupMenuItem<VoidCallback> action(
+        IconData icon,
+        String text,
+        VoidCallback fn, {
+        bool danger = false,
+      }) => PopupMenuItem(
+        value: fn,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: danger ? c.error : c.onSurface),
+            const SizedBox(width: 14),
+            Flexible(
+              child: Text(
+                text,
+                style: TextStyle(color: danger ? c.error : c.onSurface),
+              ),
+            ),
+          ],
+        ),
+      );
+      final selected = await showMenu<VoidCallback>(
+        context: context,
+        position: RelativeRect.fromRect(
+          overlay.globalToLocal(point) & Size.zero,
+          Offset.zero & overlay.size,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        color: c.surface,
+        elevation: 5,
+        items: [
+          if (active) action(Icons.folder_open, tr('查看文件列表'), _batch),
+          if (run != null) ...[
+            if (mobile || openable)
+              action(Icons.open_in_new, tr('打开文件'), () => run(open)),
+            if (mobile)
+              action(
+                Icons.share_outlined,
+                tr('分享'),
+                () => run(FileCommand.share),
+              ),
+            if (mobile && e.incoming)
+              action(Icons.save_alt, tr('另存为'), () => run(FileCommand.export)),
+            if (!mobile)
+              action(
+                Icons.folder_open,
+                tr('打开所在文件夹'),
+                () => run(FileCommand.locate),
+              ),
+            if (!mobile)
+              action(
+                Icons.copy_outlined,
+                tr('复制路径'),
+                () => run(FileCommand.copy),
+              ),
+          ],
+          if (source != null && widget.resend != null)
+            action(Icons.send_outlined, tr('重新发送'), () async {
+              if (await matchesReceivedFile(
+                source!,
+                expectedName: title,
+                expectedSize: file?.size,
+              ).onError<FileSystemException>((_, _) => false)) {
+                if (mounted) widget.resend!(source!);
+              } else if (mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(tr('原文件不可用'))));
+              }
+            }),
+          action(Icons.info_outline, tr('查看详情'), _details),
+          if (widget.trust != null)
+            action(Icons.add_moderator_outlined, tr('信任此设备'), () async {
+              await widget.trust!();
+            }),
+          const PopupMenuDivider(),
+          action(Icons.delete_outline, tr('删除记录'), widget.remove, danger: true),
+        ],
+      );
+      if (mounted) selected?.call();
+    }
+
+    final status = e.result == HistoryResult.completed
+        ? bytes == null
+              ? null
+              : sizeLabel(bytes!)
+        : e.resultLabel;
+    return GestureDetector(
+      onSecondaryTapUp: pick ? null : (d) => menu(d.globalPosition),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: pick ? widget.toggle : primary,
+        onDoubleTap: !pick && !mobile ? primary : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              if (pick)
+                Checkbox(
+                  value: widget.selected,
+                  onChanged: (_) => widget.toggle(),
+                ),
+              _thumb(),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      container: true,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Semantics(
+                      container: true,
+                      identifier:
+                          'transfer-${e.incoming ? "incoming" : "outgoing"}-${e.result.name}',
+                      label: '${e.resultLabel} · ${_direction(e)}',
+                      excludeSemantics: true,
+                      child: DefaultTextStyle(
+                        style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                          color: c.onSurfaceVariant,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              e.incoming ? Icons.south_west : Icons.north_east,
+                              size: 16,
+                              color: c.primary,
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                e.peer,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (status != null)
+                              Flexible(
+                                child: Text(
+                                  ' · $status',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: e.result == HistoryResult.completed
+                                        ? null
+                                        : _tone,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Builder(
+                builder: (ctx) {
+                  final trailing = ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (!pick) const Icon(Icons.more_vert, size: 21),
+                        const SizedBox(height: 4),
+                        Text(
+                          clock,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: c.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (pick) return trailing;
+                  return Tooltip(
+                    message: tr('文件操作'),
+                    child: InkWell(
+                      onTap: () {
+                        final box = ctx.findRenderObject()! as RenderBox;
+                        menu(
+                          box.localToGlobal(box.size.bottomRight(Offset.zero)),
+                        );
+                      },
+                      child: trailing,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

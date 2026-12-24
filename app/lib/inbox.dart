@@ -63,6 +63,9 @@ bool localFilePath(String path, {required bool windows}) {
       !RegExp(r'[ .](?:[\\/]|$)').hasMatch(path);
 }
 
+bool isLocalHistoryPath(String path) =>
+    localFilePath(path, windows: Platform.isWindows);
+
 /// Never fall back to the original name or search by basename. A duplicate may
 /// have been saved under a different name, or a later file may now match it.
 Future<bool> matchesReceivedFile(
@@ -93,25 +96,27 @@ class ReceivedFileActions extends StatefulWidget {
     super.key,
     required this.path,
     this.expectedName,
-    this.compactSubtitle,
+    this.historyBuilder,
     this.centered = false,
-    this.identifier,
+
     this.expectedSize,
   });
 
   final String path;
   final bool centered;
-  final String? expectedName, compactSubtitle, identifier;
+  final String? expectedName;
+  final Widget Function(void Function(FileCommand) run, bool openable)?
+  historyBuilder;
   final int? expectedSize;
 
   @override
   State<ReceivedFileActions> createState() => _ReceivedFileActionsState();
 }
 
-enum _Action { open, preview, share, export, locate, copy, details, remove }
+enum FileCommand { open, preview, share, export, locate, copy }
 
 class _ReceivedFileActionsState extends State<ReceivedFileActions> {
-  _Action? _pending;
+  FileCommand? _pending;
 
   void _notify(String text) {
     if (!mounted) return;
@@ -121,7 +126,7 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
   }
 
   bool get _openable =>
-      widget.centered &&
+      (widget.centered || widget.historyBuilder != null) &&
       defaultTargetPlatform == TargetPlatform.windows &&
       const {
         '.png',
@@ -136,61 +141,12 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
         '.pdf',
       }.contains(p.extension(widget.path).toLowerCase());
 
-  Future<void> _perform(_Action action) async {
+  Future<void> _perform(FileCommand action) async {
     if (_pending != null) return;
     final path = widget.path;
     final platform = defaultTargetPlatform;
     final mobile =
         platform == TargetPlatform.android || platform == TargetPlatform.iOS;
-    if (action == _Action.details) {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          scrollable: true,
-          title: Text(tr('文件详情')),
-          content: SelectableText(
-            [
-              widget.expectedName!,
-              widget.compactSubtitle!,
-              if (widget.expectedSize != null) sizeLabel(widget.expectedSize!),
-              if (!mobile) p.dirname(path),
-            ].join('\n'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(tr('关闭')),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-    if (action == _Action.remove) {
-      if (!mobile) return;
-      if (await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: Text(tr('删除应用内文件？')),
-                  content: Text(widget.expectedName!),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: Text(tr('取消')),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text(tr('删除')),
-                    ),
-                  ],
-                ),
-              ) !=
-              true ||
-          !mounted ||
-          path != widget.path) {
-        return;
-      }
-    }
     setState(() => _pending = action);
     try {
       final handle = receivedHandle(path);
@@ -202,7 +158,9 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
           'id': handle,
           'action': action.name,
         });
-        if (action == _Action.export && ok == true) _notify(tr('文件已另存到所选位置。'));
+        if (action == FileCommand.export && ok == true) {
+          _notify(tr('文件已另存到所选位置。'));
+        }
         return;
       }
       final valid = await matchesReceivedFile(
@@ -217,22 +175,31 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
         return;
       }
       final name = p.basename(path);
-      if (action == _Action.remove) {
-        await File(path).delete();
-        _notify(tr('已删除应用内文件，传输记录仍保留。'));
-      } else if (action == _Action.copy) {
+      if (action == FileCommand.copy) {
         await Clipboard.setData(
-          ClipboardData(text: mobile ? name : p.dirname(path)),
+          ClipboardData(
+            text: mobile
+                ? name
+                : widget.historyBuilder != null
+                ? path
+                : p.dirname(path),
+          ),
         );
-        _notify(mobile ? tr('已复制文件名。') : tr('已复制文件夹路径。'));
-      } else if (mobile && action != _Action.locate) {
+        _notify(
+          mobile
+              ? tr('已复制文件名。')
+              : widget.historyBuilder != null
+              ? tr('已复制路径')
+              : tr('已复制文件夹路径。'),
+        );
+      } else if (mobile && action != FileCommand.locate) {
         // Both native bridges re-check the basename in the app's inbox.
         // Never forward a path from the journal to an external provider.
         final ok = await _files.invokeMethod<bool>(action.name, name);
-        if (action == _Action.export && ok == true) {
+        if (action == FileCommand.export && ok == true) {
           _notify(tr('文件已另存到所选位置。'));
         }
-      } else if (action == _Action.open && _openable) {
+      } else if (action == FileCommand.open && _openable) {
         if (!await launchUrl(
           Uri.file(path),
           mode: LaunchMode.externalApplication,
@@ -287,17 +254,18 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
     }
   }
 
-  String _issue(_Action action) => switch (action) {
-    _Action.copy => tr('复制失败，请稍后重试。'),
-    _Action.details || _Action.remove => tr('操作失败，请重试。'),
-    _Action.export => tr('暂时无法另存，请检查存储空间和文件权限。'),
-    _Action.open => _openable ? tr('无法打开文件，请在文件夹中查看。') : tr('无法打开文件，请试试另存为。'),
-    _Action.preview => tr('暂时无法预览，请试试另存为。'),
-    _Action.share => tr('暂时无法分享，请试试另存为。'),
-    _Action.locate => tr('无法定位文件，请检查保存位置和访问权限。'),
+  String _issue(FileCommand action) => switch (action) {
+    FileCommand.copy => tr('复制失败，请稍后重试。'),
+
+    FileCommand.export => tr('暂时无法另存，请检查存储空间和文件权限。'),
+    FileCommand.open =>
+      _openable ? tr('无法打开文件，请在文件夹中查看。') : tr('无法打开文件，请试试另存为。'),
+    FileCommand.preview => tr('暂时无法预览，请试试另存为。'),
+    FileCommand.share => tr('暂时无法分享，请试试另存为。'),
+    FileCommand.locate => tr('无法定位文件，请检查保存位置和访问权限。'),
   };
 
-  Widget _button(_Action action, IconData icon, String text) {
+  Widget _button(FileCommand action, IconData icon, String text) {
     return TextButton.icon(
       style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
       icon: Icon(icon, size: 19),
@@ -309,78 +277,32 @@ class _ReceivedFileActionsState extends State<ReceivedFileActions> {
   @override
   Widget build(BuildContext context) {
     final platform = defaultTargetPlatform;
-    if (widget.compactSubtitle != null) {
-      final android = platform == TargetPlatform.android,
-          ios = platform == TargetPlatform.iOS;
-      final mobile = android || ios;
-      final actions = <_Action, String>{
-        if (mobile) _Action.share: tr('分享'),
-        if (mobile) _Action.export: tr('另存为'),
-        if (!mobile) _Action.locate: tr('打开所在文件夹'),
-        if (!mobile) _Action.copy: tr('复制路径'),
-        _Action.details: tr('文件详情'),
-        if (mobile && receivedHandle(widget.path) == null)
-          _Action.remove: tr('删除'),
-      };
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(
-          Icons.south_west,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        title: Semantics(
-          container: true,
-          child: Text(
-            widget.expectedName!,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        subtitle: Semantics(
-          container: true,
-          identifier: widget.identifier,
-          child: Text(widget.compactSubtitle!),
-        ),
-        onTap: _pending != null
-            ? null
-            : () => _perform(
-                android
-                    ? _Action.open
-                    : ios
-                    ? _Action.preview
-                    : _Action.locate,
-              ),
-        trailing: PopupMenuButton<_Action>(
-          enabled: _pending == null,
-          tooltip: tr('文件操作'),
-          icon: Icon(Icons.more_vert, semanticLabel: tr('文件操作')),
-          onSelected: _perform,
-          itemBuilder: (_) => [
-            for (final e in actions.entries)
-              PopupMenuItem(value: e.key, child: Text(e.value)),
-          ],
-        ),
-      );
+    if (widget.historyBuilder case final builder?) {
+      return builder(_perform, _openable);
     }
     final actions = Wrap(
       alignment: widget.centered ? WrapAlignment.center : WrapAlignment.start,
       spacing: 4,
       children: [
         if (platform == TargetPlatform.android) ...[
-          _button(_Action.open, Icons.open_in_new_rounded, tr('打开')),
-          _button(_Action.share, Icons.share_outlined, tr('分享')),
-          _button(_Action.export, Icons.save_alt_rounded, tr('另存为')),
+          _button(FileCommand.open, Icons.open_in_new_rounded, tr('打开')),
+          _button(FileCommand.share, Icons.share_outlined, tr('分享')),
+          _button(FileCommand.export, Icons.save_alt_rounded, tr('另存为')),
         ] else if (platform == TargetPlatform.iOS) ...[
-          _button(_Action.preview, Icons.visibility_outlined, tr('预览')),
-          _button(_Action.export, Icons.save_alt_rounded, tr('另存为')),
-          _button(_Action.share, Icons.ios_share_rounded, tr('分享')),
-          _button(_Action.locate, Icons.folder_open_outlined, tr('查看位置')),
-          _button(_Action.copy, Icons.copy_outlined, tr('复制文件名')),
+          _button(FileCommand.preview, Icons.visibility_outlined, tr('预览')),
+          _button(FileCommand.export, Icons.save_alt_rounded, tr('另存为')),
+          _button(FileCommand.share, Icons.ios_share_rounded, tr('分享')),
+          _button(FileCommand.locate, Icons.folder_open_outlined, tr('查看位置')),
+          _button(FileCommand.copy, Icons.copy_outlined, tr('复制文件名')),
         ] else ...[
           if (_openable)
-            _button(_Action.open, Icons.open_in_new_rounded, tr('打开')),
-          _button(_Action.locate, Icons.folder_open_outlined, tr('打开所在文件夹')),
-          _button(_Action.copy, Icons.copy_outlined, tr('复制路径')),
+            _button(FileCommand.open, Icons.open_in_new_rounded, tr('打开')),
+          _button(
+            FileCommand.locate,
+            Icons.folder_open_outlined,
+            tr('打开所在文件夹'),
+          ),
+          _button(FileCommand.copy, Icons.copy_outlined, tr('复制路径')),
         ],
       ],
     );
@@ -818,4 +740,22 @@ String stageReceived(String path, {required VoidCallback onFailure}) {
     }
   }();
   return '/.easylink-received/$id/$name';
+}
+
+Future<Map<String, dynamic>?> historyInfo(
+  String path, {
+  bool preview = false,
+}) async {
+  final id = receivedHandle(path);
+  if (id == null || !Platform.isAndroid) return null;
+  try {
+    await waitForSave(path);
+    return await _files.invokeMapMethod<String, dynamic>('historyInfo', {
+      'id': id,
+      'name': p.basename(path),
+      'preview': preview,
+    });
+  } on Exception {
+    return null;
+  }
 }

@@ -24,6 +24,37 @@ Future<Directory> sandbox() async {
 
 void main() {
   test(
+    'remove only selected metadata, preserve files and elapsed time after restart',
+    () async {
+      final dir = await sandbox();
+      final file = await File(
+        p.join(dir.path, '照片 (1).png'),
+      ).writeAsString('keep');
+      final history = TransferHistory(directory: () async => dir);
+      addTearDown(history.dispose);
+      await history.add(record('旧设备', incoming: true, path: file.path));
+      final selected = history.entries.single;
+      await history.add(
+        HistoryEntry(
+          incoming: false,
+          peer: '电脑',
+          time: DateTime.now(),
+          elapsedMs: 2350,
+          total: 1,
+          result: HistoryResult.completed,
+          files: const [HistoryFile(name: 'test.txt', size: 850)],
+        ),
+      );
+      expect(await history.remove({selected}), isTrue);
+      final reopened = TransferHistory(directory: () async => dir);
+      addTearDown(reopened.dispose);
+      await reopened.ready;
+      expect(reopened.entries.single.elapsedMs, 2350);
+      expect(await file.readAsString(), 'keep');
+    },
+  );
+
+  test(
     'round trip keeps the received destination, never outgoing paths or payloads',
     () async {
       final dir = await sandbox();

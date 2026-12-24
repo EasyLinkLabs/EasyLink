@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.14 ]]; then
+          if [[ "$APP_VERSION" == 0.11.15 ]]; then
+            changes="**本轮更新**　重新设计传输历史，统一文件操作菜单，单文件详情改为弹窗。支持批量删除记录和清理失效的接收记录，保留原文件。"
+            news="Redesigned transfer history with consistent menus and a single-file details dialog. Select multiple entries or clear missing received files from history without deleting original files."
+          elif [[ "$APP_VERSION" == 0.11.14 ]]; then
             changes="**本轮更新**　安卓接收文件按需直写，取消每批 8 个文件的直写限制。支持直写到兼容的自定义目录，异常中断后清理临时文件。"
             news="Android now writes incoming files on demand, including batches over eight files and compatible custom folders. Interrupted transfers clean up temporary files."
           elif [[ "$APP_VERSION" == 0.11.13 ]]; then

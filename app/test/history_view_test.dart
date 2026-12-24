@@ -40,6 +40,74 @@ Future<void> tap(WidgetTester tester, String text) async {
 
 void main() {
   testWidgets(
+    'every overflow stays on history and opens the same details dialog',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 810);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final history = TransferHistory.memory([
+        entry(incoming: false),
+        entry(
+          files: const [
+            HistoryFile(name: 'a.jpg', path: '/downloads/a.jpg', size: 800),
+          ],
+        ),
+        entry(files: const [], total: 1, result: HistoryResult.failed),
+        entry(
+          files: const [
+            HistoryFile(name: '1'),
+            HistoryFile(name: '2'),
+          ],
+        ),
+      ]);
+      addTearDown(history.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: HistoryView(history: history, unified: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await tester.tap(find.byTooltip('文件操作').at(i));
+        await tester.pumpAndSettle();
+        expect(find.byType(BatchView), findsNothing);
+        expect(find.text('删除记录'), findsOneWidget);
+        if (i == 1) expect(find.text('分享'), findsOneWidget);
+        await tap(tester, '查看详情');
+        expect(find.text('传输详情'), findsOneWidget);
+        await tap(tester, '完成');
+      }
+      await tap(tester, '2 个文件');
+      expect(find.byType(BatchView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+  testWidgets('bulk deletion leaves other records and files intact', (
+    tester,
+  ) async {
+    final history = TransferHistory.memory([
+      entry(),
+      entry(incoming: false, peer: '电脑'),
+    ]);
+    addTearDown(history.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: HistoryView(history: history, unified: true)),
+    );
+    await tester.tap(find.byTooltip('历史选项'));
+    await tester.pumpAndSettle();
+    await tap(tester, '批量选择');
+    await tap(tester, '电脑');
+    await tester.tap(find.byTooltip('删除记录'));
+    await tester.pumpAndSettle();
+    await tap(tester, '删除');
+    expect(history.sent, isEmpty);
+    expect(history.received, hasLength(1));
+  });
+
+  testWidgets(
     'history exposes the outcome separately from selectable filenames',
     (tester) async {
       final history = TransferHistory.memory([

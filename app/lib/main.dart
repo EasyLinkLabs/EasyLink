@@ -920,6 +920,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       MaterialPageRoute<void>(
         builder: (ctx) => HistoryView(
           history: _history,
+          resend: (path) {
+            Navigator.pop(ctx);
+            _import([XFile(path)]);
+          },
           trustAction: (entry) {
             final identity = HistoryEntry.sessionIdentity[entry];
             if (identity == null ||

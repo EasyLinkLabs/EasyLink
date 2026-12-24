@@ -26,6 +26,7 @@ class HistoryFile {
 
 class HistoryEntry {
   // Live peer identity only. Never persist fingerprints in transfer history.
+  static final sessionSource = Expando<String>();
   static final sessionIdentity = Expando<({String pin, String icon})>();
   HistoryEntry({
     required this.incoming,
@@ -64,6 +65,7 @@ class HistoryEntry {
     'incoming': incoming,
     'peer': peer,
     'time': time.millisecondsSinceEpoch,
+    if (elapsedMs > 0) 'elapsedMs': elapsedMs,
     'total': total,
     'result': result.name,
     'files': [for (final file in files) file._encode()],
@@ -139,6 +141,7 @@ class HistoryEntry {
       incoming: incoming,
       peer: safePeer ? peer : tr('附近设备'),
       time: time,
+      elapsedMs: map['elapsedMs'] as int? ?? 0,
       total: total,
       result: result,
       files: files,
@@ -282,11 +285,23 @@ class TransferHistory extends ChangeNotifier {
   Future<bool> add(HistoryEntry entry) => _enqueue(() async {
     final safe = HistoryEntry._decode(entry._encode());
     if (safe.peer == entry.peer) {
+      HistoryEntry.sessionSource[safe] = HistoryEntry.sessionSource[entry];
       HistoryEntry.sessionIdentity[safe] = HistoryEntry.sessionIdentity[entry];
     }
     _items = _bounded([safe, ..._items]);
     if (_readFailed) return false;
     await _store(_items);
+    _warning = null;
+    return true;
+  });
+
+  Future<bool> remove(Set<HistoryEntry> selected) => _enqueue(() async {
+    if (_readFailed) return false;
+    final kept = List<HistoryEntry>.unmodifiable(
+      _items.where((e) => !selected.contains(e)),
+    );
+    await _store(kept);
+    _items = kept;
     _warning = null;
     return true;
   });
