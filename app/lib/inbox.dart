@@ -741,12 +741,67 @@ String? receivedHandle(String path) {
   return parts[2];
 }
 
-String stageReceived(String path, {required VoidCallback onFailure}) {
+String _newHandle() {
   final random = Random.secure();
   final id = List.generate(
     16,
     (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
+  return id;
+}
+
+class PendingDownload {
+  PendingDownload(this.name);
+  final String name;
+  final String id = _newHandle();
+  String get location => '/.easylink-received/$id/$name';
+  Future<bool> finish(bool publish) async {
+    try {
+      return await _files.invokeMethod<bool>('finishDownload', {
+            'id': id,
+            'publish': publish,
+          }) ==
+          true;
+    } on Exception {
+      return false;
+    }
+  }
+}
+
+Future<Map<int, PendingDownload>> prepareDownloads(
+  List<({String name, int size})> files,
+  List<Map<String, int>?> handles,
+) async {
+  if (files.length > 8) return {};
+  final entries = files.map((f) => PendingDownload(f.name)).toList();
+  try {
+    final data = await _files.invokeListMethod<dynamic>('prepareDownloads', [
+      for (final (i, f) in files.indexed)
+        {'name': f.name, 'size': f.size, 'id': entries[i].id},
+    ]);
+    if (data == null) return {};
+    for (final row in data) {
+      handles.add(row == null ? null : Map<String, int>.from(row as Map));
+    }
+    return {
+      for (final (i, h) in handles.indexed)
+        if (h != null) i: entries[i],
+    };
+  } catch (_) {
+    handles.clear();
+    for (final entry in entries) {
+      unawaited(entry.finish(false));
+    }
+    return {};
+  }
+}
+
+Future<void> waitForSave(String path) async {
+  await _pendingSaves[receivedHandle(path)];
+}
+
+String stageReceived(String path, {required VoidCallback onFailure}) {
+  final id = _newHandle();
   final name = p.basename(path);
   _pendingSaves[id] = () async {
     try {

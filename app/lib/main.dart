@@ -5,7 +5,7 @@ import 'sky.dart';
 import 'v2.dart';
 import 'update_service.dart' show currentVersion;
 
-import 'checkpoints.dart';
+import 'temporary_files.dart';
 import 'background.dart';
 import 'diagnostics.dart';
 import 'dart:async';
@@ -55,17 +55,27 @@ Future<void> main(List<String> args) async {
   await v2Prefs.load();
   await initDiagnostics();
   if (journal != null) {
-    Transfer.resumeRoot = '${journal!.root.parent.path}/checkpoints-v1';
-  }
-  if (Transfer.resumeRoot != null) {
     try {
-      await loadRetention();
-      await inspectParts(Directory(Transfer.resumeRoot!));
-      unawaited(cleanStaleUpdates());
+      final root = journal!.root.parent;
+      if (Platform.isWindows) {
+        Transfer.stagingRoot = Directory('${root.path}/active-writes');
+        await StagingTicket.recover(Transfer.stagingRoot!);
+      }
+      await cleanParts(Directory('${root.path}/checkpoints-v1'), legacy: true);
+      final pref = File('${root.path}/resume-hours');
+      if (await pref.exists()) await pref.delete();
     } on FileSystemException {
-      /* Best effort on startup. */
+      /* Retry on next launch. */
     }
   }
+  if (Platform.isAndroid || Platform.isIOS) {
+    try {
+      await cleanParts(await inboxFolder());
+    } on Exception {
+      /* Storage unavailable. */
+    }
+  }
+  unawaited(cleanStaleUpdates());
   ForegroundTasks.init();
   runApp(
     EasyLinkApp(
@@ -1496,11 +1506,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                           retry: batch.outstanding,
                         ),
                   icon: const Icon(Icons.refresh),
-                  label: Text(
-                    tx.paused
-                        ? tr('继续发送')
-                        : tr('重传未确认的 {0} 个文件', [batch.outstanding.length]),
-                  ),
+                  label: Text(tr('重传未确认的 {0} 个文件', [batch.outstanding.length])),
                 ),
               if (!_preview &&
                   batch != null &&

@@ -361,11 +361,6 @@ class TransferActivity extends StatelessWidget {
                                 ),
                               ),
                             ],
-                            if (send && task.reusedBytes > 0)
-                              Text(
-                                tr('已复用 {0}', [sizeLabel(task.reusedBytes)]),
-                                textAlign: TextAlign.center,
-                              ),
                           ],
                         ),
                       ),
@@ -376,16 +371,6 @@ class TransferActivity extends StatelessWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (task.canPause) ...[
-                          Expanded(
-                            child: FilledButton.tonalIcon(
-                              onPressed: task.pauseTransfer,
-                              icon: const Icon(Icons.pause),
-                              label: Text(tr('暂停')),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                        ],
                         Flexible(
                           child: FilledButton.tonal(
                             onPressed: task.cancelling

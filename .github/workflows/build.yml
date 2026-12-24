@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CORE_REV: bb49c3b9d6095425ea6a9427fa5013b0a2a0dc6c
+  CORE_REV: 137f6e6bb80e222136b6771b683baff22fbfc307
   DRIVERS_REV: 4125f95e092eb3dfffc87d1dbe58a9b7916ec4c9
   FLUTTER_VERSION: 3.41.9
   NDK_VERSION: 28.2.13676358

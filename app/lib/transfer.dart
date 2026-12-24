@@ -12,6 +12,7 @@ import 'strings.dart';
 import 'apple_discovery.dart';
 import 'history.dart';
 import 'inbox.dart';
+import 'temporary_files.dart';
 import 'native_job.dart';
 
 export 'inbox.dart' show sizeLabel;
@@ -290,20 +291,34 @@ class Transfer extends ChangeNotifier {
 
   String? _lastConfirmedPeer;
   SendBatch? _batch;
-  static bool receivingParts = false;
-  static String? resumeRoot;
-  static int retentionHours = 24;
   HistoryEntry? latestResult;
   final _elapsed = Stopwatch();
-  bool paused = false;
-  final _resumable = <int>{};
-  bool get canPause => sending && !cancelling && _resumable.isNotEmpty;
-  int reusedBytes = 0;
-  void pauseTransfer() {
-    if (canPause && _job?.command({'action': 'pause'}) == true) {
-      cancelling = true;
-      status = tr('正在暂停…');
-      notifyListeners();
+  Map<int, PendingDownload> _downloads = {};
+  Event? _waitingResult;
+  final _saving = <String>{};
+  static Directory? stagingRoot;
+  StagingTicket? _ticket;
+  void _discardPending() {
+    unawaited(_ticket?.close());
+    _ticket = null;
+    for (final file in _downloads.values) {
+      unawaited(file.finish(false));
+    }
+    _downloads = {};
+    _waitingResult = null;
+    _saving.clear();
+  }
+
+  Future<void> _publish(int index, String id) async {
+    final file = _downloads[index];
+    final ok = file != null && await file.finish(true);
+    if (!_disposed && _receivingId == id) {
+      _job?.command({
+        'action': 'published',
+        'id': id,
+        'index': index,
+        'ok': ok,
+      });
     }
   }
 
@@ -344,9 +359,6 @@ class Transfer extends ChangeNotifier {
       ..reset()
       ..start();
     _batch = SendBatch(peer, files, expiresAt);
-    paused = false;
-    _resumable.clear();
-    reusedBytes = 0;
     retryBatch = null;
     await _begin(_Mode.send, tr('正在检查文件…'), {
       'endpoint': peer.endpoint,
@@ -438,8 +450,15 @@ class Transfer extends ChangeNotifier {
     bool changed = false;
     try {
       for (int i = 0; i < 32; i++) {
-        final e = _job?.poll();
+        final e = _waitingResult ?? _job?.poll();
         if (e == null) break;
+        if (_saving.isNotEmpty &&
+            const {'done', 'error', 'failed', 'finished'}.contains(e['type'])) {
+          _waitingResult = e;
+          status = tr('正在保存文件…');
+          break;
+        }
+        _waitingResult = null;
         changed = true;
         _update(e);
       }
@@ -517,9 +536,7 @@ class Transfer extends ChangeNotifier {
       fallback: fallback,
     );
     _incoming = null;
-    if (_receivingId != null) {
-      receivingParts = false;
-    }
+    _discardPending();
     _receivingId = null;
     cancelling = false;
     _clearProgress();
@@ -555,11 +572,6 @@ class Transfer extends ChangeNotifier {
   // Keep raw native errors, file paths and transport URLs out of notices.
   void _nativeFailure(Object? reason) {
     final text = reason.toString();
-    if (sending && text.contains('传输已暂停')) {
-      paused = true;
-      _failed(tr('已暂停。继续发送需要接收方再次确认。'));
-      return;
-    }
     record(
       text.contains('超时')
           ? Signal.timeout
@@ -729,43 +741,61 @@ class Transfer extends ChangeNotifier {
       case 'waiting':
         _clearProgress();
         if (!cancelling) status = tr('等待 {0} 确认接收…', [_batch!.peer.alias]);
-      case 'resumable':
-        _resumable.add(e['index'] as int);
-        reusedBytes += e['bytes'] as int;
       case 'sending':
         if (cancelling) return;
         if (progress?.awaitingConfirmation == true) _clearProgress();
         status = tr('正在发送 {0}', [e['name']]);
       case 'sent':
-        _resumable.remove(e['index']);
         _batch!.acknowledge(e['index'] as int);
         if (_batch!.complete || progress?.awaitingConfirmation == true) {
           _clearProgress();
         }
         if (!cancelling) status = tr('对方已确认 {0} 个文件', [_batch!.confirmed]);
+      case 'publish':
+        if (downloading && e['id'] == _receivingId && !cancelling) {
+          unawaited(_publish(e['index'] as int, _receivingId!));
+        }
       case 'received':
         if (!downloading || e['id'] != _receivingId) return;
         final index = e['index'] as int;
         final item = _incoming!.files[index];
         if (_saved.containsKey(index)) return;
-        final path = e['path'] as String;
-        final name = p.basename(path);
-        final location =
-            (Platform.isAndroid || (Platform.isIOS && externalFolder))
-            ? stageReceived(
-                path,
-                onFailure: () {
-                  if (!_disposed) copyFailed?.call();
-                },
-              )
-            : path;
+        final download = _downloads.remove(index);
+        final String location;
+        final String name;
+        if (e['direct'] == true) {
+          name = item.name;
+          location = download!.location;
+        } else {
+          if (download != null) unawaited(download.finish(false));
+          final path = e['path'] as String;
+          name = p.basename(path);
+          if (Platform.isAndroid || (Platform.isIOS && externalFolder)) {
+            location = stageReceived(
+              path,
+              onFailure: () {
+                if (!_disposed) copyFailed?.call();
+              },
+            );
+            _saving.add(location);
+            unawaited(
+              waitForSave(
+                location,
+              ).whenComplete(() => _saving.remove(location)),
+            );
+          } else {
+            location = path;
+          }
+        }
         _saved[index] = HistoryFile(
           name: name,
           path: location,
           size: item.size,
         );
         _lastPath = location;
-        if (!cancelling) status = tr('已保存 {0}', [p.basename(path)]);
+        if (!cancelling) {
+          status = _saving.isEmpty ? tr('已保存 {0}', [name]) : tr('正在保存文件…');
+        }
       case 'done':
         if (!downloading || e['id'] != _receivingId) return;
         if (_received != _incoming!.files.length) {
@@ -821,7 +851,26 @@ class Transfer extends ChangeNotifier {
       if (_disposed || current != offer) return;
       final directory = preferredDirectory ?? await _chooseDirectory();
       if (directory == null || current != offer || _disposed) return;
-      _decide(current, directory);
+      if (stagingRoot != null) {
+        final ticket = await StagingTicket.start(stagingRoot!, directory);
+        if (_disposed || current != offer) {
+          await ticket?.close();
+          return;
+        }
+        _ticket = ticket;
+      }
+      final handles = <Map<String, int>?>[];
+      if (Platform.isAndroid && !externalFolder) {
+        final pending = await prepareDownloads(current.files, handles);
+        if (_disposed || current != offer) {
+          for (final file in pending.values) {
+            unawaited(file.finish(false));
+          }
+          return;
+        }
+        _downloads = pending;
+      }
+      _decide(current, directory, handles);
     } on Exception {
       if (!_disposed && current == offer) {
         status = tr('无法选择保存位置，请检查权限并重试。');
@@ -837,19 +886,20 @@ class Transfer extends ChangeNotifier {
     if (current != null) _decide(current, null);
   }
 
-  void _decide(Offer current, String? directory) {
+  void _decide(
+    Offer current,
+    String? directory, [
+    List<Map<String, int>?> handles = const [],
+  ]) {
     final ok = _job?.command({
       'action': directory == null ? 'reject' : 'accept',
       'id': current.id,
       'directory': ?directory,
-      if (directory != null && resumeRoot != null)
-        'retentionHours': retentionHours,
-      if (directory != null) 'resumeRoot': ?resumeRoot,
-      if (directory != null) 'receiverPin': ?fingerprint,
+      'stagingKey': ?_ticket?.key,
+      if (_downloads.isNotEmpty) 'downloads': handles,
     });
     offer = null;
     if (ok == true && directory != null) {
-      receivingParts = true;
       _receivingId = current.id;
       _elapsed
         ..reset()
@@ -857,6 +907,7 @@ class Transfer extends ChangeNotifier {
       _incoming = current;
       _clearProgress();
     }
+    if (ok != true) _discardPending();
     status = ok != true
         ? tr('请求已失效，请重新发送。')
         : directory == null
@@ -910,9 +961,7 @@ class Transfer extends ChangeNotifier {
     offer = null;
     _clearProgress();
     cancelling = false;
-    if (_receivingId != null) {
-      receivingParts = false;
-    }
+    _discardPending();
     _receivingId = null;
   }
 

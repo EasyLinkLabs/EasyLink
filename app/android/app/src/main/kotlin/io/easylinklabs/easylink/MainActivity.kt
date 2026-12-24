@@ -52,6 +52,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 29) copyWorker.execute {
+            folderPrefs.all.keys.filter { it.startsWith("pending:") }
+                .forEach { discardPending(it.removePrefix("pending:")) }
+        }
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             receiveIntent(intent)
         }
@@ -140,6 +144,8 @@ class MainActivity : FlutterActivity() {
                     "folder" -> reply.success(folderPrefs.getString("title", if (android.os.Build.VERSION.SDK_INT < 29) "EasyLink" else null))
                     "chooseFolder" -> chooseFolder(reply)
                     "resetFolder" -> { replaceFolder(null); reply.success(null) }
+                    "prepareDownloads" -> prepareDownloads(call.arguments as? List<*> ?: emptyList<Any>(), reply)
+                    "finishDownload" -> finishDownload(call.argument<String>("id") ?: "", call.argument<Boolean>("publish") == true, reply)
                     "copyToFolder" -> copyToFolder(call.arguments as? Map<*, *>, reply)
                     "receivedAction" -> receivedAction(call.arguments as? Map<*, *>, reply)
                     "share" -> shareFile(call.arguments as? String, reply)
@@ -285,6 +291,78 @@ class MainActivity : FlutterActivity() {
             put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
         }
         return requireNotNull(contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+    }
+
+    // The worker owns these descriptors until publication or cancellation.
+    // Only opaque local handles cross the channel, never caller-supplied URIs.
+    private data class Download(val uri: Uri, val fd: android.os.ParcelFileDescriptor, val name: String, val size: Long)
+    private val downloads = mutableMapOf<String, Download>()
+
+    private fun discardPending(id: String) {
+        downloads.remove(id)?.let { runCatching { it.fd.close() } }
+        val key = "pending:$id"
+        val uri = Uri.parse(folderPrefs.getString(key, null) ?: return)
+        runCatching {
+            val column = android.provider.MediaStore.MediaColumns.IS_PENDING
+            val pending = requireNotNull(contentResolver.query(uri, arrayOf(column), null, null, null)).use {
+                it.moveToFirst() && it.getInt(0) == 1
+            }
+            if (pending) check(contentResolver.delete(uri, null, null) == 1)
+            folderPrefs.edit().remove(key).apply()
+        }
+    }
+
+    private fun prepareDownloads(items: List<*>, reply: MethodChannel.Result) {
+        if (android.os.Build.VERSION.SDK_INT < 29 || folderPrefs.contains("uri") || items.size !in 1..8) {
+            reply.success(null)
+            return
+        }
+        copyWorker.execute {
+            val result = items.map { value ->
+                val item = value as? Map<*, *> ?: return@map null
+                val id = item["id"] as? String ?: return@map null
+                val name = item["name"] as? String ?: return@map null
+                val size = (item["size"] as? Number)?.toLong() ?: return@map null
+                if (File(name).name != name || name.isBlank() || id in downloads) return@map null
+                runCatching {
+                    val dest = makeDestination(File(name), null)
+                    try {
+                        check(folderPrefs.edit().putString("pending:$id", dest.toString()).commit())
+                        val fd = requireNotNull(contentResolver.openFileDescriptor(dest, "rw"))
+                        downloads[id] = Download(dest, fd, name, size)
+                        val stat = android.system.Os.fstat(fd.fileDescriptor)
+                        check(stat.st_size == 0L)
+                        mapOf("fd" to fd.fd, "dev" to stat.st_dev, "ino" to stat.st_ino)
+                    } catch (failure: Exception) {
+                        discardPending(id)
+                        throw failure
+                    }
+                }.getOrNull()
+            }
+            runOnUiThread { reply.success(result) }
+        }
+    }
+
+    private fun finishDownload(id: String, publish: Boolean, reply: MethodChannel.Result) {
+        copyWorker.execute {
+            val ok = runCatching {
+                if (!publish) {
+                    discardPending(id)
+                    return@runCatching
+                }
+                val entry = requireNotNull(downloads.remove(id))
+                entry.fd.use { check(it.statSize == entry.size) }
+                check(folderPrefs.edit().putString("name:$id", entry.name)
+                    .putString("saved:$id", entry.uri.toString()).commit())
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                check(contentResolver.update(entry.uri, values, null, null) == 1)
+                folderPrefs.edit().remove("pending:$id").apply()
+            }.isSuccess
+            if (!ok) discardPending(id)
+            runOnUiThread { reply.success(ok) }
+        }
     }
 
     private fun copyToFolder(args: Map<*, *>?, reply: MethodChannel.Result) {
@@ -582,6 +660,7 @@ class MainActivity : FlutterActivity() {
         SessionService.bridge?.setMethodCallHandler(null)
         SessionService.bridge = null
         SessionService.shutdown(this)
+        copyWorker.execute { downloads.keys.toList().forEach { discardPending(it) } }
         copyWorker.shutdown()
         shares?.close()
         shares = null
