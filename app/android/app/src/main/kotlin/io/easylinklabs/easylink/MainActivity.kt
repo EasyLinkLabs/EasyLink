@@ -52,7 +52,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (android.os.Build.VERSION.SDK_INT >= 29) copyWorker.execute {
+        copyWorker.execute {
             folderPrefs.all.keys.filter { it.startsWith("pending:") }
                 .forEach { discardPending(it.removePrefix("pending:")) }
         }
@@ -295,7 +295,7 @@ class MainActivity : FlutterActivity() {
 
     // The worker owns these descriptors until publication or cancellation.
     // Only opaque local handles cross the channel, never caller-supplied URIs.
-    private data class Download(val uri: Uri, val fd: android.os.ParcelFileDescriptor, val name: String, val size: Long)
+    private data class Download(val uri: Uri, val fd: android.os.ParcelFileDescriptor, val name: String, val size: Long, val tree: String?)
     private val downloads = mutableMapOf<String, Download>()
 
     private fun discardPending(id: String) {
@@ -303,6 +303,16 @@ class MainActivity : FlutterActivity() {
         val key = "pending:$id"
         val uri = Uri.parse(folderPrefs.getString(key, null) ?: return)
         runCatching {
+            if (DocumentsContract.isTreeUri(uri)) {
+                // A provider may keep the same URI after rename. Never remove a published file.
+                val name = DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                val partial = requireNotNull(contentResolver.query(uri, arrayOf(name), null, null, null)).use {
+                    it.moveToFirst() && it.getString(0) == "easylink-$id.part"
+                }
+                if (partial) check(DocumentsContract.deleteDocument(contentResolver, uri))
+                folderPrefs.edit().remove(key).apply()
+                return@runCatching
+            }
             val column = android.provider.MediaStore.MediaColumns.IS_PENDING
             val pending = requireNotNull(contentResolver.query(uri, arrayOf(column), null, null, null)).use {
                 it.moveToFirst() && it.getInt(0) == 1
@@ -313,7 +323,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun prepareDownloads(items: List<*>, reply: MethodChannel.Result) {
-        if (android.os.Build.VERSION.SDK_INT < 29 || folderPrefs.contains("uri") || items.size !in 1..8) {
+        val tree = folderPrefs.getString("uri", null)
+        if (tree == null && android.os.Build.VERSION.SDK_INT < 29) {
             reply.success(null)
             return
         }
@@ -325,15 +336,29 @@ class MainActivity : FlutterActivity() {
                 val size = (item["size"] as? Number)?.toLong() ?: return@map null
                 if (File(name).name != name || name.isBlank() || id in downloads) return@map null
                 runCatching {
-                    val dest = makeDestination(File(name), null)
+                    val partial = "easylink-$id.part"
+                    val dest = makeDestination(File(if (tree == null) name else partial), tree)
                     try {
                         check(folderPrefs.edit().putString("pending:$id", dest.toString()).commit())
+                        if (tree != null) {
+                            val columns = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                                DocumentsContract.Document.COLUMN_FLAGS)
+                            requireNotNull(contentResolver.query(dest, columns, null, null, null)).use {
+                                check(it.moveToFirst())
+                                val flags = it.getInt(1)
+                                check(it.getString(0) == partial)
+                                check(flags and DocumentsContract.Document.FLAG_SUPPORTS_RENAME != 0)
+                                check(flags and DocumentsContract.Document.FLAG_SUPPORTS_DELETE != 0)
+                            }
+                        }
                         val fd = requireNotNull(contentResolver.openFileDescriptor(dest, "rw"))
-                        downloads[id] = Download(dest, fd, name, size)
+                        downloads[id] = Download(dest, fd, name, size, tree)
                         val stat = android.system.Os.fstat(fd.fileDescriptor)
-                        check(stat.st_size == 0L)
+                        check(android.system.OsConstants.S_ISREG(stat.st_mode) && stat.st_size == 0L)
+                        check(android.system.Os.lseek(fd.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET) == 0L)
                         mapOf("fd" to fd.fd, "dev" to stat.st_dev, "ino" to stat.st_ino)
                     } catch (failure: Exception) {
+                        if (tree != null) runCatching { DocumentsContract.deleteDocument(contentResolver, dest) }
                         discardPending(id)
                         throw failure
                     }
@@ -352,6 +377,13 @@ class MainActivity : FlutterActivity() {
                 }
                 val entry = requireNotNull(downloads.remove(id))
                 entry.fd.use { check(it.statSize == entry.size) }
+                if (entry.tree != null) {
+                    val saved = requireNotNull(DocumentsContract.renameDocument(contentResolver, entry.uri, entry.name))
+                    check(folderPrefs.edit().putString("name:$id", entry.name)
+                        .putString("saved:$id", saved.toString()).putBoolean("used:${entry.tree}", true)
+                        .remove("pending:$id").commit())
+                    return@runCatching
+                }
                 check(folderPrefs.edit().putString("name:$id", entry.name)
                     .putString("saved:$id", entry.uri.toString()).commit())
                 val values = android.content.ContentValues().apply {

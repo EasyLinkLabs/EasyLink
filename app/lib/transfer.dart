@@ -309,6 +309,27 @@ class Transfer extends ChangeNotifier {
     _saving.clear();
   }
 
+  Future<void> _prepare(int index, String id) async {
+    final incoming = _incoming!;
+    final handles = <Map<String, int>?>[];
+    final pending = await prepareDownloads([incoming.files[index]], handles);
+    final file = pending[0];
+    if (_disposed ||
+        cancelling ||
+        _receivingId != id ||
+        incoming != _incoming) {
+      if (file != null) await file.finish(false);
+      return;
+    }
+    if (file != null) _downloads[index] = file;
+    _job?.command({
+      'action': 'prepared',
+      'id': id,
+      'index': index,
+      'handle': handles.firstOrNull,
+    });
+  }
+
   Future<void> _publish(int index, String id) async {
     final file = _downloads[index];
     final ok = file != null && await file.finish(true);
@@ -751,6 +772,10 @@ class Transfer extends ChangeNotifier {
           _clearProgress();
         }
         if (!cancelling) status = tr('对方已确认 {0} 个文件', [_batch!.confirmed]);
+      case 'prepare':
+        if (downloading && e['id'] == _receivingId && !cancelling) {
+          unawaited(_prepare(e['index'] as int, _receivingId!));
+        }
       case 'publish':
         if (downloading && e['id'] == _receivingId && !cancelling) {
           unawaited(_publish(e['index'] as int, _receivingId!));
@@ -859,18 +884,7 @@ class Transfer extends ChangeNotifier {
         }
         _ticket = ticket;
       }
-      final handles = <Map<String, int>?>[];
-      if (Platform.isAndroid && !externalFolder) {
-        final pending = await prepareDownloads(current.files, handles);
-        if (_disposed || current != offer) {
-          for (final file in pending.values) {
-            unawaited(file.finish(false));
-          }
-          return;
-        }
-        _downloads = pending;
-      }
-      _decide(current, directory, handles);
+      _decide(current, directory);
     } on Exception {
       if (!_disposed && current == offer) {
         status = tr('无法选择保存位置，请检查权限并重试。');
@@ -886,17 +900,13 @@ class Transfer extends ChangeNotifier {
     if (current != null) _decide(current, null);
   }
 
-  void _decide(
-    Offer current,
-    String? directory, [
-    List<Map<String, int>?> handles = const [],
-  ]) {
+  void _decide(Offer current, String? directory) {
     final ok = _job?.command({
       'action': directory == null ? 'reject' : 'accept',
       'id': current.id,
       'directory': ?directory,
       'stagingKey': ?_ticket?.key,
-      if (_downloads.isNotEmpty) 'downloads': handles,
+      if (Platform.isAndroid && directory != null) 'onDemand': true,
     });
     offer = null;
     if (ok == true && directory != null) {

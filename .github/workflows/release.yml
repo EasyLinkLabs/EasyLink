@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.13 ]]; then
+          if [[ "$APP_VERSION" == 0.11.14 ]]; then
+            changes="**本轮更新**　安卓接收文件按需直写，取消每批 8 个文件的直写限制。支持直写到兼容的自定义目录，异常中断后清理临时文件。"
+            news="Android now writes incoming files on demand, including batches over eight files and compatible custom folders. Interrupted transfers clean up temporary files."
+          elif [[ "$APP_VERSION" == 0.11.13 ]]; then
             changes="**本轮更新**　移除暂停和断点续传，清理未完成的临时文件。安卓默认下载目录优先直接写入。中断后可重新发送未确认的文件。"
             news="Transfers no longer pause or resume. Incomplete files are cleaned up, and Android writes directly to Downloads where supported. Retry unconfirmed files after an interruption."
           elif [[ "$APP_VERSION" == 0.11.12 ]]; then

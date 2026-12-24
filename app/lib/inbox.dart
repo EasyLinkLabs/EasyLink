@@ -772,7 +772,6 @@ Future<Map<int, PendingDownload>> prepareDownloads(
   List<({String name, int size})> files,
   List<Map<String, int>?> handles,
 ) async {
-  if (files.length > 8) return {};
   final entries = files.map((f) => PendingDownload(f.name)).toList();
   try {
     final data = await _files.invokeListMethod<dynamic>('prepareDownloads', [
