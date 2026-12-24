@@ -1054,16 +1054,24 @@ class _HistoryRowState extends State<_HistoryRow> {
                     ),
                   );
                   if (pick) return trailing;
-                  return Tooltip(
-                    message: tr('文件操作'),
-                    child: InkWell(
-                      onTap: () {
-                        final box = ctx.findRenderObject()! as RenderBox;
-                        menu(
-                          box.localToGlobal(box.size.bottomRight(Offset.zero)),
-                        );
-                      },
-                      child: trailing,
+                  return Semantics(
+                    container: true,
+                    button: true,
+                    label: tr('文件操作'),
+                    child: Tooltip(
+                      excludeFromSemantics: true,
+                      message: tr('文件操作'),
+                      child: InkWell(
+                        onTap: () {
+                          final box = ctx.findRenderObject()! as RenderBox;
+                          menu(
+                            box.localToGlobal(
+                              box.size.bottomRight(Offset.zero),
+                            ),
+                          );
+                        },
+                        child: trailing,
+                      ),
                     ),
                   );
                 },

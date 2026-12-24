@@ -69,6 +69,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('文件操作')), findsNWidgets(4));
       for (var i = 0; i < 4; i++) {
         await tester.tap(find.byTooltip('文件操作').at(i));
         await tester.pumpAndSettle();
