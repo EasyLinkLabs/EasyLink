@@ -425,7 +425,10 @@ enum InboxSnapshot {
           guard file.lastPathComponent == name,
                 file.deletingLastPathComponent().resolvingSymlinksInPath().path ==
                   inbox.resolvingSymlinksInPath().path else { throw ImportFailure.unreadable }
-          _ = try ShareCache.copy(file, suggested: nil, into: folder, remaining: Int.max)
+          // Bound a security-scoped snapshot before copying a large movie.
+          // The original and the normal share/export flow remain unrestricted.
+          _ = try ShareCache.copy(file, suggested: nil, into: folder,
+                                  remaining: motion ? 64 * 1024 * 1024 : Int.max)
           return folder.appendingPathComponent(name)
         }
       }

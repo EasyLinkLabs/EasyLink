@@ -225,6 +225,20 @@ final class RunnerTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: staged), bytes)
   }
 
+  func testOversizedMotionProbeDoesNotStageTheMovie() throws {
+    let source = inbox.appendingPathComponent("long.mov")
+    XCTAssertTrue(fm.createFile(atPath: source.path, contents: nil))
+    let handle = try FileHandle(forWritingTo: source)
+    try handle.truncate(atOffset: 64 * 1024 * 1024 + 1)
+    try handle.close()
+    XCTAssertThrowsError(try InboxSnapshot.create(name: "long.mov", inbox: inbox,
+                                                 cache: cache, motion: true)) { error in
+      XCTAssertEqual(ImportFailure(error), .tooLarge)
+    }
+    XCTAssertTrue(try fm.contentsOfDirectory(atPath: cache.path).isEmpty)
+    XCTAssertEqual(try ShareCache.size(source), 64 * 1024 * 1024 + 1)
+  }
+
   func testPhotoImportAcceptsOnlySiblingOutputsInTheConversionCache() throws {
     let caches = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
     let work = caches.appendingPathComponent("EasyLinkMotion-" + UUID().uuidString, isDirectory: true)
