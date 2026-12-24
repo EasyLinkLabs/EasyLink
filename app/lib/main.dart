@@ -1205,7 +1205,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             sliver: SliverList.list(children: content),
           ),
           SliverPadding(
-            padding: insets.copyWith(top: 0),
+            padding: insets.copyWith(top: 0, bottom: 0),
             sliver: SliverFillRemaining(
               hasScrollBody: false,
               child: Column(
@@ -1412,7 +1412,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              fontSize: _desktop ? 40 : 34,
+              fontSize: _desktop ? 46 : 40,
               height: 1.2,
             ),
           ),

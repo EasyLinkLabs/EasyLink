@@ -197,7 +197,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final size in [const Size(320, 640), const Size(1180, 820)]) {
+  for (final size in [
+    const Size(320, 640),
+    const Size(400, 870),
+    const Size(1180, 820),
+  ]) {
     testWidgets('Receive logo stays centered above name at $size', (
       tester,
     ) async {
@@ -208,6 +212,15 @@ void main() {
       final name = find.text(profile.alias);
       expect(find.byType(Portrait), findsNothing);
       final bounds = tester.getRect(name);
+      expect(
+        tester.widget<Text>(name).style!.fontSize,
+        greaterThanOrEqualTo(40),
+      );
+      final scroll = Scrollable.of(tester.element(logo)).position;
+      expect(scroll.maxScrollExtent, 0);
+      await tester.drag(logo, const Offset(0, -90));
+      await tester.pump();
+      expect(scroll.pixels, 0);
       expect(tester.getCenter(logo).dx, closeTo(bounds.center.dx, 1));
       expect(tester.getRect(logo).bottom, lessThanOrEqualTo(bounds.top));
       await tester.pump(const Duration(milliseconds: 900));
