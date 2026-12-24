@@ -265,22 +265,7 @@ final class ShareBridge: NSObject {
     pending = reply
     worker.async {
       do {
-        let fm = FileManager.default
-        let documents = try fm.url(for: .documentDirectory, in: .userDomainMask,
-                                   appropriateFor: nil, create: false)
-        var folder = documents.appendingPathComponent("EasyLink", isDirectory: true)
-        var scoped: URL?
-        defer { scoped?.stopAccessingSecurityScopedResource() }
-        var leaf = name
-        if let handle = handle, let record = UserDefaults.standard.dictionary(forKey: "dest:" + handle) {
-          guard let bookmark = record["bookmark"] as? Data, let stored = record["leaf"] as? String else { throw ImportFailure.unreadable }
-          var stale = false
-          folder = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
-          guard !stale, folder.startAccessingSecurityScopedResource() else { throw ImportFailure.unreadable }
-          scoped = folder
-          leaf = stored
-        }
-        let file = try InboxSnapshot.create(name: leaf, inbox: folder, cache: ShareCache.folder(shared: false))
+        let file = try InboxSnapshot.received(name: name, handle: handle)
         DispatchQueue.main.async {
           self.snapshot = file
           self.presentFile(file, action: action)
@@ -386,11 +371,48 @@ extension ShareBridge: QLPreviewControllerDataSource, QLPreviewControllerDelegat
 // Files can rename or replace a document while a picker is open. Coordinate
 // a private snapshot so system sheets never receive a mutable journal path.
 enum InboxSnapshot {
-  static func create(name: String, inbox: URL, cache: URL) throws -> URL {
+  static func motionSource(_ path: String) throws -> URL {
+    // Parse the opaque journal key directly. Never treat it as a URL or
+    // allow it to choose the source folder or the name of a bookmark.
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 4, parts[0].isEmpty, parts[1] == ".easylink-received",
+          parts[2].utf8.count == 32,
+          parts[2].utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+      throw ImportFailure.unreadable
+    }
+    let id = String(parts[2]), name = String(parts[3])
+    guard ShareCache.safeName(name), UserDefaults.standard.string(forKey: "name:" + id) == name else {
+      throw ImportFailure.unreadable
+    }
+    return try received(name: name, handle: id, motion: true)
+  }
+
+  static func received(name: String, handle: String?, motion: Bool = false) throws -> URL {
+    let fm = FileManager.default
+    let documents = try fm.url(for: .documentDirectory, in: .userDomainMask,
+                               appropriateFor: nil, create: false)
+    var folder = documents.appendingPathComponent("EasyLink", isDirectory: true)
+    var scoped: URL?
+    defer { scoped?.stopAccessingSecurityScopedResource() }
+    var leaf = name
+    if let handle = handle, let record = UserDefaults.standard.dictionary(forKey: "dest:" + handle) {
+      guard let bookmark = record["bookmark"] as? Data, let stored = record["leaf"] as? String else { throw ImportFailure.unreadable }
+      var stale = false
+      folder = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+      guard !stale, folder.startAccessingSecurityScopedResource() else { throw ImportFailure.unreadable }
+      scoped = folder
+      leaf = stored
+    }
+    let cache = try motion ? MotionFiles.picks() : ShareCache.folder(shared: false)
+    return try create(name: leaf, inbox: folder, cache: cache, motion: motion)
+  }
+
+  static func create(name: String, inbox: URL, cache: URL, motion: Bool = false) throws -> URL {
     guard ShareCache.safeName(name) else { throw ImportFailure.unreadable }
     try ShareCache.checkDirectory(inbox)
     let source = inbox.appendingPathComponent(name)
-    let folder = cache.appendingPathComponent("leased-" + UUID().uuidString, isDirectory: true)
+    let directory = (motion ? "" : "leased-") + UUID().uuidString
+    let folder = cache.appendingPathComponent(directory, isDirectory: true)
     let fm = FileManager.default
     try fm.createDirectory(at: folder, withIntermediateDirectories: false)
     do {

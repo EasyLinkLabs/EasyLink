@@ -7,6 +7,10 @@
 		<string>en</string>
 		<string>zh-Hans</string>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Read the still and video of Live Photos you select. 读取你所选实况照片的图片和配对视频。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save the Live Photo you choose to import. 仅在你选择导入实况照片时将其存入「照片」。</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_easylink._tcp</string>

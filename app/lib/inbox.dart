@@ -540,6 +540,7 @@ class ReceivedFileTile extends StatelessWidget {
     required this.path,
     this.size,
     this.modified,
+    this.motion,
     this.incoming = true,
   });
 
@@ -547,6 +548,7 @@ class ReceivedFileTile extends StatelessWidget {
   final String? path;
   final int? size;
   final DateTime? modified;
+  final Widget? motion;
   final bool incoming;
 
   @override
@@ -597,6 +599,7 @@ class ReceivedFileTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SelectableText(name, style: theme.textTheme.titleMedium),
+                      ?motion,
                       if (details.isNotEmpty)
                         Text(
                           details.join(' · '),

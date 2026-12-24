@@ -52,6 +52,53 @@ final class RunnerTests: XCTestCase {
     XCTAssertTrue(try fm.contentsOfDirectory(atPath: cache.path).isEmpty)
   }
 
+  func testMotionSourceResolvesOnlyAnExistingReceipt() throws {
+    let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    let name = id + ".jpg"
+    let record = "name:" + id
+    let handle = "/.easylink-received/" + id + "/" + name
+    let docs = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    let folder = docs.appendingPathComponent("EasyLink", isDirectory: true)
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    let original = folder.appendingPathComponent(name)
+    let bytes = Data([1, 2, 3])
+    try bytes.write(to: original, options: .withoutOverwriting)
+    defer {
+      try? fm.removeItem(at: original)
+      UserDefaults.standard.removeObject(forKey: record)
+    }
+    XCTAssertThrowsError(try InboxSnapshot.motionSource(handle))
+    UserDefaults.standard.set(name, forKey: record)
+    for invalid in [original.path, original.absoluteString, handle + ".jpg", handle + "/../" + name,
+                    "content://host/" + name, handle + "/"] {
+      XCTAssertThrowsError(try InboxSnapshot.motionSource(invalid))
+    }
+    let staged = try InboxSnapshot.motionSource(handle)
+    let lease = staged.deletingLastPathComponent()
+    defer { try? fm.removeItem(at: lease) }
+    XCTAssertNotNil(UUID(uuidString: lease.lastPathComponent))
+    XCTAssertEqual(lease.deletingLastPathComponent().lastPathComponent, "EasyLinkMotion-Picks")
+    try Data([4]).write(to: original)
+    XCTAssertEqual(try Data(contentsOf: staged), bytes)
+  }
+
+  func testPhotoImportAcceptsOnlySiblingOutputsInTheConversionCache() throws {
+    let caches = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    let work = caches.appendingPathComponent("EasyLinkMotion-" + UUID().uuidString, isDirectory: true)
+    try fm.createDirectory(at: work, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: work) }
+    let photo = work.appendingPathComponent("one.heic")
+    let clip = work.appendingPathComponent("one.mov")
+    let other = work.appendingPathComponent("two.mov")
+    for file in [photo, clip, other] { try Data([1]).write(to: file) }
+    XCTAssertNoThrow(try MotionFiles.importPair(still: photo.path, video: clip.path))
+    XCTAssertThrowsError(try MotionFiles.importPair(still: photo.path, video: other.path))
+    XCTAssertThrowsError(try MotionFiles.importPair(still: photo.absoluteString, video: clip.path))
+    try fm.removeItem(at: clip)
+    try fm.createSymbolicLink(at: clip, withDestinationURL: other)
+    XCTAssertThrowsError(try MotionFiles.importPair(still: photo.path, video: clip.path))
+  }
+
   func testFileCopiesKeepExtensionsAndDisambiguateDuplicates() throws {
     let original = inbox.appendingPathComponent("photo.jpg")
     try Data([1, 2, 3]).write(to: original)

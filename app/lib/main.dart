@@ -28,6 +28,9 @@ import 'history.dart';
 import 'folder_package.dart';
 import 'history_view.dart';
 import 'inbox.dart';
+import 'motion_bridge.dart';
+import 'motion_photos.dart';
+import 'motion_view.dart';
 import 'network_help.dart';
 import 'workspace.dart';
 import 'media.dart';
@@ -76,6 +79,7 @@ Future<void> main(List<String> args) async {
     }
   }
   unawaited(cleanStaleUpdates());
+  unawaited(MotionBridge.cleanup());
   ForegroundTasks.init();
   runApp(
     EasyLinkApp(
@@ -164,6 +168,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   final _files = <String, ({XFile file, int bytes})>{};
 
   final _share = SharedFiles();
+  final _motion = MotionPhotos();
+  int _motionRevision = 0;
   final _bookmarks = <String, Uint8List>{};
   late final _profile = widget.profile ?? DeviceProfile();
   late final _history = Platform.isLinux
@@ -398,6 +404,29 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _pickLivePhotos() async {
+    if (_locked) return;
+    setState(() => _busy = true);
+    try {
+      final paths = await MotionBridge.pickPhotos();
+      if (paths.isEmpty) return;
+      if (!mounted ||
+          paths.length.isOdd ||
+          paths.length + _files.length > 512) {
+        unawaited(MotionBridge.releasePicked(paths));
+        if (!mounted) return;
+        _notify(tr('每张实况照片包含两个文件。请分批选择，每次最多 512 个文件。'));
+        return;
+      }
+      _motion.fromPhotoKit(paths);
+      await _addFiles(paths.map(XFile.new).toList());
+    } catch (error) {
+      if (mounted) _notify(motionError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _pick({bool media = false}) async {
     if (_locked) return;
     setState(() => _busy = true);
@@ -438,6 +467,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   Future<void> _addFiles(List<XFile> selected) async {
     if (selected.isEmpty) return;
     final start = _files.isEmpty;
+    final added = <String>[];
     var failed = 0;
     for (final file in selected) {
       if (!mounted) return;
@@ -465,6 +495,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           return;
         }
         _files[file.path] = (file: file, bytes: bytes);
+        if (motionCandidate(file.path)) added.add(file.path);
       } on Exception {
         _release([file.path]);
         failed++;
@@ -478,6 +509,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     _transfer.selectionChanged();
+    if (added.isNotEmpty) unawaited(_identifyMotion(added));
     if (failed > 0) _notify(tr('有 {0} 项未加入。请选择可读取的普通文件，每次最多 512 个。', [failed]));
     if (start &&
         _files.isNotEmpty &&
@@ -487,7 +519,34 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     }
   }
 
+  // Discovery must never delay sending or change a batch already under review.
+  Future<void> _identifyMotion(List<String> added) async {
+    final revision = ++_motionRevision;
+    bool cancelled() => !mounted || _motionRevision != revision;
+    await _motion.add(_files.keys.toList(), cancelled: cancelled);
+    if (cancelled()) return;
+    setState(() {});
+    if (!Platform.isWindows || added.isEmpty || _locked) return;
+    final companions = await _motion.companions(
+      added,
+      _files.keys,
+      capacity: 512 - _files.length,
+      cancelled: () => cancelled() || _locked,
+    );
+    if (companions.isEmpty || cancelled() || _locked) return;
+    setState(() {
+      for (final file in companions.entries) {
+        _files[file.key] = (file: XFile(file.key), bytes: file.value);
+      }
+      _transfer.selectionChanged();
+    });
+    _notify(tr('已加入 {0} 个实况配对文件，请在发送前核对。', [companions.length]));
+  }
+
   void _release(List<String> paths) {
+    _motionRevision++;
+    _motion.remove(paths);
+    unawaited(MotionBridge.releasePicked(paths));
     _share.release(paths);
     for (final path in paths) {
       final zip = _packages.remove(path);
@@ -511,6 +570,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       }
       _transfer.selectionChanged();
     });
+    if (_files.isNotEmpty) unawaited(_identifyMotion(const []));
   }
 
   final _scroll = ScrollController();
@@ -776,6 +836,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
           name: _peerLabel(peer),
           kind: peer.icon,
           files: entries,
+          motion: [for (final file in files) _motion[file.path]],
           pin: peer.fingerprint,
           trusted: _profile.isTrusted(peer.fingerprint),
           retry: retry != null,
@@ -1095,6 +1156,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
+                    if (entry.incoming) ReceivedMotion(entry, explicit: true),
                     if (entry.completed == 1 &&
                         entry.incoming &&
                         entry.files.single.path != null)
@@ -1203,6 +1265,14 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         if (_packing) Text(tr("正在打包文件夹…")),
         const SizedBox(height: 14),
         _wrapDrop(_sources()),
+        if (Platform.isIOS || Platform.isMacOS)
+          Align(
+            child: TextButton.icon(
+              onPressed: _locked ? null : _pickLivePhotos,
+              icon: const Icon(Icons.motion_photos_on_rounded, size: 19),
+              label: Text(tr('从「照片」选择实况照片')),
+            ),
+          ),
         if (selected || !tx.available) _selection(),
         if (tx.available) _devices(),
         if (!tx.available) Text(tr('未加载文件传输组件。请安装包含 EasyLink Core 的版本。')),
@@ -1604,6 +1674,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         child: Text(tr('尚未选择文件'), textAlign: TextAlign.center),
       );
     }
+    final pair = _motion.manualPair(_files.keys);
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1626,10 +1697,15 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             count: files.length,
             itemBuilder: (context, index) {
               final item = files[index];
+              final photo = _motion[item.file.path];
               return ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(
-                  Icons.insert_drive_file_outlined,
+                  photo == null
+                      ? Icons.insert_drive_file_outlined
+                      : photo.video == item.file.path
+                      ? Icons.movie_outlined
+                      : Icons.image_outlined,
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 title: Text(
@@ -1637,7 +1713,26 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: Text(sizeLabel(item.bytes)),
+                subtitle: photo == null
+                    ? Text(sizeLabel(item.bytes))
+                    : Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(sizeLabel(item.bytes)),
+                          MotionBadge(
+                            photo,
+                            enabled: !_locked,
+                            removePair: photo.video == null
+                                ? null
+                                : () {
+                                    if (!_locked) {
+                                      _remove([photo.path, photo.video!]);
+                                    }
+                                  },
+                          ),
+                        ],
+                      ),
                 trailing: IconButton(
                   tooltip: tr('移除 {0}', [item.file.name]),
                   onPressed: _locked ? null : () => _remove([item.file.path]),
@@ -1646,6 +1741,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               );
             },
           ),
+          if (pair != null) PairMotionButton(pair, enabled: !_locked),
         ],
       ),
     );

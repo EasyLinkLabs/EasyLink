@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'device_settings.dart';
+import 'motion_photos.dart';
+import 'motion_view.dart';
 import 'strings.dart';
 import 'transfer.dart';
 import 'v2.dart';
@@ -16,6 +18,7 @@ class TransferReview extends StatelessWidget {
     required this.pin,
     required this.approve,
     required this.decline,
+    this.motion,
     this.destination,
     this.changeFolder,
     this.warning,
@@ -23,6 +26,7 @@ class TransferReview extends StatelessWidget {
     this.trusted = false,
   });
   final String name, kind;
+  final List<MotionPhoto?>? motion;
   final String? pin, destination;
   final List<({String name, int size})> files;
   final VoidCallback? approve, decline, changeFolder;
@@ -136,6 +140,7 @@ class TransferReview extends StatelessWidget {
                           );
                         }
                         final file = files[index - 1];
+                        final photo = motion?[index - 1];
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(16),
@@ -169,6 +174,7 @@ class TransferReview extends StatelessWidget {
                                         color: c.onSurfaceVariant,
                                       ),
                                     ),
+                                    if (photo != null) MotionBadge(photo),
                                   ],
                                 ),
                               ),

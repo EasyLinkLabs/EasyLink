@@ -147,6 +147,9 @@ class MainActivity : FlutterActivity() {
                     "prepareDownloads" -> prepareDownloads(call.arguments as? List<*> ?: emptyList<Any>(), reply)
                     "finishDownload" -> finishDownload(call.argument<String>("id") ?: "", call.argument<Boolean>("publish") == true, reply)
                     "copyToFolder" -> copyToFolder(call.arguments as? Map<*, *>, reply)
+                    "motionSource" -> motionSource(call.arguments as? Map<*, *>, reply)
+                    "motionRelease" -> motionRelease(call.argument<String>("path"), reply)
+                    "motionPublish" -> motionPublish(call.argument<List<*>>("paths") ?: emptyList<Any>(), reply)
                     "historyInfo" -> historyInfo(call.arguments as? Map<*, *>, reply)
                     "receivedAction" -> receivedAction(call.arguments as? Map<*, *>, reply)
                     "share" -> shareFile(call.arguments as? String, reply)
@@ -324,6 +327,94 @@ class MainActivity : FlutterActivity() {
             }
             reply.success(true)
         } catch (_: Exception) { reply.error("source_invalid", "Unavailable", null) }
+    }
+
+    // A lease is valid only for one local Motion Photo job. Use the same
+    // device/inode/size checks as outgoing transfers on descriptor reuse.
+    private val motionLeases = mutableMapOf<String, android.os.ParcelFileDescriptor>()
+
+    private fun motionSource(args: Map<*, *>?, reply: MethodChannel.Result) {
+        val id = args?.get("id") as? String ?: return reply.success(null)
+        val name = args["name"] as? String ?: return reply.success(null)
+        if (folderPrefs.getString("name:$id", null) != name) return reply.success(null)
+        historyWorker.execute {
+            val result = runCatching {
+                val value = folderPrefs.getString("saved:$id", null)
+                    ?: return@runCatching receivedFile(applicationContext, name).absolutePath
+                val fd = requireNotNull(contentResolver.openFileDescriptor(Uri.parse(value), "r"))
+                try {
+                    val stat = android.system.Os.fstat(fd.fileDescriptor)
+                    require(android.system.OsConstants.S_ISREG(stat.st_mode) && stat.st_size > 0)
+                    val key = "/proc/self/fd/${fd.fd}/${stat.st_dev}/${stat.st_ino}/${stat.st_size}/$name"
+                    motionLeases[key] = fd
+                    key
+                } catch (e: Exception) {
+                    fd.close()
+                    throw e
+                }
+            }.getOrNull()
+            runOnUiThread { reply.success(result) }
+        }
+    }
+
+    private fun motionRelease(path: String?, reply: MethodChannel.Result) {
+        historyWorker.execute {
+            runCatching { motionLeases.remove(path)?.close() }
+            runOnUiThread { reply.success(null) }
+        }
+    }
+
+    // Publish new, explicitly requested derivatives only. All destination
+    // URIs are freshly created, so failure cannot overwrite the original.
+    private fun motionPublish(paths: List<*>, reply: MethodChannel.Result) {
+        val tree = folderPrefs.getString("uri", null)
+        if (tree == null && android.os.Build.VERSION.SDK_INT < 29) {
+            return reply.error("destination", "Select a folder", null)
+        }
+        copyWorker.execute {
+            val created = mutableListOf<Uri>()
+            val result = runCatching {
+                require(paths.size in 1..2)
+                val files = paths.map {
+                    val source = File(it as String).canonicalFile
+                    val parent = requireNotNull(source.parentFile)
+                    require(parent.parentFile == cacheDir.canonicalFile &&
+                        parent.name.startsWith("EasyLinkMotion-") && source.isFile &&
+                        source.extension.lowercase() in setOf("jpg", "heic", "avif", "mov"))
+                    source
+                }
+                val suffix = java.util.UUID.randomUUID().toString().take(8)
+                val names = files.map { source ->
+                    val label = File("${source.nameWithoutExtension}-$suffix.${source.extension}")
+                    val dest = makeDestination(label, tree)
+                    created.add(dest)
+                    source.inputStream().use { input ->
+                        requireNotNull(contentResolver.openOutputStream(dest)).use { out ->
+                            check(input.copyTo(out, 65536) == source.length())
+                        }
+                    }
+                    label.name
+                }
+                if (tree == null && android.os.Build.VERSION.SDK_INT >= 29) {
+                    val ready = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    created.forEach { check(contentResolver.update(it, ready, null, null) == 1) }
+                }
+                names
+            }.onFailure {
+                created.forEach { dest ->
+                    runCatching {
+                        if (tree == null) contentResolver.delete(dest, null, null)
+                        else DocumentsContract.deleteDocument(contentResolver, dest)
+                    }
+                }
+            }.getOrNull()
+            runOnUiThread {
+                if (result == null) reply.error("destination", "Cannot publish file", null)
+                else reply.success(result)
+            }
+        }
     }
 
     private fun makeDestination(source: File, target: String?): Uri {
@@ -742,7 +833,11 @@ class MainActivity : FlutterActivity() {
         SessionService.bridge = null
         SessionService.shutdown(this)
         copyWorker.execute { downloads.keys.toList().forEach { discardPending(it) } }
-        historyWorker.shutdownNow()
+        historyWorker.execute {
+            motionLeases.values.forEach { runCatching { it.close() } }
+            motionLeases.clear()
+        }
+        historyWorker.shutdown()
         copyWorker.shutdown()
         shares?.close()
         shares = null

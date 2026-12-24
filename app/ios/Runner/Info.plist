@@ -7,8 +7,10 @@
 		<string>en</string>
 		<string>zh-Hans</string>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Read the still and video of Live Photos you select. 读取你所选实况照片的图片和配对视频。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save received photos and videos to your library when you request it. 仅在你选择将收到的照片或视频存到相册时使用。</string>
+	<string>Save photos, Live Photos and videos when you request it. 仅在你选择保存照片、实况照片或视频时写入相册。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a connection QR code on another device. 易连只在你选择扫码时使用摄像头读取另一台设备的连接二维码。</string>
 	<key>NSBonjourServices</key>

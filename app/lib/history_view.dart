@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'strings.dart';
 import 'history.dart';
 import 'inbox.dart';
+import 'motion_view.dart';
 
 Future<void> showHistory(BuildContext context, TransferHistory history) =>
     Navigator.of(context).push<void>(
@@ -238,7 +239,7 @@ class _HistoryViewState extends State<HistoryView> {
                         toggle: () => _toggle(entry),
                       )
                     else
-                      _EntryCard(entry),
+                      _EntryCard(entry, widget.directory),
                   ],
                 );
               },
@@ -431,7 +432,8 @@ String _direction(HistoryEntry entry) =>
     entry.incoming ? tr('来自 {0}', [entry.peer]) : tr('发往 {0}', [entry.peer]);
 
 class _EntryCard extends StatelessWidget {
-  const _EntryCard(this.entry);
+  const _EntryCard(this.entry, this.directory);
+  final String? directory;
   final HistoryEntry entry;
 
   @override
@@ -527,6 +529,7 @@ class _EntryCard extends StatelessWidget {
                 color: colors.onSurfaceVariant,
               ),
             ),
+            if (incoming) ReceivedMotion(entry, directory: directory),
             if (incoming && only?.path != null)
               ReceivedFileActions(
                 path: only!.path!,
@@ -566,31 +569,46 @@ class BatchView extends StatelessWidget {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 840),
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            itemCount: entry.completed + 1,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: Text(
-                    tr('{0} · 已完成 {1}/{2} 个', [
-                      _direction(entry),
-                      entry.completed,
-                      entry.total,
-                    ]),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+          child: ReceivedMotion(
+            entry,
+            explicit: true,
+            builder: (motion) => ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              itemCount: entry.completed + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  final pair = motion?.manualPair(
+                    entry.files.map((f) => f.path ?? ''),
+                  );
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr('{0} · 已完成 {1}/{2} 个', [
+                            _direction(entry),
+                            entry.completed,
+                            entry.total,
+                          ]),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        if (pair != null) PairMotionButton(pair),
+                      ],
+                    ),
+                  );
+                }
+                final file = entry.files[index - 1];
+                final photo = file.path == null ? null : motion?[file.path!];
+                return ReceivedFileTile(
+                  motion: photo == null ? null : MotionBadge(photo),
+                  name: file.name,
+                  path: file.path,
+                  size: file.size,
+                  incoming: entry.incoming,
                 );
-              }
-              final file = entry.files[index - 1];
-              return ReceivedFileTile(
-                name: file.name,
-                path: file.path,
-                size: file.size,
-                incoming: entry.incoming,
-              );
-            },
+              },
+            ),
           ),
         ),
       ),
@@ -776,6 +794,7 @@ class _HistoryRowState extends State<_HistoryRow> {
                   ),
                 ],
               ),
+              if (e.incoming) ReceivedMotion(e, explicit: true),
               const SizedBox(height: 16),
               for (final item in fields.entries)
                 Padding(
@@ -985,6 +1004,8 @@ class _HistoryRowState extends State<_HistoryRow> {
                             ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
+                    if (!pick && e.incoming)
+                      ReceivedMotion(e, directory: widget.directory),
                     const SizedBox(height: 4),
                     Semantics(
                       container: true,

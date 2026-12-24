@@ -3,6 +3,7 @@ import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   private var discovery: AppleDiscovery?
+  private var motionPhotos: MotionPhotoChannel?
   private var macOutput: MacOutputChannel?
 
   override func awakeFromNib() {
@@ -14,6 +15,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     let messenger = flutterViewController.engine.binaryMessenger
     discovery = AppleDiscovery(messenger: messenger)
+    motionPhotos = MotionPhotoChannel(messenger: messenger)
     macOutput = MacOutputChannel(messenger: messenger, window: self)
     let finder = FlutterMethodChannel(name: "io.easylinklabs.easylink/finder", binaryMessenger: messenger)
     finder.setMethodCallHandler { call, reply in

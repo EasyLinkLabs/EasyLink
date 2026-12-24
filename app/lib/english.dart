@@ -1,5 +1,47 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "每张实况照片包含两个文件。请分批选择，每次最多 512 个文件。":
+      "Each Live Photo uses two files. Select up to 512 files per batch.",
+  "三星": "Samsung",
+  "小米": "Xiaomi",
+  "华为": "HUAWEI",
+  "荣耀": "HONOR",
+  "一加": "OnePlus",
+  "从列表移除这两个文件": "Remove both from the list",
+  "请在接收页选择可写入的保存文件夹后重试。":
+      "Choose a writable folder on the Receive page and try again.",
+  "相册选择需要 iOS 14 或 macOS 13 及以上版本。也可以用「文件」选择照片和视频。":
+      "Picking from Photos requires iOS 14 or macOS 13 or later. You can also choose the photo and video in Files.",
+  "Apple 实况照片需要 JPEG 或 HEIC 原片。AVIF 仅支持导出为动态照片。":
+      "Apple Live Photos require a JPEG or HEIC still. AVIF can only be exported as an Android motion photo.",
+  "已加入 {0} 个实况配对文件，请在发送前核对。":
+      "Added {0} matching Live Photo files. Review them before sending.",
+  "从「照片」选择实况照片": "Choose Live Photos from Photos",
+  "实况": "Live",
+  "实况照片": "Motion photo",
+  "配对照片和视频": "Pair photo and video",
+  "预览和导出实况照片": "Preview and export motion photo",
+  "请允许易连访问「照片」后重试。": "Allow EasyLink to access Photos and try again.",
+  "此设备暂不支持该实况照片格式。": "This device does not support this motion photo format.",
+  "无法处理实况照片。请确认文件完整，并检查访问权限和剩余空间。":
+      "Could not process the motion photo. Check the files, permissions and free space.",
+  "无法播放实况，请检查系统播放器是否支持该视频格式。":
+      "Cannot play this clip. Check that your system player supports this video format.",
+  "文件 → 浏览 → 我的 iPhone → EasyLink": "Files → Browse → On My iPhone → EasyLink",
+  "接收文件夹": "your receiving folder",
+  "实况照片已添加到「照片」。": "Live Photo added to Photos.",
+  "用系统播放器播放实况": "Play in system player",
+  "添加到「照片」": "Add to Photos",
+  "导出格式": "Export format",
+  "导出照片和 MOV 两个配对文件。原件保持不变。":
+      "Save a photo and its paired MOV. The originals stay unchanged.",
+  "导出为单个动态照片文件。原件保持不变。":
+      "Save a single motion photo. The originals stay unchanged.",
+  "导出副本": "Export a copy",
+  "此设备无法播放这段实况视频。仍可尝试导出副本。":
+      "This device cannot play the clip. You can still try exporting a copy.",
+  "正在准备预览": "Preparing preview",
+  "播放实况": "Play motion",
   "查看详情": "View details",
   "原文件不可用": "Original file unavailable",
   "重新发送": "Send again",
