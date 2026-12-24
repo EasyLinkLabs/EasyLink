@@ -1,5 +1,9 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "文件总大小超过 {0} MiB。请选择更小的照片和视频，或直接发送原件。":
+      "Combined file size exceeds {0} MiB. Choose smaller files or send the originals directly.",
+  "实验性格式。请在目标设备上确认能否播放。":
+      "Experimental format. Check playback on the receiving device.",
   "每张实况照片包含两个文件。请分批选择，每次最多 512 个文件。":
       "Each Live Photo uses two files. Select up to 512 files per batch.",
   "三星": "Samsung",

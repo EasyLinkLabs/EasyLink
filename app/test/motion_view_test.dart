@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:easylink/main.dart';
 import 'package:easylink/motion_photos.dart';
 import 'package:easylink/motion_view.dart';
@@ -10,11 +12,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 Future<void> tap(WidgetTester tester, String label) async {
   await tester.ensureVisible(find.text(label).last);
+  await tester.pumpAndSettle();
   await tester.tap(find.text(label).last);
   await tester.pumpAndSettle();
 }
 
 void main() {
+  test('input size limits suggest sending the originals', () {
+    expect(
+      motionError(const FileSystemException('Motion Photo input size limit')),
+      contains('64 MiB'),
+    );
+  });
   testWidgets(
     'two ordinary files offer manual pairing without a Live badge or queue changes',
     (tester) async {
@@ -139,6 +148,8 @@ void main() {
       ]) {
         expect(find.text(label), findsWidgets);
       }
+      await tap(tester, 'OPPO');
+      expect(find.textContaining('实验性格式'), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );

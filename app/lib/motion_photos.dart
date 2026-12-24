@@ -45,11 +45,15 @@ class MotionPhotos {
   MotionPhoto? operator [](String path) => _linked[path];
   Iterable<MotionPhoto> get photos => _linked.values.toSet();
 
-  Future<void> add(Iterable<String> paths, {bool Function()? cancelled}) async {
+  Future<void> add(
+    Iterable<String> paths, {
+    bool Function()? cancelled,
+    MotionCheck? beforeInspect,
+  }) async {
     for (final path in paths.where(motionCandidate)) {
       if (cancelled?.call() == true) return;
       if (_seen.contains(path)) continue;
-      if (check != null && !await check!(path)) continue;
+      if (beforeInspect != null && !await beforeInspect(path)) continue;
       final result = await inspect(path);
       if (cancelled?.call() == true) return;
       _seen.add(path);
@@ -227,7 +231,11 @@ class MotionPhotos {
     }
 
     final result = MotionPhotos(check: valid, inspect: inspect);
-    await result.add(candidates.keys, cancelled: cancelled);
+    await result.add(
+      candidates.keys,
+      cancelled: cancelled,
+      beforeInspect: valid,
+    );
     return result;
   }
 }

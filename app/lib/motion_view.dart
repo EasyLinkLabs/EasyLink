@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import 'history.dart';
+import 'inbox.dart' show matchesReceivedFile;
 import 'motion_bridge.dart';
 import 'motion_photos.dart';
 import 'strings.dart';
@@ -143,20 +144,27 @@ String motionError(Object error) => switch (error) {
     '相册选择需要 iOS 14 或 macOS 13 及以上版本。也可以用「文件」选择照片和视频。',
   ),
   PlatformException(code: 'unsupported') => tr('此设备暂不支持该实况照片格式。'),
+  FileSystemException(message: 'Motion Photo input size limit') =>
+    tr('文件总大小超过 {0} MiB。请选择更小的照片和视频，或直接发送原件。', [
+      defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS
+          ? 64
+          : 192,
+    ]),
   FileSystemException(message: '') => tr('原文件不可用'),
   _ => tr('无法处理实况照片。请确认文件完整，并检查访问权限和剩余空间。'),
 };
 
-Map<String, String> get _formats => {
+const _formats = {
   'apple': 'Apple Live Photo',
   'google': 'Google Pixel',
-  'samsung': tr('三星'),
-  'xiaomi': tr('小米'),
+  'samsung': '三星',
+  'xiaomi': '小米',
   'vivo': 'vivo',
-  'huawei': tr('华为'),
-  'honor': tr('荣耀'),
+  'huawei': '华为',
+  'honor': '荣耀',
   'oppo': 'OPPO',
-  'oneplus': tr('一加'),
+  'oneplus': '一加',
 };
 
 class _MotionDialog extends StatefulWidget {
@@ -185,7 +193,7 @@ class _MotionDialogState extends State<_MotionDialog> {
   );
   late String _format = photo.video == null && targets.contains('apple')
       ? 'apple'
-      : MotionBridge.targets.first;
+      : targets.first;
 
   Future<void> _run(Future<String?> Function() action) async {
     if (_busy) return;
@@ -212,6 +220,8 @@ class _MotionDialogState extends State<_MotionDialog> {
     try {
       if (mounted &&
           const {'.mp4', '.mov'}.contains(p.extension(clip).toLowerCase()) &&
+          await matchesReceivedFile(clip) &&
+          mounted &&
           await launchUrl(
             Uri.file(clip),
             mode: LaunchMode.externalApplication,
@@ -325,7 +335,7 @@ class _MotionDialogState extends State<_MotionDialog> {
                   for (final target in targets)
                     DropdownMenuItem(
                       value: target,
-                      child: Text(_formats[target] ?? target),
+                      child: Text(tr(_formats[target] ?? target)),
                     ),
                 ],
                 onChanged: _busy
@@ -336,6 +346,21 @@ class _MotionDialogState extends State<_MotionDialog> {
                       }),
               ),
               const SizedBox(height: 10),
+              if (const {
+                'oppo',
+                'oneplus',
+                'huawei',
+                'honor',
+              }.contains(_format))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    tr('实验性格式。请在目标设备上确认能否播放。'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: c.primary,
+                    ),
+                  ),
+                ),
               Text(
                 _format == 'apple'
                     ? tr('导出照片和 MOV 两个配对文件。原件保持不变。')
@@ -399,6 +424,7 @@ class _MotionPlayerState extends State<_MotionPlayer> {
   VideoPlayerController? _player;
   String? _clip;
   bool _failed = false;
+  String? _issue;
 
   @override
   void initState() {
@@ -420,7 +446,28 @@ class _MotionPlayerState extends State<_MotionPlayer> {
         setState(() {});
         await player.play();
       }
-    } catch (_) {
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _failed = true;
+          if (error is FileSystemException &&
+              error.message == 'Motion Photo input size limit') {
+            _issue = motionError(error);
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> _toggle() async {
+    final player = _player!;
+    try {
+      if (player.value.isPlaying) {
+        await player.pause();
+      } else {
+        await player.play();
+      }
+    } on Exception {
       if (mounted) setState(() => _failed = true);
     }
   }
@@ -444,7 +491,7 @@ class _MotionPlayerState extends State<_MotionPlayer> {
   @override
   Widget build(BuildContext context) {
     final player = _player;
-    Widget error() => Text(tr('此设备无法播放这段实况视频。仍可尝试导出副本。'));
+    Widget error() => Text(_issue ?? tr('此设备无法播放这段实况视频。仍可尝试导出副本。'));
     if (_failed) return error();
     if (player == null || !player.value.isInitialized) {
       return LinearProgressIndicator(semanticsLabel: tr('正在准备预览'));
@@ -479,7 +526,7 @@ class _MotionPlayerState extends State<_MotionPlayer> {
                   icon: Icon(
                     value.isPlaying ? Icons.pause : Icons.play_arrow_rounded,
                   ),
-                  onPressed: value.isPlaying ? player.pause : player.play,
+                  onPressed: _toggle,
                 ),
                 Expanded(
                   child: VideoProgressIndicator(

@@ -385,8 +385,17 @@ class MainActivity : FlutterActivity() {
                 }
                 val suffix = java.util.UUID.randomUUID().toString().take(8)
                 val names = files.map { source ->
-                    val label = File("${source.nameWithoutExtension}-$suffix.${source.extension}")
-                    val dest = makeDestination(label, tree)
+                    val name = if (files.size == 1) {
+                        source.nameWithoutExtension.removeSuffix("_MP") + "-${suffix}_MP"
+                    } else "${source.nameWithoutExtension}-$suffix"
+                    val label = File("$name.${source.extension}")
+                    val mime = when (source.extension.lowercase()) {
+                        "heic" -> "image/heic"
+                        "avif" -> "image/avif"
+                        "mov" -> "video/quicktime"
+                        else -> "image/jpeg"
+                    }
+                    val dest = makeDestination(label, tree, mime)
                     created.add(dest)
                     source.inputStream().use { input ->
                         requireNotNull(contentResolver.openOutputStream(dest)).use { out ->
@@ -417,16 +426,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun makeDestination(source: File, target: String?): Uri {
+    private fun makeDestination(source: File, target: String?, mime: String = receivedMime(source)): Uri {
         if (target != null) {
             val tree = Uri.parse(target)
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            return requireNotNull(DocumentsContract.createDocument(contentResolver, parent, receivedMime(source), source.name))
+            return requireNotNull(DocumentsContract.createDocument(contentResolver, parent, mime, source.name))
         }
         require(android.os.Build.VERSION.SDK_INT >= 29)
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, source.name)
-            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, receivedMime(source))
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
             put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
             put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
         }

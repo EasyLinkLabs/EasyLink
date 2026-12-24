@@ -168,7 +168,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   final _files = <String, ({XFile file, int bytes})>{};
 
   final _share = SharedFiles();
-  final _motion = MotionPhotos();
+  late final _motion = MotionPhotos(check: _selectedSource);
   int _motionRevision = 0;
   final _bookmarks = <String, Uint8List>{};
   late final _profile = widget.profile ?? DeviceProfile();
@@ -517,6 +517,18 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         _transfer.peers.isEmpty) {
       _search();
     }
+  }
+
+  Future<bool> _selectedSource(String path) async {
+    final item = _files[path];
+    if (item == null) return false;
+    // Native code validates and owns the Android content descriptor.
+    if (item.file is DescriptorSelection) return true;
+    return matchesReceivedFile(
+      path,
+      expectedName: item.file.name,
+      expectedSize: item.bytes,
+    );
   }
 
   // Discovery must never delay sending or change a batch already under review.
@@ -1265,7 +1277,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         if (_packing) Text(tr("正在打包文件夹…")),
         const SizedBox(height: 14),
         _wrapDrop(_sources()),
-        if (Platform.isIOS || Platform.isMacOS)
+        if (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS)
           Align(
             child: TextButton.icon(
               onPressed: _locked ? null : _pickLivePhotos,

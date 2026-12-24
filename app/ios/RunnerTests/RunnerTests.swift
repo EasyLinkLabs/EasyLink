@@ -1,4 +1,9 @@
+import AVFoundation
+import CoreVideo
+import Darwin
 import Foundation
+import Photos
+import UIKit
 import XCTest
 @testable import Runner
 
@@ -21,6 +26,144 @@ final class RunnerTests: XCTestCase {
   override func tearDownWithError() throws {
     if let root = root, fm.fileExists(atPath: root.path) { try fm.removeItem(at: root) }
   }
+
+  #if targetEnvironment(simulator)
+  // Exercise the signed app's actual Rust ABI and Apple's local-file loader.
+  // PHLivePhoto.request validates the two resources without a library import.
+  func testMotionExportLoadsAsLivePhoto() throws {
+    let still = root.appendingPathComponent("capture.jpg")
+    let movie = root.appendingPathComponent("capture.mov")
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480), format: format)
+    let jpeg = image.jpegData(withCompressionQuality: 0.95) { frame in
+      Self.drawFrame(45, in: frame.cgContext)
+    }
+    try jpeg.write(to: still)
+    try makeSampleMovie(at: movie)
+    let originalMovie = try Data(contentsOf: movie)
+    let resources = try exportLivePhoto(still: still, movie: movie)
+    XCTAssertEqual(try Data(contentsOf: still), jpeg)
+    XCTAssertEqual(try Data(contentsOf: movie), originalMovie)
+    let loaded = expectation(description: "PhotoKit recognized both exported Live Photo resources")
+    let request = PHLivePhoto.request(withResourceFileURLs: resources, placeholderImage: nil,
+                                      targetSize: CGSize(width: 640, height: 480),
+                                      contentMode: .aspectFit) { photo, info in
+      guard (info[PHLivePhotoInfoIsDegradedKey] as? NSNumber)?.boolValue != true else { return }
+      defer { loaded.fulfill() }
+      if let error = info[PHLivePhotoInfoErrorKey] as? NSError {
+        XCTFail("PhotoKit rejected the Rust output: \(error)")
+        return
+      }
+      guard let photo else { XCTFail("Missing full Live Photo"); return }
+      let parts = PHAssetResource.assetResources(for: photo)
+      XCTAssertTrue(parts.contains { $0.type == .photo })
+      XCTAssertTrue(parts.contains { $0.type == .pairedVideo })
+    }
+    defer { PHLivePhoto.cancelRequest(withRequestID: request) }
+    wait(for: [loaded], timeout: 30)
+  }
+
+  private static func drawFrame(_ index: Int, in context: CGContext) {
+    context.setFillColor(red: 0.12, green: 0.25, blue: 0.48, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
+    context.setFillColor(red: 0.96, green: 0.69, blue: 0.16, alpha: 1)
+    context.fillEllipse(in: CGRect(x: CGFloat(55 + 5 * index), y: 200, width: 80, height: 80))
+  }
+
+  private func makeSampleMovie(at url: URL) throws {
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+    let settings: [String: Any] = [
+      AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 480
+    ]
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+    let attributes: [String: Any] = [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 480
+    ]
+    let adapter = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
+                                                      sourcePixelBufferAttributes: attributes)
+    guard writer.canApply(outputSettings: settings, forMediaType: .video), writer.canAdd(input) else {
+      throw XCTSkip("H.264 encoding unavailable on this simulator")
+    }
+    func encodingFailure() -> Error {
+      if let error = writer.error as? AVError,
+         error.code == .encoderNotFound || error.code == .encoderTemporarilyUnavailable {
+        return XCTSkip("Simulator H.264 encoder unavailable: \(error)")
+      }
+      return writer.error ?? CocoaError(.fileWriteUnknown)
+    }
+    writer.add(input)
+    guard writer.startWriting() else { throw encodingFailure() }
+    defer { if writer.status == .writing { writer.cancelWriting() } }
+    writer.startSession(atSourceTime: .zero)
+    guard let pool = adapter.pixelBufferPool else { throw encodingFailure() }
+    let limit = Date().addingTimeInterval(20)
+    for index in 0..<90 {
+      while !input.isReadyForMoreMediaData {
+        guard writer.status == .writing, Date() < limit else { throw encodingFailure() }
+        Thread.sleep(forTimeInterval: 0.005)
+      }
+      var raw: CVPixelBuffer?
+      let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &raw)
+      guard status == kCVReturnSuccess, let buffer = raw else { throw encodingFailure() }
+      do {
+        guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw encodingFailure() }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+        let ctx = try XCTUnwrap(CGContext(data: CVPixelBufferGetBaseAddress(buffer),
+          width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: flags))
+        Self.drawFrame(index, in: ctx)
+      }
+      guard adapter.append(buffer, withPresentationTime: CMTime(value: Int64(index), timescale: 30))
+      else { throw encodingFailure() }
+    }
+    input.markAsFinished()
+    let finished = expectation(description: "AVAssetWriter finalized the test movie")
+    writer.finishWriting { finished.fulfill() }
+    wait(for: [finished], timeout: 20)
+    guard writer.status == .completed else { throw encodingFailure() }
+  }
+
+  private func exportLivePhoto(still: URL, movie: URL) throws -> [URL] {
+    typealias Start = @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer?
+    typealias Poll = @convention(c) (UnsafeMutableRawPointer) -> UnsafeMutablePointer<CChar>?
+    typealias Free = @convention(c) (UnsafeMutablePointer<CChar>) -> Void
+    typealias Close = @convention(c) (UnsafeMutableRawPointer) -> Void
+    let process = try XCTUnwrap(dlopen(nil, RTLD_NOW))
+    defer { dlclose(process) }
+    let start = unsafeBitCast(try XCTUnwrap(dlsym(process, "el_start_v1")), to: Start.self)
+    let poll = unsafeBitCast(try XCTUnwrap(dlsym(process, "el_poll")), to: Poll.self)
+    let release = unsafeBitCast(try XCTUnwrap(dlsym(process, "el_free")), to: Free.self)
+    let close = unsafeBitCast(try XCTUnwrap(dlsym(process, "el_close")), to: Close.self)
+    let payload = try JSONSerialization.data(withJSONObject: [
+      "action": "motion", "operation": "export", "target": "apple",
+      "path": still.path, "video": movie.path, "directory": cache.path
+    ])
+    let request = String(decoding: payload, as: UTF8.self)
+    let job = try XCTUnwrap(request.withCString { start($0) })
+    defer { close(job) }
+    let deadline = Date().addingTimeInterval(15)
+    while Date() < deadline {
+      guard let raw = poll(job) else { Thread.sleep(forTimeInterval: 0.01); continue }
+      defer { release(raw) }
+      let data = Data(bytes: raw, count: strlen(raw))
+      let event = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+      guard event["type"] as? String == "motion", let paths = event["paths"] as? [String],
+            paths.count == 2 else {
+        XCTFail("Expected a motion export event, received \(event)")
+        throw CocoaError(.fileReadCorruptFile)
+      }
+      let urls = paths.map { URL(fileURLWithPath: $0) }
+      XCTAssertEqual(urls.map { $0.pathExtension }, ["jpg", "mov"])
+      XCTAssertTrue(urls.allSatisfy { $0.deletingLastPathComponent().path == cache.path })
+      return urls
+    }
+    throw CocoaError(.fileReadUnknown)
+  }
+  #endif
 
   func testInboxSnapshotSurvivesOriginalBeingChanged() throws {
     let name = "报告 (1).pdf"
