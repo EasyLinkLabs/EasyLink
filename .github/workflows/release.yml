@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.11.15 ]]; then
+          if [[ "$APP_VERSION" == 0.12.6 ]]; then
+            changes="**本轮更新**　新增实况照片原件互传、应用内预览和批量转换，安卓可保存到系统相册。默认保留原件，可在「设置 → 实况照片」开启智能适配。大文件采用流式读写，取消原有的文件大小上限。实况播放效果取决于设备和相册支持。"
+            news="Send original Motion Photos, preview clips in EasyLink and convert photos in batches. On Android, save copies to the system gallery. Originals are sent by default. Turn on Smart adaptation in Settings to match the receiving device. Streaming removes the previous file size limits. Playback depends on device and gallery support."
+          elif [[ "$APP_VERSION" == 0.11.15 ]]; then
             changes="**本轮更新**　重新设计传输历史，统一文件操作菜单，单文件详情改为弹窗。支持批量删除记录和清理失效的接收记录，保留原文件。"
             news="Redesigned transfer history with consistent menus and a single-file details dialog. Select multiple entries or clear missing received files from history without deleting original files."
           elif [[ "$APP_VERSION" == 0.11.14 ]]; then
