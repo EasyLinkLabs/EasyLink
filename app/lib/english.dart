@@ -1,7 +1,42 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
-  "文件总大小超过 {0} MiB。请选择更小的照片和视频，或直接发送原件。":
-      "Combined file size exceeds {0} MiB. Choose smaller files or send the originals directly.",
+  "直接保存到相册需要 Android 10 或更高版本。请在接收页选择 Pictures 文件夹，再导出副本。":
+      "Saving to the gallery requires Android 10 or later. Choose Pictures on the Receive page, then export a copy.",
+  "系统相册": "the system gallery",
+  "请取消选择 AVIF 照片，或改用安卓格式。": "Deselect AVIF photos or choose an Android format.",
+  "保存到系统相册": "Save to gallery",
+  "能否播放实况取决于相册对所选格式的支持。":
+      "Motion playback depends on whether the gallery supports the selected format.",
+  "批量转换": "Batch convert",
+  "正在转换第 {0} 张，共 {1} 张": "Converting photo {0} of {1}",
+  "完成当前照片后停止。": "Stopping after this photo.",
+  "已保存 {0} 张，失败 {1} 张，未处理 {2} 张。": "{0} saved, {1} failed, {2} unprocessed.",
+  "取消后续转换": "Cancel remaining conversions",
+  "查看未完成项": "Review unfinished photos",
+  "Windows 无法播放此视频。请检查系统是否支持该视频编码，或导出副本。":
+      "Windows cannot play this clip. Check support for the video codec or export a copy.",
+  "始终保留原件": "Always keep originals",
+  "智能适配": "Smart adaptation",
+  "每次询问": "Ask every time",
+  "指定目标格式": "Choose a target format",
+  "按原格式发送，不转换。": "Send the original files without converting them.",
+  "按接收设备支持的格式发送。无法确定时保留原件。":
+      "Use the receiving device’s preferred format. Keep originals if the format is unknown.",
+  "每次发送前选择原件或转换格式。":
+      "Choose originals or a conversion format before each transfer.",
+  "选择一种格式发送副本，原件保持不变。":
+      "Send copies in one format and keep your originals unchanged.",
+  "本次发送的实况照片格式": "Motion photo format for this transfer",
+  "保留原件": "Keep originals",
+  "接收设备推荐": "Recommended by the receiving device",
+  "正在准备实况照片…": "Preparing motion photos…",
+  "将发送 {0} 张 {1} 格式的副本，原件保持不变。":
+      "Sending in {1} format ({0} converted). Originals stay unchanged.",
+  "有 {0} 张无法转换，将发送原件。请核对文件列表。":
+      "Conversion failed for {0}. Review the originals below.",
+  "原件已符合 {0} 格式。": "The originals already match the {0} format.",
+  "未获知接收设备支持的格式，将发送原件。":
+      "The receiving device’s preferred format is unknown. Sending originals.",
   "实验性格式。请在目标设备上确认能否播放。":
       "Experimental format. Check playback on the receiving device.",
   "每张实况照片包含两个文件。请分批选择，每次最多 512 个文件。":
@@ -29,12 +64,9 @@ const englishMessages = <String, String>{
   "此设备暂不支持该实况照片格式。": "This device does not support this motion photo format.",
   "无法处理实况照片。请确认文件完整，并检查访问权限和剩余空间。":
       "Could not process the motion photo. Check the files, permissions and free space.",
-  "无法播放实况，请检查系统播放器是否支持该视频格式。":
-      "Cannot play this clip. Check that your system player supports this video format.",
   "文件 → 浏览 → 我的 iPhone → EasyLink": "Files → Browse → On My iPhone → EasyLink",
   "接收文件夹": "your receiving folder",
   "实况照片已添加到「照片」。": "Live Photo added to Photos.",
-  "用系统播放器播放实况": "Play in system player",
   "添加到「照片」": "Add to Photos",
   "导出格式": "Export format",
   "导出照片和 MOV 两个配对文件。原件保持不变。":

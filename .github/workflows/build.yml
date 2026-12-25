@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CORE_REV: e1f2ba08d5ce929cd609f8cc679bfd1da85b036f
+  CORE_REV: 7488ad3ea0ed858b7d223e2a1f0827d680a89825
   DRIVERS_REV: 4125f95e092eb3dfffc87d1dbe58a9b7916ec4c9
   FLUTTER_VERSION: 3.41.9
   NDK_VERSION: 28.2.13676358
@@ -172,7 +172,7 @@ jobs:
           $crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$crt) { throw 'Missing Visual C++ app-local runtime' }
           Copy-Item "$($crt.FullName)/*.dll" $bundle
-          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
+          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','video_player_win_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
             if (!(Test-Path "$bundle/$item" -PathType Leaf)) { throw "Missing $item" }
           }
           # The distributed bridge uses WASAPI only. Never package a kernel
@@ -199,7 +199,7 @@ jobs:
           $test = Join-Path $env:RUNNER_TEMP 'EasyLinkInstallTest'
           $process = Start-Process -Wait -PassThru -FilePath 'dist/EasyLink-Setup-x64.exe' -ArgumentList "/VERYSILENT /NORESTART /DIR=`"$test`""
           if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
-          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so') {
+          foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','video_player_win_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so') {
             if (!(Test-Path "$test/$item" -PathType Leaf)) { throw "Missing installed $item" }
           }
           ./tool/test_camera_installer.ps1 -AppDir $test

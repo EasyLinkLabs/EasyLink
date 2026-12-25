@@ -186,7 +186,7 @@ void main() {
           .map((ip) => ip.address)
           .firstWhere(isLanAddress);
       final core = NativeCore.forTesting(DynamicLibrary.open(path));
-      final rx = Transfer(core: core);
+      final rx = Transfer(core: core, localTarget: () async => 'apple');
       addTearDown(rx.dispose);
       await rx.listen();
       final watch = Stopwatch()..start();
@@ -209,6 +209,7 @@ void main() {
         issued,
       ).verify(core: core, cancelled: () => false);
       expect(result!.peer.fingerprint, rx.fingerprint);
+      expect(result.peer.motionTarget, 'apple');
       expect(rx.offer, isNull);
       await expectLater(
         ReceiveCode.parse(

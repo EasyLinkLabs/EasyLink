@@ -25,7 +25,7 @@ class MotionInfo {
 }
 
 /// All decoding runs on the local core worker. Jobs exchange only metadata
-/// with Flutter. Never replace a transfer path with a converted copy.
+/// with Flutter. Derivatives are tracked separately from originals.
 abstract final class MotionBridge {
   static const targets = <String>[
     'google',
@@ -42,6 +42,52 @@ abstract final class MotionBridge {
   static const _files = MethodChannel('io.easylinklabs.easylink/files');
   static final _previews = <String, Directory>{};
   static Future<void> _tail = Future.value();
+
+  // Only format names are exchanged. Never transmit Android Build fields.
+  static Future<String?> localTarget() async {
+    if (Platform.isIOS || Platform.isMacOS) return 'apple';
+    if (!Platform.isAndroid) return null;
+    try {
+      final value = await _files.invokeMethod<String>('motionTarget');
+      return targets.contains(value) && value != 'apple' ? value : null;
+    } on Exception {
+      return null;
+    }
+  }
+
+  static Future<String?> peerTarget(String endpoint, String fingerprint) async {
+    NativeJob? job;
+    try {
+      final core = NativeCore.load();
+      if (core == null) return null;
+      job = core.start({
+        'action': 'verify',
+        'endpoint': endpoint,
+        'fingerprint': fingerprint.toUpperCase(),
+      });
+      final watch = Stopwatch()..start();
+      while (watch.elapsed < const Duration(seconds: 8)) {
+        final event = job.poll();
+        if (event != null) {
+          final value = event['motionTarget'];
+          if (event['type'] != 'peer' ||
+              event['endpoint'] != endpoint ||
+              event['fingerprint'] != fingerprint.toUpperCase() ||
+              value is! String ||
+              !targets.contains(value)) {
+            return null;
+          }
+          return value;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    } on Exception {
+      // Old peers and unavailable endpoints retain the original format.
+    } finally {
+      job?.close();
+    }
+    return null;
+  }
 
   static Future<T> _serial<T>(Future<T> Function() work) {
     final result = _tail.then((_) => work());
@@ -89,8 +135,9 @@ abstract final class MotionBridge {
         'target': ?target,
         'directory': ?directory,
       });
-      final watch = Stopwatch()..start();
-      while (watch.elapsed.inMinutes < 2) {
+      // Keep descriptors and temporary storage alive until the worker ends.
+      // A healthy multi-GB export can take minutes on external storage.
+      while (true) {
         final event = job.poll();
         if (event != null) {
           if (event['type'] == 'motion') return event;
@@ -100,7 +147,6 @@ abstract final class MotionBridge {
         }
         await Future<void>.delayed(const Duration(milliseconds: 12));
       }
-      throw TimeoutException('Motion Photo');
     } finally {
       job?.close();
       for (final path in leases) {
@@ -143,6 +189,7 @@ abstract final class MotionBridge {
   }
 
   static Future<String> preview(String path, {String? video}) async {
+    if (NativeCore.load() == null) throw UnsupportedError('Motion Photo');
     final work = await _work();
     try {
       final result = await _run(
@@ -152,6 +199,10 @@ abstract final class MotionBridge {
         directory: work.path,
       );
       final file = (result['paths'] as List).single as String;
+      if (!p.equals(p.dirname(file), work.path) ||
+          !const {'.mp4', '.mov'}.contains(p.extension(file).toLowerCase())) {
+        throw const FileSystemException();
+      }
       _previews[file] = work;
       return file;
     } catch (_) {
@@ -162,10 +213,10 @@ abstract final class MotionBridge {
 
   static Future<void> release(String temporaryPath) async {
     final work = _previews.remove(temporaryPath);
-    if (work != null && !Platform.isWindows) await _remove(work);
+    if (work != null) await _remove(work);
   }
 
-  /// External Windows players can hold a preview after the UI returns.
+  /// Reclaim abandoned conversion jobs after a crash or forced shutdown.
   static Future<void> cleanup() async {
     try {
       final cutoff = DateTime.now().subtract(const Duration(hours: 24));
@@ -207,6 +258,69 @@ abstract final class MotionBridge {
       directory: directory,
     );
     return List<String>.from(result['paths'] as List);
+  }
+
+  static final _staged = <String, Directory>{};
+
+  /// Only paths issued by this method are eligible for release. A two-file
+  /// pair may have a single pending retry after its other half was delivered.
+  static Future<List<String>> stage(
+    String path, {
+    String? video,
+    required String target,
+  }) async {
+    final work = await _work();
+    try {
+      final paths = await _convert(path, video, target, work.path);
+      if (paths.length != (target == 'apple' ? 2 : 1) ||
+          paths.any((file) => !p.equals(p.dirname(file), work.path))) {
+        throw const FileSystemException();
+      }
+      for (final file in paths) {
+        _staged[file] = work;
+      }
+      return paths;
+    } catch (_) {
+      await _remove(work);
+      rethrow;
+    }
+  }
+
+  static Future<void> releaseStaged(Iterable<String> paths) async {
+    final expired = paths.toSet();
+    for (final path in expired) {
+      final folder = _staged.remove(path);
+      if (folder == null) continue;
+      if (_staged.containsValue(folder)) {
+        try {
+          await File(path).delete();
+        } on FileSystemException {
+          // The directory is reclaimed on final release or startup.
+        }
+      } else {
+        await _remove(folder);
+      }
+    }
+  }
+
+  static Future<String> saveToGallery(
+    String path, {
+    String? video,
+    required String target,
+  }) async {
+    if (target == 'apple') throw ArgumentError.value(target);
+    final work = await _work();
+    try {
+      final paths = await _convert(path, video, target, work.path);
+      final names = await _files.invokeListMethod<String>('motionPublish', {
+        'paths': [paths.single],
+        'gallery': true,
+      });
+      if (names == null || names.length != 1) throw const FileSystemException();
+      return names.single;
+    } finally {
+      await _remove(work);
+    }
   }
 
   static Future<List<String>> export(

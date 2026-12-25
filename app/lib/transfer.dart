@@ -12,6 +12,8 @@ import 'strings.dart';
 import 'apple_discovery.dart';
 import 'history.dart';
 import 'inbox.dart';
+import 'motion_bridge.dart';
+import 'motion_send.dart' as motion;
 import 'temporary_files.dart';
 import 'native_job.dart';
 
@@ -30,6 +32,7 @@ class Peer {
       fingerprint = e['fingerprint'] as String,
       icon = _deviceIcon(e),
       streaming = e['streaming'] == true,
+      motionTarget = motion.motionTarget(e['motionTarget']),
       mobile = e['mobile'] == true;
 
   final String alias;
@@ -37,6 +40,7 @@ class Peer {
   final String fingerprint;
   final String icon;
   final bool streaming;
+  final String? motionTarget;
   final bool mobile;
 }
 
@@ -251,18 +255,22 @@ class Transfer extends ChangeNotifier {
     NativeCore? core,
     AppleDiscovery? discovery,
     Future<String?> Function()? chooseDirectory,
+    Future<String?> Function() localTarget = MotionBridge.localTarget,
     String? deviceName,
     this.icon,
     this.identity,
     this.history,
   }) : _core = core ?? NativeCore.load(),
        _discovery = discovery ?? AppleDiscovery.current,
+       _localTarget = localTarget,
        alias =
            deviceName ?? tr('易连 {0}', [1000 + Random.secure().nextInt(9000)]),
        _chooseDirectory = chooseDirectory ?? _selectDirectory;
 
   final NativeCore? _core;
   final AppleDiscovery? _discovery;
+  final Future<String?> Function() _localTarget;
+  int _generation = 0;
   Timer? _bonjourDeadline;
   final Future<String?> Function() _chooseDirectory;
   String alias;
@@ -364,14 +372,24 @@ class Transfer extends ChangeNotifier {
   Future<void> listen() => _begin(_Mode.listen, tr('正在开启接收…'));
   Future<void> scan() => _begin(_Mode.scan, tr('正在查找附近的设备…'));
   Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) async {
-    if (_disposed || !available || _mode != null || files.isEmpty) return;
+    void discard() => unawaited(
+      motion.StagedMotionFile.release(
+        files,
+        keep: _batch?.files ?? retryBatch?.outstanding ?? const [],
+      ),
+    );
+    if (_disposed || !available || _mode != null || files.isEmpty) {
+      return discard();
+    }
     lastSentTo = null;
     if (files.length > 512) {
+      discard();
       status = tr('一次最多发送 512 个文件，请分批选择。');
       notifyListeners();
       return;
     }
     if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
+      discard();
       status = tr('收件码已过期，请重新扫码。');
       notifyListeners();
       return;
@@ -380,7 +398,7 @@ class Transfer extends ChangeNotifier {
       ..reset()
       ..start();
     _batch = SendBatch(peer, files, expiresAt);
-    retryBatch = null;
+    _discardRetry(keep: files);
     await _begin(_Mode.send, tr('正在检查文件…'), {
       'endpoint': peer.endpoint,
       if (peer.streaming) 'streaming': true,
@@ -389,9 +407,17 @@ class Transfer extends ChangeNotifier {
     });
   }
 
+  void _discardRetry({List<XFile> keep = const []}) {
+    final old = retryBatch;
+    retryBatch = null;
+    if (old != null) {
+      unawaited(motion.StagedMotionFile.release(old.outstanding, keep: keep));
+    }
+  }
+
   void selectionChanged() {
     lastSentTo = null;
-    retryBatch = null;
+    _discardRetry();
     if (_mode == null) status = null;
   }
 
@@ -415,6 +441,7 @@ class Transfer extends ChangeNotifier {
   ]) async {
     if (_disposed || !available || _mode != null) return;
     _mode = mode;
+    final generation = ++_generation;
     record(
       scanning
           ? Signal.discovery
@@ -439,9 +466,19 @@ class Transfer extends ChangeNotifier {
     }
     status = message;
     try {
+      String? target;
+      if (receiving) {
+        try {
+          target = motion.motionTarget(await _localTarget());
+        } catch (_) {
+          // Missing platform support must never prevent normal file transfers.
+        }
+        if (_disposed || _mode != mode || _generation != generation) return;
+      }
       if (scanning) unawaited(_setMulticast(true));
       _job = _core!.start({
         'action': mode.name,
+        'motionTarget': ?target,
         'alias': alias,
         if (!scanning) ...{'icon': ?icon, 'identity': ?identity},
         ...data,
@@ -537,18 +574,32 @@ class Transfer extends ChangeNotifier {
     _record(
       incoming: false,
       peer: batch.peer.alias,
-      source: Platform.isWindows && batch.files.length == 1
+      source:
+          Platform.isWindows &&
+              batch.files.length == 1 &&
+              batch.files.single is! motion.StagedMotionFile
           ? batch.files.single.path
           : null,
       total: batch.files.length,
       confirmed: [
         for (final (index, file) in batch.files.indexed)
           if (batch._confirmed.contains(index))
-            HistoryFile(name: file.name, size: _fileSizes[index]),
+            HistoryFile(
+              name: file.name,
+              size:
+                  _fileSizes[index] ??
+                  (file is motion.StagedMotionFile ? file.bytes : null),
+            ),
       ],
       fallback: fallback,
     );
     _fileSizes.clear();
+    unawaited(
+      motion.StagedMotionFile.release(
+        batch.files,
+        keep: retryBatch?.outstanding ?? const [],
+      ),
+    );
   }
 
   void _endReceive(HistoryResult fallback) {
@@ -984,6 +1035,7 @@ class Transfer extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _close();
+    _discardRetry();
     super.dispose();
   }
 }

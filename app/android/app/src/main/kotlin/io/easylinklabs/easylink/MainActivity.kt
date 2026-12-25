@@ -147,9 +147,11 @@ class MainActivity : FlutterActivity() {
                     "prepareDownloads" -> prepareDownloads(call.arguments as? List<*> ?: emptyList<Any>(), reply)
                     "finishDownload" -> finishDownload(call.argument<String>("id") ?: "", call.argument<Boolean>("publish") == true, reply)
                     "copyToFolder" -> copyToFolder(call.arguments as? Map<*, *>, reply)
+                    "motionTarget" -> reply.success(motionTarget(android.os.Build.BRAND, android.os.Build.MANUFACTURER))
                     "motionSource" -> motionSource(call.arguments as? Map<*, *>, reply)
                     "motionRelease" -> motionRelease(call.argument<String>("path"), reply)
-                    "motionPublish" -> motionPublish(call.argument<List<*>>("paths") ?: emptyList<Any>(), reply)
+                    "motionPublish" -> motionPublish(call.argument<List<*>>("paths") ?: emptyList<Any>(),
+                        call.argument<Boolean>("gallery") == true, reply)
                     "historyInfo" -> historyInfo(call.arguments as? Map<*, *>, reply)
                     "receivedAction" -> receivedAction(call.arguments as? Map<*, *>, reply)
                     "share" -> shareFile(call.arguments as? String, reply)
@@ -366,8 +368,13 @@ class MainActivity : FlutterActivity() {
 
     // Publish new, explicitly requested derivatives only. All destination
     // URIs are freshly created, so failure cannot overwrite the original.
-    private fun motionPublish(paths: List<*>, reply: MethodChannel.Result) {
-        val tree = folderPrefs.getString("uri", null)
+    private fun motionPublish(paths: List<*>, gallery: Boolean, reply: MethodChannel.Result) {
+        // An explicit gallery save always targets Images. It must never
+        // silently fall back to Downloads or the transfer folder.
+        if (gallery && android.os.Build.VERSION.SDK_INT < 29) {
+            return reply.error("unavailable_gallery", "Requires Android 10", null)
+        }
+        val tree = if (gallery) null else folderPrefs.getString("uri", null)
         if (tree == null && android.os.Build.VERSION.SDK_INT < 29) {
             return reply.error("destination", "Select a folder", null)
         }
@@ -383,6 +390,7 @@ class MainActivity : FlutterActivity() {
                         source.extension.lowercase() in setOf("jpg", "heic", "avif", "mov"))
                     source
                 }
+                if (gallery) require(files.single().extension.lowercase() != "mov")
                 val suffix = java.util.UUID.randomUUID().toString().take(8)
                 val names = files.map { source ->
                     val name = if (files.size == 1) {
@@ -395,7 +403,7 @@ class MainActivity : FlutterActivity() {
                         "mov" -> "video/quicktime"
                         else -> "image/jpeg"
                     }
-                    val dest = makeDestination(label, tree, mime)
+                    val dest = makeDestination(label, tree, mime, gallery)
                     created.add(dest)
                     source.inputStream().use { input ->
                         requireNotNull(contentResolver.openOutputStream(dest)).use { out ->
@@ -426,7 +434,8 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun makeDestination(source: File, target: String?, mime: String = receivedMime(source)): Uri {
+    private fun makeDestination(source: File, target: String?, mime: String = receivedMime(source),
+                                gallery: Boolean = false): Uri {
         if (target != null) {
             val tree = Uri.parse(target)
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -436,10 +445,13 @@ class MainActivity : FlutterActivity() {
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, source.name)
             put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                if (gallery) android.os.Environment.DIRECTORY_PICTURES else android.os.Environment.DIRECTORY_DOWNLOADS)
             put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        return requireNotNull(contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+        val collection = if (gallery) android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            else android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        return requireNotNull(contentResolver.insert(collection, values))
     }
 
     // The worker owns these descriptors until publication or cancellation.

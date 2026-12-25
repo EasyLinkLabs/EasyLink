@@ -1,0 +1,341 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
+
+import 'package:easylink/history.dart';
+import 'package:easylink/motion_bridge.dart';
+import 'package:easylink/motion_photos.dart';
+import 'package:easylink/motion_send.dart';
+import 'package:easylink/native_job.dart';
+import 'package:easylink/transfer.dart';
+import 'package:easylink/v2.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+class _Jobs implements NativeCore, NativeJob {
+  final requests = <Event>[];
+  final events = Queue<Event>();
+  @override
+  NativeJob start(Event request) {
+    requests.add(request);
+    return this;
+  }
+
+  @override
+  void close() {}
+  @override
+  Event? poll() => events.isEmpty ? null : events.removeFirst();
+  @override
+  bool command(Event decision) => true;
+}
+
+Peer _peer([Object? target]) => Peer.fromEvent({
+  'alias': 'Phone',
+  'endpoint': '192.168.1.2:1234',
+  'fingerprint': 'C' * 64,
+  'motionTarget': ?target,
+});
+
+const _live = MotionInfo(embedded: true, format: 'google', hdr: true);
+const _part = MotionInfo(embedded: false, format: 'apple', identifier: 'I');
+Future<MotionPhotos> _photos(
+  List<String> files, [
+  MotionInfo info = _live,
+]) async {
+  final album = MotionPhotos(inspect: (_) async => info);
+  await album.add(files);
+  return album;
+}
+
+void main() {
+  test(
+    'settings survive restart, old or invalid preferences keep originals',
+    () {
+      final prefs = Preferences();
+      expect(prefs.motion.mode, MotionSendMode.original);
+      final old = prefs.serialize().split('\n')..removeLast();
+      for (final mode in MotionSendMode.values) {
+        prefs.motion = MotionSendPreference(
+          mode,
+          target: mode == MotionSendMode.target ? 'apple' : null,
+        );
+        final restored = Preferences()
+          ..restoreMedia(prefs.serialize().split('\n'));
+        expect(restored.motion.mode, mode);
+        expect(restored.motion.target, prefs.motion.target);
+      }
+      for (final value in [
+        null,
+        'target=',
+        'target=unknown',
+        'auto',
+        'smart=apple',
+      ]) {
+        prefs.restoreMedia([...old, ?value]);
+        expect(prefs.motion.mode, MotionSendMode.original);
+      }
+    },
+  );
+
+  test('ignore malformed, unknown and absent receiver formats', () {
+    for (final target in [
+      null,
+      true,
+      15,
+      'apple ',
+      'Apple',
+      '../google',
+      'unrecognized',
+    ]) {
+      expect(_peer(target).motionTarget, isNull);
+    }
+    for (final target in MotionBridge.targets) {
+      expect(_peer(target).motionTarget, target);
+    }
+  });
+
+  testWidgets(
+    'receiver hints go to listen only and late lookups cannot reopen a stopped listener',
+    (tester) async {
+      final jobs = _Jobs();
+      final first = Completer<String?>();
+      var calls = 0;
+      final tx = Transfer(
+        core: jobs,
+        localTarget: () async => ++calls == 1 ? first.future : 'apple',
+      );
+      final pending = tx.listen();
+      tx.stop();
+      await tx.listen();
+      first.complete('vivo');
+      await pending;
+      expect(jobs.requests.single['motionTarget'], 'apple');
+      tx.stop();
+      await tx.scan();
+      expect(jobs.requests.last.containsKey('motionTarget'), isFalse);
+      tx.stop();
+      await tx.send(_peer('apple'), [XFile('x.jpg')]);
+      expect(jobs.requests.last.containsKey('motionTarget'), isFalse);
+      expect(calls, 2);
+      tx.dispose();
+    },
+  );
+
+  test('unsupported devices still listen with no target', () async {
+    final jobs = _Jobs();
+    for (final value in [null, 'bad']) {
+      final rx = Transfer(core: jobs, localTarget: () async => value);
+      await rx.listen();
+      expect(jobs.requests.last.containsKey('motionTarget'), isFalse);
+      rx.dispose();
+    }
+  });
+
+  test(
+    'matching container aliases, unselected companions and unsupported targets never stage',
+    () async {
+      var calls = 0;
+      for (final (format, target) in [
+        ('google', 'google'),
+        ('microvideo', 'xiaomi'),
+        ('oplus', 'oneplus'),
+        ('oplus', 'oppo'),
+        ('huawei', 'honor'),
+        ('google', 'bad'),
+        ('apple', 'samsung'),
+      ]) {
+        final album = format == 'apple'
+            ? await _photos(['a.jpg', 'a.mov'], _part)
+            : await _photos([
+                'a.jpg',
+              ], MotionInfo(embedded: true, format: format));
+        final original = XFile('a.jpg');
+        final plan = await MotionSendPlan.prepare(
+          [original],
+          album,
+          target,
+          cancelled: () => false,
+          stage: (path, {video, required target}) async {
+            calls++;
+            return [];
+          },
+        );
+        expect(plan!.files.single, same(original));
+      }
+      expect(calls, 0);
+    },
+  );
+
+  test(
+    'conversion failure, Apple AVIF and file-count limits keep originals visible',
+    () async {
+      final photos = await _photos(['a.jpg', 'b.avif']);
+      final files = [XFile('a.jpg'), XFile('b.avif')];
+      var calls = 0;
+      Future<MotionSendPlan?> run() => MotionSendPlan.prepare(
+        files,
+        photos,
+        'apple',
+        cancelled: () => false,
+        stage: (path, {video, required target}) async {
+          calls++;
+          throw const FileSystemException();
+        },
+      );
+      final plan = (await run())!;
+      expect(plan.files, files);
+      expect(plan.failed, 2);
+      expect(calls, 1);
+      files.addAll(List.generate(510, (i) => XFile('$i.txt')));
+      final full = (await run())!;
+      expect(full.files, files);
+      expect(calls, 1);
+    },
+  );
+
+  test(
+    'a private copy replaces both members in place, cancelled work frees only copies',
+    () async {
+      final folder = await Directory.systemTemp.createTemp(
+        'motion-stage-test-',
+      );
+      addTearDown(() => folder.delete(recursive: true));
+      final path = p.join(folder.path, 'converted.jpg');
+      final album = await _photos(['still.jpg', 'clip.mov'], _part);
+      final files = [
+        'before',
+        'clip.mov',
+        'between',
+        'still.jpg',
+        'after',
+      ].map(XFile.new).toList();
+      final released = <String>[];
+      var cancelled = false;
+      Future<MotionSendPlan?> run(bool cancel) => MotionSendPlan.prepare(
+        files,
+        album,
+        'vivo',
+        cancelled: () => cancelled,
+        stage: (source, {video, required target}) async {
+          expect([source, video, target], ['still.jpg', 'clip.mov', 'vivo']);
+          await File(path).writeAsString('new');
+          cancelled = cancel;
+          return [path];
+        },
+        release: (paths) async => released.addAll(paths),
+      );
+      final result = (await run(false))!;
+      expect(result.files.map((f) => f.path), [
+        'before',
+        path,
+        'between',
+        'after',
+      ]);
+      expect(result.converted, 1);
+      expect((result.files[1] as StagedMotionFile).bytes, 3);
+      expect(
+        StagedMotionFile.sources(result.files),
+        files.map((f) => f.path).toSet(),
+      );
+      expect(files, hasLength(5));
+      expect(released, isEmpty);
+      await StagedMotionFile.release(result.files);
+      expect(released, [path]);
+      expect(await run(true), isNull);
+      expect(released, [path, path]);
+    },
+  );
+
+  test(
+    'an incomplete conversion releases both outputs and keeps original files',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('motion-incomplete-');
+      addTearDown(() => dir.delete(recursive: true));
+      final paths = [
+        (await File(p.join(dir.path, 'a.jpg')).writeAsString('still')).path,
+        (await File(p.join(dir.path, 'a.mov')).create()).path,
+      ];
+      final album = await _photos(['original.jpg']);
+      final released = <String>[];
+      final original = XFile('original.jpg');
+      final plan = await MotionSendPlan.prepare(
+        [original],
+        album,
+        'apple',
+        cancelled: () => false,
+        stage: (path, {video, required target}) async => paths,
+        release: (files) async => released.addAll(files),
+      );
+      expect(plan!.failed, 1);
+      expect(plan.files.single, same(original));
+      expect(released, paths);
+    },
+  );
+
+  for (final outcome in ['retry', 'change', 'dispose']) {
+    testWidgets(
+      'partial Apple output preserves exact retry and cleanup on $outcome',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('motion-ack-test-');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final paths = [
+          for (final name in ['live.jpg', 'live.mov'])
+            (File(p.join(dir.path, name))..writeAsStringSync('copy')).path,
+        ];
+        final album = await _photos(['original.jpg']);
+        final released = <String>[];
+        final plan = await tester.runAsync(
+          () => MotionSendPlan.prepare(
+            [XFile('original.jpg')],
+            album,
+            'apple',
+            cancelled: () => false,
+            stage: (path, {video, required target}) async => paths,
+            release: (files) async => released.addAll(files),
+          ),
+        );
+        final jobs = _Jobs();
+        final tx = Transfer(core: jobs);
+        await tx.send(_peer(), plan!.files);
+        expect(jobs.requests.single['files'], paths);
+        jobs.events.addAll([
+          {'type': 'sent', 'index': 0},
+          {'type': 'failed', 'message': 'disconnect'},
+        ]);
+        await tester.pump(const Duration(milliseconds: 100));
+        final result = tx.latestResult!;
+        expect(result.result, HistoryResult.partial);
+        expect(result.total, 2);
+        expect(result.files.single.name, 'live.jpg');
+        expect(result.files.single.size, 4);
+        expect(result.files.single.path, isNull);
+        expect(HistoryEntry.sessionSource[result], isNull);
+        final pending = tx.retryBatch!.outstanding;
+        expect(pending.single, same(plan.files.last));
+        expect(StagedMotionFile.sources(pending), {'original.jpg'});
+        expect(released, isEmpty);
+        if (outcome == 'retry') {
+          await tx.send(_peer(), pending);
+          expect(jobs.requests.last['files'], [paths.last]);
+          expect(released, isEmpty);
+          jobs.events.addAll([
+            {'type': 'sent', 'index': 0},
+            {'type': 'finished'},
+          ]);
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tx.latestResult!.result, HistoryResult.completed);
+          expect(tx.latestResult!.files.single.name, 'live.mov');
+          expect(HistoryEntry.sessionSource[tx.latestResult!], isNull);
+          expect(released, paths);
+        } else if (outcome == 'change') {
+          tx.selectionChanged();
+          expect(tx.retryBatch, isNull);
+          expect(released, paths);
+        }
+        tx.dispose();
+        expect(released, paths);
+      },
+    );
+  }
+}

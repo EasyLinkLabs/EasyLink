@@ -403,6 +403,14 @@ enum InboxSnapshot {
       scoped = folder
       leaf = stored
     }
+    // Rust opens a read-only file descriptor. Inside the app's own inbox
+    // there is no security scope to outlive and no copy needed for probes.
+    if motion && scoped == nil {
+      try ShareCache.checkDirectory(folder)
+      let source = folder.appendingPathComponent(leaf)
+      _ = try ShareCache.size(source)
+      return source
+    }
     let cache = try motion ? MotionFiles.picks() : ShareCache.folder(shared: false)
     return try create(name: leaf, inbox: folder, cache: cache, motion: motion)
   }
@@ -425,10 +433,9 @@ enum InboxSnapshot {
           guard file.lastPathComponent == name,
                 file.deletingLastPathComponent().resolvingSymlinksInPath().path ==
                   inbox.resolvingSymlinksInPath().path else { throw ImportFailure.unreadable }
-          // Bound a security-scoped snapshot before copying a large movie.
-          // The original and the normal share/export flow remain unrestricted.
-          _ = try ShareCache.copy(file, suggested: nil, into: folder,
-                                  remaining: motion ? 64 * 1024 * 1024 : Int.max)
+          // A security-scoped provider may revoke access when coordination
+          // ends. FileManager copies or clones its snapshot without a Data buffer.
+          _ = try ShareCache.copy(file, suggested: nil, into: folder, remaining: Int.max)
           return folder.appendingPathComponent(name)
         }
       }

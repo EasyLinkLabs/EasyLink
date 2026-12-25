@@ -1,7 +1,7 @@
 name: easylink
 description: "EasyLink 易连 · 局域网文件互传与音视频预览"
 publish_to: 'none'
-version: 0.12.3+1
+version: 0.12.6+1
 
 environment:
   sdk: ^3.11.5
@@ -25,6 +25,7 @@ dependencies:
   qr_flutter: ^4.1.0
   url_launcher: ^6.3.3
   video_player: ^2.10.1
+  video_player_win: ^3.3.2
 
 dev_dependencies:
   flutter_test:

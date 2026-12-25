@@ -19,6 +19,7 @@ class TransferReview extends StatelessWidget {
     required this.approve,
     required this.decline,
     this.motion,
+    this.motionMessage,
     this.destination,
     this.changeFolder,
     this.warning,
@@ -27,11 +28,28 @@ class TransferReview extends StatelessWidget {
   });
   final String name, kind;
   final List<MotionPhoto?>? motion;
-  final String? pin, destination;
+  final String? pin, destination, motionMessage;
   final List<({String name, int size})> files;
   final VoidCallback? approve, decline, changeFolder;
   final Widget? warning;
   final bool retry, trusted;
+
+  Widget _motionBadge(BuildContext context, MotionPhoto photo) {
+    final label = photo.staged
+        ? motionFormats[photo.format]
+        : motionMessage == null
+        ? null
+        : '保留原件';
+    if (label == null) return MotionBadge(photo);
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        MotionBadge(photo),
+        Text(tr(label), style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -122,6 +140,14 @@ class TransferReview extends StatelessWidget {
                                   style: TextStyle(color: c.onSurfaceVariant),
                                 ),
                               ?warning,
+                              if (motionMessage != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 12),
+                                  child: Text(
+                                    motionMessage!,
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
                               if (pin == null)
                                 Text(
                                   tr('对方未提供设备指纹，请仅接收来自可信设备的文件。'),
@@ -174,7 +200,8 @@ class TransferReview extends StatelessWidget {
                                         color: c.onSurfaceVariant,
                                       ),
                                     ),
-                                    if (photo != null) MotionBadge(photo),
+                                    if (photo != null)
+                                      _motionBadge(context, photo),
                                   ],
                                 ),
                               ),

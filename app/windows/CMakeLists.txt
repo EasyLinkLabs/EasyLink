@@ -57,6 +57,12 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# The video player restores WIL via NuGet. A clean parallel build must finish
+# this step before compiling the Media Foundation plugin.
+if(TARGET video_player_win_DEPENDENCIES_DOWNLOAD)
+  add_dependencies(video_player_win_plugin video_player_win_DEPENDENCIES_DOWNLOAD)
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

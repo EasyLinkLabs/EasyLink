@@ -594,6 +594,8 @@ class BatchView extends StatelessWidget {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         if (pair != null) PairMotionButton(pair),
+                        if (motion != null && motion.photos.length > 1)
+                          MotionBatchButton(photos: motion.photos.toList()),
                       ],
                     ),
                   );

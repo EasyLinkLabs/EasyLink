@@ -30,6 +30,8 @@ import 'history_view.dart';
 import 'inbox.dart';
 import 'motion_bridge.dart';
 import 'motion_photos.dart';
+import 'motion_send.dart';
+import 'motion_send_view.dart';
 import 'motion_view.dart';
 import 'network_help.dart';
 import 'workspace.dart';
@@ -149,6 +151,8 @@ class FilePage extends StatefulWidget {
     this.sender,
     this.receiver,
     this.profile,
+    this.stageMotion = MotionBridge.stage,
+    this.releaseMotion = MotionBridge.releaseStaged,
     this.guidePreference = const GuidePreference(),
   });
   // The page owns and disposes its controllers, including test fixtures.
@@ -157,6 +161,8 @@ class FilePage extends StatefulWidget {
   final Transfer? sender;
   final Transfer? receiver;
   final DeviceProfile? profile;
+  final MotionStage stageMotion;
+  final MotionRelease releaseMotion;
   final GuidePreference guidePreference;
   final FilePicker pickFiles;
 
@@ -170,6 +176,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   final _share = SharedFiles();
   late final _motion = MotionPhotos(check: _selectedSource);
   int _motionRevision = 0;
+  Future<void> _inspection = Future.value();
   final _bookmarks = <String, Uint8List>{};
   late final _profile = widget.profile ?? DeviceProfile();
   late final _history = Platform.isLinux
@@ -509,7 +516,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     _transfer.selectionChanged();
-    if (added.isNotEmpty) unawaited(_identifyMotion(added));
+    if (added.isNotEmpty) _inspection = _identifyMotion(added);
     if (failed > 0) _notify(tr('有 {0} 项未加入。请选择可读取的普通文件，每次最多 512 个。', [failed]));
     if (start &&
         _files.isNotEmpty &&
@@ -531,7 +538,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     );
   }
 
-  // Discovery must never delay sending or change a batch already under review.
+  // Original transfers never wait on discovery. Format changes wait for the
+  // current inspection, while the selection is locked against new additions.
   Future<void> _identifyMotion(List<String> added) async {
     final revision = ++_motionRevision;
     bool cancelled() => !mounted || _motionRevision != revision;
@@ -582,7 +590,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       }
       _transfer.selectionChanged();
     });
-    if (_files.isNotEmpty) unawaited(_identifyMotion(const []));
+    if (_files.isNotEmpty) _inspection = _identifyMotion(const []);
   }
 
   final _scroll = ScrollController();
@@ -731,7 +739,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (sent &&
         entry.result == HistoryResult.partial &&
         task.retryBatch != null) {
-      final keep = task.retryBatch!.outstanding.map((f) => f.path).toSet();
+      final keep = StagedMotionFile.sources(task.retryBatch!.outstanding);
       final done = _files.keys.where((k) => !keep.contains(k)).toList();
       _release(done);
       _files.removeWhere((k, v) => !keep.contains(k));
@@ -834,43 +842,98 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   }) async {
     if (!_profile.ready || _locked || _files.isEmpty) return;
     if (_transfer.scanning) _transfer.stop();
-    final files = retry ?? _files.values.map((item) => item.file).toList();
+    final originals = retry ?? _files.values.map((item) => item.file).toList();
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     setState(() => _confirming = true);
-    final entries = [
-      for (final file in files)
-        (name: file.name, size: _files[file.path]!.bytes),
-    ];
-    final approved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        fullscreenDialog: true,
-        builder: (ctx) => TransferReview(
-          name: _peerLabel(peer),
-          kind: peer.icon,
-          files: entries,
-          motion: [for (final file in files) _motion[file.path]],
-          pin: peer.fingerprint,
-          trusted: _profile.isTrusted(peer.fingerprint),
-          retry: retry != null,
-          warning: _changedPin(peer.alias, peer.fingerprint)
-              ? _pinWarning()
-              : null,
-          approve: () => Navigator.pop(ctx, true),
-          decline: () => Navigator.pop(ctx, false),
+    var files = originals;
+    var submitted = false;
+    try {
+      String? message;
+      final pref = v2Prefs.motion;
+      if (retry == null &&
+          pref.mode != MotionSendMode.original &&
+          originals.any((file) => motionCandidate(file.path))) {
+        final plan = await showDialog<MotionSendPlan>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => PrepareMotionSend(
+            preference: pref,
+            files: originals,
+            photos: _motion,
+            inspection: _inspection,
+            stage: widget.stageMotion,
+            release: widget.releaseMotion,
+            // QR verification already queried this peer's pinned /info.
+            peerTarget: () async =>
+                peer.motionTarget ??
+                (expiresAt != null || peer.fingerprint.isEmpty
+                    ? null
+                    : await MotionBridge.peerTarget(
+                        peer.endpoint,
+                        peer.fingerprint,
+                      )),
+          ),
+        );
+        if (plan == null) return;
+        files = plan.files;
+        if (!mounted) return;
+        message = motionReviewMessage(plan);
+        if (pref.mode == MotionSendMode.smart &&
+            plan.target == null &&
+            _motion.photos.isNotEmpty) {
+          message = tr('未获知接收设备支持的格式，将发送原件。');
+        }
+      }
+      final entries = [
+        for (final file in files)
+          (
+            name: file.name,
+            size: file is StagedMotionFile
+                ? file.bytes
+                : _files[file.path]!.bytes,
+          ),
+      ];
+      final motion = [
+        for (final file in files)
+          file is StagedMotionFile ? file.photo : _motion[file.path],
+      ];
+      final approved = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          fullscreenDialog: true,
+          builder: (ctx) => TransferReview(
+            name: _peerLabel(peer),
+            kind: peer.icon,
+            files: entries,
+            motion: motion,
+            motionMessage: message,
+            pin: peer.fingerprint,
+            trusted: _profile.isTrusted(peer.fingerprint),
+            retry: retry != null,
+            warning: _changedPin(peer.alias, peer.fingerprint)
+                ? _pinWarning()
+                : null,
+            approve: () => Navigator.pop(ctx, true),
+            decline: () => Navigator.pop(ctx, false),
+          ),
         ),
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _confirming = false);
-    if (approved != true || _locked) return;
-    if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
-      _notify(tr('收件码已过期，请重新扫码。'));
-      return;
+      );
+      if (!mounted || approved != true || _busy || _transfer.sending) return;
+      if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
+        _notify(tr('收件码已过期，请重新扫码。'));
+        return;
+      }
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      _hiddenTx = null;
+      _discovery = false;
+      submitted = true;
+      await _transfer.send(peer, files, expiresAt: expiresAt);
+    } finally {
+      // A cancelled retry still belongs to Transfer until the selection changes.
+      if (!submitted && retry == null) {
+        unawaited(StagedMotionFile.release(files));
+      }
+      if (mounted) setState(() => _confirming = false);
     }
-    if (_scroll.hasClients) _scroll.jumpTo(0);
-    _hiddenTx = null;
-    _discovery = false;
-    await _transfer.send(peer, files, expiresAt: expiresAt);
   }
 
   Future<void> _scanCode() async {
@@ -1168,7 +1231,19 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
-                    if (entry.incoming) ReceivedMotion(entry, explicit: true),
+                    if (entry.incoming)
+                      ReceivedMotion(
+                        entry,
+                        explicit: true,
+                        builder: (album) {
+                          final photos =
+                              album?.photos.toList() ?? const <MotionPhoto>[];
+                          if (photos.length == 1) {
+                            return MotionBadge(photos.single);
+                          }
+                          return MotionBatchButton(photos: photos);
+                        },
+                      ),
                     if (entry.completed == 1 &&
                         entry.incoming &&
                         entry.files.single.path != null)
@@ -1754,6 +1829,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               );
             },
           ),
+          MotionBatchButton(photos: _motion.photos.toList(), enabled: !_locked),
           if (pair != null) PairMotionButton(pair, enabled: !_locked),
         ],
       ),
@@ -2018,6 +2094,14 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       }
                     },
             ),
+            row(tr('实况照片'), () async {
+              final choice = await motionSettings(context, v2Prefs.motion);
+              if (choice == null || !mounted) return;
+              setState(() => v2Prefs.motion = choice);
+              if (!await v2Prefs.save() && mounted) {
+                _notify(tr('无法保存偏好，本次修改仅在当前运行时生效。'));
+              }
+            }, value: motionSendLabel(v2Prefs.motion)),
             group(tr('设备')),
             if (_desktop)
               row(tr('会议设备'), () => _mediaKey.currentState?.openDevices()),

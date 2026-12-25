@@ -14,14 +14,22 @@ bool motionCandidate(String path) =>
 
 typedef MotionCheck = Future<bool> Function(String path);
 
-/// A view over either one original or two original files. It is deliberately
-/// separate from the transfer queue, including acknowledgement and retry order.
+/// A logical photo can represent one file or a pair. Acknowledgements and
+/// retries always operate on the individual files approved for transfer.
 class MotionPhoto {
-  const MotionPhoto(this.path, {this.video, this.hdr = false, this.check});
+  const MotionPhoto(
+    this.path, {
+    this.video,
+    this.hdr = false,
+    this.check,
+    this.format,
+    this.staged = false,
+  });
 
   final String path;
   final String? video;
-  final bool hdr;
+  final String? format;
+  final bool hdr, staged;
   final MotionCheck? check;
   bool get supportsApple => _ext(path) != '.avif';
 
@@ -85,7 +93,12 @@ class MotionPhotos {
     final groups = <String, List<String>>{};
     for (final MapEntry(key: path, value: info) in _metadata.entries) {
       if (info.embedded && _images.contains(_ext(path))) {
-        _linked[path] = MotionPhoto(path, hdr: info.hdr, check: check);
+        _linked[path] = MotionPhoto(
+          path,
+          hdr: info.hdr,
+          check: check,
+          format: info.format,
+        );
       } else if (info.identifier?.isNotEmpty == true) {
         (groups[info.identifier!] ??= []).add(path);
       }
@@ -121,6 +134,7 @@ class MotionPhotos {
     return MotionPhoto(
       image,
       video: video,
+      format: 'apple',
       check: check,
       hdr: a?.hdr == true || b?.hdr == true,
     );

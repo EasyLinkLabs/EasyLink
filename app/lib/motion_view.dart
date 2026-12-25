@@ -6,14 +6,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
-import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
+import 'package:video_player_win/video_player_win.dart';
 
 import 'history.dart';
-import 'inbox.dart' show matchesReceivedFile;
 import 'motion_bridge.dart';
 import 'motion_photos.dart';
 import 'strings.dart';
+
+part 'motion_batch.dart';
 
 /// Larger transfers are inspected when their file list is opened. Don't start
 /// hundreds of probes per row just because history scrolled into view.
@@ -144,18 +145,14 @@ String motionError(Object error) => switch (error) {
     '相册选择需要 iOS 14 或 macOS 13 及以上版本。也可以用「文件」选择照片和视频。',
   ),
   PlatformException(code: 'unsupported') => tr('此设备暂不支持该实况照片格式。'),
-  FileSystemException(message: 'Motion Photo input size limit') =>
-    tr('文件总大小超过 {0} MiB。请选择更小的照片和视频，或直接发送原件。', [
-      defaultTargetPlatform == TargetPlatform.android ||
-              defaultTargetPlatform == TargetPlatform.iOS
-          ? 64
-          : 192,
-    ]),
+  PlatformException(code: 'unavailable_gallery') => tr(
+    '直接保存到相册需要 Android 10 或更高版本。请在接收页选择 Pictures 文件夹，再导出副本。',
+  ),
   FileSystemException(message: '') => tr('原文件不可用'),
   _ => tr('无法处理实况照片。请确认文件完整，并检查访问权限和剩余空间。'),
 };
 
-const _formats = {
+const motionFormats = {
   'apple': 'Apple Live Photo',
   'google': 'Google Pixel',
   'samsung': '三星',
@@ -166,6 +163,179 @@ const _formats = {
   'oppo': 'OPPO',
   'oneplus': '一加',
 };
+
+bool get _desktop =>
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.macOS;
+
+Future<String?> _destination() async =>
+    _desktop ? getDirectoryPath(confirmButtonText: tr('保存到这里')) : '';
+
+String _destinationLabel(String directory, {required bool gallery}) => gallery
+    ? tr('系统相册')
+    : _desktop
+    ? directory
+    : defaultTargetPlatform == TargetPlatform.iOS
+    ? tr('文件 → 浏览 → 我的 iPhone → EasyLink')
+    : tr('接收文件夹');
+
+Future<List<String>> _export(
+  MotionPhoto photo, {
+  required String target,
+  required String directory,
+  required bool gallery,
+}) async {
+  if (gallery) {
+    return [
+      await MotionBridge.saveToGallery(
+        photo.path,
+        video: photo.video,
+        target: target,
+      ),
+    ];
+  }
+  return MotionBridge.export(
+    photo.path,
+    video: photo.video,
+    target: target,
+    directory: directory,
+  );
+}
+
+// Android resolves the gallery's preferred profile before offering one-tap save.
+String? _initialTarget(Iterable<MotionPhoto> photos) {
+  if (defaultTargetPlatform == TargetPlatform.android) return null;
+  return photos.every((photo) => photo.video == null && photo.supportsApple)
+      ? 'apple'
+      : 'google';
+}
+
+/// Keep the format, compatibility notes and available destinations consistent
+/// between a single preview and a batch.
+class _ExportOptions extends StatefulWidget {
+  const _ExportOptions({
+    required this.initialTarget,
+    required this.supportsApple,
+    required this.busy,
+    required this.submit,
+    this.onChanged,
+    this.selected = true,
+    this.hasAvif = false,
+  });
+
+  final String? initialTarget;
+  final bool supportsApple, busy, selected, hasAvif;
+  final void Function(String target, {required bool gallery}) submit;
+  final VoidCallback? onChanged;
+
+  @override
+  State<_ExportOptions> createState() => _ExportOptionsState();
+}
+
+class _ExportOptionsState extends State<_ExportOptions> {
+  late String? _target = widget.initialTarget;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_target == null) unawaited(_detectTarget());
+  }
+
+  Future<void> _detectTarget() async {
+    final target = await MotionBridge.localTarget();
+    if (mounted) setState(() => _target = target ?? 'google');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    final note = theme.textTheme.bodySmall;
+    final format = _target;
+    if (format == null) return const LinearProgressIndicator();
+    final apple = format == 'apple';
+    final gallery = defaultTargetPlatform == TargetPlatform.android && !apple;
+    final blocked = apple && widget.hasAvif;
+    final enabled = !widget.busy && widget.selected && !blocked;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: format,
+          decoration: InputDecoration(
+            labelText: tr('导出格式'),
+            border: const OutlineInputBorder(),
+          ),
+          isExpanded: true,
+          items: [
+            for (final target in MotionBridge.targets)
+              if (target != 'apple' || widget.supportsApple)
+                DropdownMenuItem(
+                  value: target,
+                  child: Text(tr(motionFormats[target] ?? target)),
+                ),
+          ],
+          onChanged: widget.busy
+              ? null
+              : (value) {
+                  setState(() => _target = value!);
+                  widget.onChanged?.call();
+                },
+        ),
+        const SizedBox(height: 10),
+        if (const {'oppo', 'oneplus', 'huawei', 'honor'}.contains(format))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              tr('实验性格式。请在目标设备上确认能否播放。'),
+              style: note?.copyWith(color: c.primary),
+            ),
+          ),
+        if (!widget.supportsApple)
+          Text(tr('Apple 实况照片需要 JPEG 或 HEIC 原片。AVIF 仅支持导出为动态照片。'), style: note),
+        if (blocked)
+          Text(
+            tr('请取消选择 AVIF 照片，或改用安卓格式。'),
+            style: note?.copyWith(color: c.error),
+          )
+        else
+          Text(
+            apple ? tr('导出照片和 MOV 两个配对文件。原件保持不变。') : tr('导出为单个动态照片文件。原件保持不变。'),
+            style: note?.copyWith(color: c.onSurfaceVariant),
+          ),
+        const SizedBox(height: 10),
+        if (gallery) ...[
+          FilledButton.icon(
+            onPressed: enabled
+                ? () => widget.submit(format, gallery: true)
+                : null,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: Text(tr('保存到系统相册')),
+          ),
+          Text(
+            tr('能否播放实况取决于相册对所选格式的支持。'),
+            style: note?.copyWith(color: c.onSurfaceVariant),
+          ),
+          const SizedBox(height: 8),
+        ],
+        FilledButton.icon(
+          style: gallery
+              ? FilledButton.styleFrom(
+                  foregroundColor: c.onSecondaryContainer,
+                  backgroundColor: c.secondaryContainer,
+                )
+              : null,
+          onPressed: enabled
+              ? () => widget.submit(format, gallery: false)
+              : null,
+          icon: const Icon(Icons.save_alt_rounded),
+          label: Text(tr('导出副本')),
+        ),
+        if (widget.busy) LinearProgressIndicator(semanticsLabel: tr('正在处理…')),
+      ],
+    );
+  }
+}
 
 class _MotionDialog extends StatefulWidget {
   const _MotionDialog(this.photo, {required this.manual, this.removePair});
@@ -182,18 +352,9 @@ class _MotionDialogState extends State<_MotionDialog> {
   bool get apple =>
       defaultTargetPlatform == TargetPlatform.iOS ||
       defaultTargetPlatform == TargetPlatform.macOS;
-  bool get desktop =>
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.macOS;
   bool _busy = false;
   String? _notice;
   bool _failed = false;
-  late final targets = MotionBridge.targets.where(
-    (key) => key != 'apple' || photo.supportsApple,
-  );
-  late String _format = photo.video == null && targets.contains('apple')
-      ? 'apple'
-      : targets.first;
 
   Future<void> _run(Future<String?> Function() action) async {
     if (_busy) return;
@@ -213,48 +374,18 @@ class _MotionDialogState extends State<_MotionDialog> {
     }
   }
 
-  Future<String?> _external() async {
-    final clip = await MotionBridge.preview(photo.path, video: photo.video);
-    // Only pass a newly extracted local movie to the Windows file handler.
-    // Keep it alive for the external player until stale preview cleanup.
-    try {
-      if (mounted &&
-          const {'.mp4', '.mov'}.contains(p.extension(clip).toLowerCase()) &&
-          await matchesReceivedFile(clip) &&
-          mounted &&
-          await launchUrl(
-            Uri.file(clip),
-            mode: LaunchMode.externalApplication,
-          )) {
-        return null;
-      }
-    } on Exception {
-      // An associated player may be absent or no longer available.
-    } finally {
-      await MotionBridge.release(clip);
-    }
-    _failed = true;
-    return tr('无法播放实况，请检查系统播放器是否支持该视频格式。');
-  }
-
-  Future<String?> _save() async {
-    final directory = desktop
-        ? await getDirectoryPath(confirmButtonText: tr('保存到这里'))
-        : '';
+  Future<String?> _save(String target, {required bool gallery}) async {
+    final directory = await _destination();
     if (!mounted || directory == null) return null;
-    if (desktop && !await photo.available()) throw const FileSystemException();
-    final paths = await MotionBridge.export(
-      photo.path,
-      video: photo.video,
-      target: _format,
+    if (_desktop && !await photo.available()) throw const FileSystemException();
+    final paths = await _export(
+      photo,
+      target: target,
       directory: directory,
+      gallery: gallery,
     );
     if (paths.isEmpty) return null;
-    final label = desktop
-        ? directory
-        : apple
-        ? tr('文件 → 浏览 → 我的 iPhone → EasyLink')
-        : tr('接收文件夹');
+    final label = _destinationLabel(directory, gallery: gallery);
     return [
       tr('已保存到 {0}', [label]),
       ...paths.map(p.basename),
@@ -303,14 +434,7 @@ class _MotionDialogState extends State<_MotionDialog> {
               if (photo.video != null)
                 _file(photo.video!, Icons.movie_outlined),
               const SizedBox(height: 8),
-              if (defaultTargetPlatform == TargetPlatform.windows)
-                FilledButton.tonalIcon(
-                  onPressed: _busy ? null : () => _run(_external),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(tr('用系统播放器播放实况')),
-                )
-              else
-                _MotionPlayer(photo),
+              MotionPhotoPreview(photo),
               const SizedBox(height: 16),
               if (apple && photo.supportsApple)
                 FilledButton.tonalIcon(
@@ -318,62 +442,14 @@ class _MotionDialogState extends State<_MotionDialog> {
                   icon: const Icon(Icons.add_photo_alternate_outlined),
                   label: Text(tr('添加到「照片」')),
                 ),
-              if (!photo.supportsApple)
-                Text(
-                  tr('Apple 实况照片需要 JPEG 或 HEIC 原片。AVIF 仅支持导出为动态照片。'),
-                  style: theme.textTheme.bodySmall,
-                ),
-              if (apple || !photo.supportsApple) const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                initialValue: _format,
-                decoration: InputDecoration(
-                  labelText: tr('导出格式'),
-                  border: const OutlineInputBorder(),
-                ),
-                isExpanded: true,
-                items: [
-                  for (final target in targets)
-                    DropdownMenuItem(
-                      value: target,
-                      child: Text(tr(_formats[target] ?? target)),
-                    ),
-                ],
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() {
-                        _format = value!;
-                        _notice = null;
-                      }),
-              ),
-              const SizedBox(height: 10),
-              if (const {
-                'oppo',
-                'oneplus',
-                'huawei',
-                'honor',
-              }.contains(_format))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    tr('实验性格式。请在目标设备上确认能否播放。'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: c.primary,
-                    ),
-                  ),
-                ),
-              Text(
-                _format == 'apple'
-                    ? tr('导出照片和 MOV 两个配对文件。原件保持不变。')
-                    : tr('导出为单个动态照片文件。原件保持不变。'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: c.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: _busy ? null : () => _run(_save),
-                icon: const Icon(Icons.save_alt_rounded),
-                label: Text(_busy ? tr('正在处理…') : tr('导出副本')),
+              if (apple && photo.supportsApple) const SizedBox(height: 16),
+              _ExportOptions(
+                initialTarget: _initialTarget([photo]),
+                supportsApple: photo.supportsApple,
+                busy: _busy,
+                onChanged: () => setState(() => _notice = null),
+                submit: (target, {required gallery}) =>
+                    _run(() => _save(target, gallery: gallery)),
               ),
               if (_notice != null)
                 Padding(
@@ -412,73 +488,89 @@ class _MotionDialogState extends State<_MotionDialog> {
   }
 }
 
-class _MotionPlayer extends StatefulWidget {
-  const _MotionPlayer(this.photo);
+class MotionPhotoPreview extends StatefulWidget {
+  const MotionPhotoPreview(
+    this.photo, {
+    super.key,
+    this.preview = MotionBridge.preview,
+    this.release = MotionBridge.release,
+  });
+
   final MotionPhoto photo;
+  final Future<String> Function(String path, {String? video}) preview;
+  final Future<void> Function(String path) release;
 
   @override
-  State<_MotionPlayer> createState() => _MotionPlayerState();
+  State<MotionPhotoPreview> createState() => _MotionPhotoPreviewState();
 }
 
-class _MotionPlayerState extends State<_MotionPlayer> {
+class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
   VideoPlayerController? _player;
+  WinVideoPlayerController? _windows;
+  late final Future<void> _opening;
   String? _clip;
   bool _failed = false;
-  String? _issue;
+  late final _release = widget.release;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_start());
+    _opening = _start();
   }
 
   Future<void> _start() async {
     final photo = widget.photo;
+    final release = _release;
     try {
       if (!await photo.available()) throw const FileSystemException();
       if (!mounted) return;
-      final clip = await MotionBridge.preview(photo.path, video: photo.video);
-      if (!mounted) return MotionBridge.release(clip);
+      final clip = await widget.preview(photo.path, video: photo.video);
+      if (!mounted) return release(clip);
       _clip = clip;
-      final player = _player = VideoPlayerController.file(File(clip));
-      await player.initialize();
-      if (mounted) {
-        setState(() {});
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        // The Windows controller exposes play/pause state directly. Its
+        // video_player adapter currently omits this field from state events.
+        final player = _windows = WinVideoPlayerController.file(File(clip));
+        await player.initialize();
+        if (!mounted) return;
+        if (!player.value.isInitialized || player.value.size.isEmpty) {
+          setState(() => _failed = true);
+          return;
+        }
+        await player.play();
+      } else {
+        final player = _player = VideoPlayerController.file(File(clip));
+        await player.initialize();
+        if (!mounted) return;
         await player.play();
       }
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _failed = true;
-          if (error is FileSystemException &&
-              error.message == 'Motion Photo input size limit') {
-            _issue = motionError(error);
-          }
-        });
-      }
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
     }
   }
 
-  Future<void> _toggle() async {
-    final player = _player!;
+  Future<void> _control(Future<void> Function() action) async {
     try {
-      if (player.value.isPlaying) {
-        await player.pause();
-      } else {
-        await player.play();
-      }
-    } on Exception {
+      await action();
+    } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
   }
 
   Future<void> _close() async {
     try {
-      await _player?.dispose();
+      if (_windows case final player?) {
+        // Wait for Media Foundation to return the texture ID before disposal.
+        await _opening;
+        await player.dispose();
+      } else {
+        await _player?.dispose();
+      }
     } on Exception {
       // The app may have lost the native player during initialization.
     } finally {
-      if (_clip != null) await MotionBridge.release(_clip!);
+      if (_clip != null) await _release(_clip!);
     }
   }
 
@@ -488,61 +580,103 @@ class _MotionPlayerState extends State<_MotionPlayer> {
     super.dispose();
   }
 
+  Widget _error() => Text(
+    _windows != null
+        ? tr('Windows 无法播放此视频。请检查系统是否支持该视频编码，或导出副本。')
+        : tr('此设备无法播放这段实况视频。仍可尝试导出副本。'),
+  );
+
   @override
   Widget build(BuildContext context) {
+    final windows = _windows;
+    if (_failed ||
+        windows?.value.hasError == true ||
+        _player?.value.hasError == true) {
+      return _error();
+    }
+    if (windows != null && windows.value.isInitialized) {
+      return ValueListenableBuilder<WinVideoPlayerValue>(
+        valueListenable: windows,
+        builder: (_, value, child) {
+          if (value.hasError) return _error();
+          final duration = value.duration.inMilliseconds;
+          return _frame(
+            aspectRatio: value.aspectRatio,
+            playing: value.isPlaying,
+            toggle: value.isPlaying ? windows.pause : windows.play,
+            clip: child!,
+            progress: Slider(
+              value: duration > 0
+                  ? (value.position.inMilliseconds / duration).clamp(0, 1)
+                  : 0,
+              onChanged: duration > 0
+                  ? (fraction) => _control(
+                      () => windows.seekTo(value.duration * fraction),
+                    )
+                  : null,
+            ),
+          );
+        },
+        child: WinVideoPlayer(windows),
+      );
+    }
     final player = _player;
-    Widget error() => Text(_issue ?? tr('此设备无法播放这段实况视频。仍可尝试导出副本。'));
-    if (_failed) return error();
     if (player == null || !player.value.isInitialized) {
       return LinearProgressIndicator(semanticsLabel: tr('正在准备预览'));
     }
     return ValueListenableBuilder<VideoPlayerValue>(
       valueListenable: player,
       builder: (_, value, child) {
-        if (value.hasError) return error();
-        return Column(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: ColoredBox(
-                color: Colors.black,
-                child: SizedBox(
-                  width: double.infinity,
-                  height:
-                      MediaQuery.sizeOf(context).height.clamp(340, 900) * .32,
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: value.aspectRatio,
-                      child: child,
-                    ),
-                  ),
-                ),
-              ),
+        if (value.hasError) return _error();
+        return _frame(
+          aspectRatio: value.aspectRatio,
+          playing: value.isPlaying,
+          toggle: value.isPlaying ? player.pause : player.play,
+          clip: child!,
+          progress: VideoProgressIndicator(
+            player,
+            allowScrubbing: true,
+            colors: VideoProgressColors(
+              playedColor: Theme.of(context).colorScheme.primary,
             ),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: value.isPlaying ? tr('暂停') : tr('播放实况'),
-                  icon: Icon(
-                    value.isPlaying ? Icons.pause : Icons.play_arrow_rounded,
-                  ),
-                  onPressed: _toggle,
-                ),
-                Expanded(
-                  child: VideoProgressIndicator(
-                    player,
-                    allowScrubbing: true,
-                    colors: VideoProgressColors(
-                      playedColor: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         );
       },
       child: VideoPlayer(player),
     );
   }
+
+  Widget _frame({
+    required double aspectRatio,
+    required bool playing,
+    required Future<void> Function() toggle,
+    required Widget clip,
+    required Widget progress,
+  }) => Column(
+    children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: ColoredBox(
+          color: Colors.black,
+          child: SizedBox(
+            width: double.infinity,
+            height: MediaQuery.sizeOf(context).height.clamp(340, 900) * .32,
+            child: Center(
+              child: AspectRatio(aspectRatio: aspectRatio, child: clip),
+            ),
+          ),
+        ),
+      ),
+      Row(
+        children: [
+          IconButton(
+            tooltip: playing ? tr('暂停') : tr('播放实况'),
+            icon: Icon(playing ? Icons.pause : Icons.play_arrow_rounded),
+            onPressed: () => _control(toggle),
+          ),
+          Expanded(child: progress),
+        ],
+      ),
+    ],
+  );
 }

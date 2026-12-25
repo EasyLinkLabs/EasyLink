@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'sky.dart';
+import 'motion_send.dart';
 import 'strings.dart';
 import 'workspace.dart';
 import 'updates.dart';
@@ -12,6 +13,7 @@ import 'updates.dart';
 final v2Prefs = Preferences();
 
 class Preferences {
+  MotionSendPreference motion = const MotionSendPreference.original();
   int height = 720;
   bool noise = true,
       echo = true,
@@ -47,6 +49,7 @@ class Preferences {
     audioOutput = data.length < 10 || data[9] != 'off';
     backgroundMedia = data.length > 11 && data[11] == 'on';
     withMic = data.length > 10 && data[10] == 'on';
+    motion = MotionSendPreference.parse(data.elementAtOrNull(12));
   }
 
   String serialize() => [
@@ -65,6 +68,7 @@ class Preferences {
       backgroundMedia,
     ])
       value ? 'on' : 'off',
+    motion.serialize(),
   ].join('\n');
 
   Future<bool> save() async {

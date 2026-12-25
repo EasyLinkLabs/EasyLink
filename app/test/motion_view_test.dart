@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:easylink/main.dart';
 import 'package:easylink/motion_photos.dart';
@@ -18,12 +18,6 @@ Future<void> tap(WidgetTester tester, String label) async {
 }
 
 void main() {
-  test('input size limits suggest sending the originals', () {
-    expect(
-      motionError(const FileSystemException('Motion Photo input size limit')),
-      contains('64 MiB'),
-    );
-  });
   testWidgets(
     'two ordinary files offer manual pairing without a Live badge or queue changes',
     (tester) async {
@@ -37,10 +31,14 @@ void main() {
       await tap(tester, '将文件拖到这里，或点击选择文件');
       expect(find.text('实况'), findsNothing);
       expect(find.text('已选 2 个文件 · 200 B'), findsOneWidget);
-      await tap(tester, '配对照片和视频');
-      expect(find.text('用系统播放器播放实况'), findsOneWidget);
+      // The dialog remains usable while the sender validates the originals.
+      await tester.tap(find.text('配对照片和视频'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(MotionPhotoPreview), findsOneWidget);
       expect(find.text('导出为单个动态照片文件。原件保持不变。'), findsOneWidget);
-      await tap(tester, '关闭');
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
       expect(find.text('已选 2 个文件 · 200 B'), findsOneWidget);
       await tester.tap(find.byTooltip('移除 clip.mov'));
       await tester.pumpAndSettle();
@@ -74,8 +72,11 @@ void main() {
       expect(find.text('IMG.HEIC'), findsOneWidget);
       expect(find.text('EDIT.MOV'), findsOneWidget);
       expect(find.text('添加到「照片」'), findsNothing);
-      await tap(tester, '用系统播放器播放实况');
+      expect(find.byType(MotionPhotoPreview), findsOneWidget);
       expect(checks, [photo.path, photo.video]);
+      expect(find.textContaining('此设备无法播放'), findsOneWidget);
+      await tap(tester, '导出副本');
+      expect(checks, [photo.path, photo.video, photo.path, photo.video]);
       expect(find.text('原文件不可用'), findsOneWidget);
       expect(find.textContaining('/chosen'), findsNothing);
       await tester.tap(find.byType(DropdownButtonFormField<String>));
@@ -187,9 +188,156 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
+  testWidgets(
+    'Windows decodes a local preview in the dialog and releases it after shutdown',
+    (tester) async {
+      const channel = MethodChannel('video_player_win');
+      final calls = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'openVideo') {
+          expect(call.arguments['path'], '/cache/preview.mp4');
+          return {
+            'result': true,
+            'textureId': 47,
+            'duration': 3200,
+            'videoWidth': 1280,
+            'videoHeight': 720,
+            'volume': 1.0,
+          };
+        }
+        if (call.method == 'getCurrentPosition') return 500;
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MotionPhotoPreview(
+              const MotionPhoto('/original/live.jpg'),
+              preview: (path, {video}) async => '/cache/preview.mp4',
+              release: (clip) async => calls.add('release $clip'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(calls, containsAllInOrder(['openVideo', 'play']));
+      expect(tester.widget<Texture>(find.byType(Texture)).textureId, 47);
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          const MethodCall('OnPlaybackEvent', {'textureId': 47, 'state': 3}),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.pump();
+      expect(calls, contains('pause'));
+      await tester.tap(find.byType(Slider));
+      await tester.pump();
+      expect(calls, contains('seekTo'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        calls,
+        containsAllInOrder([
+          'shutdown',
+          'dispose',
+          'release /cache/preview.mp4',
+        ]),
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'an unsupported Windows codec never starts playback or spins indefinitely',
+    (tester) async {
+      const channel = MethodChannel('video_player_win');
+      final calls = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'openVideo') return {'result': false};
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MotionPhotoPreview(
+            const MotionPhoto('/original/live.jpg'),
+            preview: (path, {video}) async => '/cache/unsupported.mov',
+            release: (clip) async => calls.add('release'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(calls, isNot(contains('play')));
+      expect(find.textContaining('Windows 无法播放此视频'), findsOneWidget);
+      expect(find.byType(Texture), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(calls.last, 'release');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'closing while preview extraction is pending still releases the clip',
+    (tester) async {
+      final preview = Completer<String>();
+      final released = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MotionPhotoPreview(
+            const MotionPhoto('/original/image.jpg'),
+            preview: (path, {video}) => preview.future,
+            release: (clip) async => released.add(clip),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      preview.complete('/cache/preview.mov');
+      await tester.pump();
+      expect(released, ['/cache/preview.mov']);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'gallery defaults to Android and is unavailable for paired Apple output',
+    (tester) async {
+      final photo = MotionPhoto('/source/still.jpg', check: (_) async => false);
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: MotionBadge(photo))),
+      );
+      await tap(tester, '实况');
+      expect(find.text('保存到系统相册'), findsOneWidget);
+      expect(find.text('Google Pixel'), findsOneWidget);
+      await tap(tester, '保存到系统相册');
+      expect(find.text('原文件不可用'), findsOneWidget);
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Apple Live Photo');
+      expect(find.text('保存到系统相册'), findsNothing);
+      expect(find.text('导出副本'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   test(
     'native failures get localized guidance without leaking provider paths',
     () {
+      expect(
+        motionError(PlatformException(code: 'unavailable_gallery')),
+        contains('Android 10'),
+      );
       expect(
         motionError(PlatformException(code: 'permission')),
         contains('照片'),

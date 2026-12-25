@@ -216,27 +216,29 @@ final class RunnerTests: XCTestCase {
                     "content://host/" + name, handle + "/"] {
       XCTAssertThrowsError(try InboxSnapshot.motionSource(invalid))
     }
-    let staged = try InboxSnapshot.motionSource(handle)
-    let lease = staged.deletingLastPathComponent()
-    defer { try? fm.removeItem(at: lease) }
-    XCTAssertNotNil(UUID(uuidString: lease.lastPathComponent))
-    XCTAssertEqual(lease.deletingLastPathComponent().lastPathComponent, "EasyLinkMotion-Picks")
-    try Data([4]).write(to: original)
-    XCTAssertEqual(try Data(contentsOf: staged), bytes)
+    let source = try InboxSnapshot.motionSource(handle)
+    XCTAssertEqual(source.resolvingSymlinksInPath(), original.resolvingSymlinksInPath())
+    let writer = try FileHandle(forWritingTo: original)
+    try writer.truncate(atOffset: 64 * 1024 * 1024 + 1)
+    try writer.close()
+    XCTAssertEqual(try ShareCache.size(InboxSnapshot.motionSource(handle)), 64 * 1024 * 1024 + 1)
+    try fm.removeItem(at: original)
+    let other = root.appendingPathComponent("elsewhere.jpg")
+    try bytes.write(to: other)
+    try fm.createSymbolicLink(at: original, withDestinationURL: other)
+    XCTAssertThrowsError(try InboxSnapshot.motionSource(handle))
   }
 
-  func testOversizedMotionProbeDoesNotStageTheMovie() throws {
+  func testProviderMotionSnapshotAboveFormerLimit() throws {
     let source = inbox.appendingPathComponent("long.mov")
     XCTAssertTrue(fm.createFile(atPath: source.path, contents: nil))
     let handle = try FileHandle(forWritingTo: source)
     try handle.truncate(atOffset: 64 * 1024 * 1024 + 1)
     try handle.close()
-    XCTAssertThrowsError(try InboxSnapshot.create(name: "long.mov", inbox: inbox,
-                                                 cache: cache, motion: true)) { error in
-      XCTAssertEqual(ImportFailure(error), .tooLarge)
-    }
-    XCTAssertTrue(try fm.contentsOfDirectory(atPath: cache.path).isEmpty)
-    XCTAssertEqual(try ShareCache.size(source), 64 * 1024 * 1024 + 1)
+    let snapshot = try InboxSnapshot.create(name: "long.mov", inbox: inbox,
+                                            cache: cache, motion: true)
+    XCTAssertNotNil(UUID(uuidString: snapshot.deletingLastPathComponent().lastPathComponent))
+    XCTAssertEqual(try ShareCache.size(snapshot), 64 * 1024 * 1024 + 1)
   }
 
   func testPhotoImportAcceptsOnlySiblingOutputsInTheConversionCache() throws {
