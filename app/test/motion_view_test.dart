@@ -36,8 +36,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(MotionPhotoPreview), findsOneWidget);
-      expect(find.text('导出为单个动态照片文件。原件保持不变。'), findsOneWidget);
-      await tester.tap(find.text('关闭'));
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.tap(find.byTooltip('关闭'));
       await tester.pumpAndSettle();
       expect(find.text('已选 2 个文件 · 200 B'), findsOneWidget);
       await tester.tap(find.byTooltip('移除 clip.mov'));
@@ -82,7 +82,7 @@ void main() {
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
       await tap(tester, 'Apple Live Photo');
-      expect(find.text('导出照片和 MOV 两个配对文件。原件保持不变。'), findsOneWidget);
+      expect(find.text('Apple Live Photo'), findsOneWidget);
       expect(removed, isFalse);
       await tap(tester, '从列表移除这两个文件');
       expect(removed, isTrue);
@@ -116,7 +116,7 @@ void main() {
       expect(find.text('Export a copy'), findsOneWidget);
       await tap(tester, 'Add to Photos');
       expect(find.text('Original file unavailable'), findsOneWidget);
-      await tap(tester, 'Close');
+      await tester.tap(find.byTooltip('Close'));
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
@@ -180,7 +180,8 @@ void main() {
       expect(find.text('800 B'), findsOneWidget);
       await tap(tester, '实况');
       expect(find.text('导出副本'), findsOneWidget);
-      await tap(tester, '关闭');
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
       expect(sent, isFalse);
       await tap(tester, '发送');
       expect(sent, isTrue);
@@ -236,6 +237,10 @@ void main() {
       await tester.tap(find.byTooltip('暂停'));
       await tester.pump();
       expect(calls, contains('pause'));
+      await tester.tap(find.byTooltip('静音'));
+      await tester.pump();
+      expect(calls, contains('setVolume'));
+      expect(find.byTooltip('取消静音'), findsOneWidget);
       await tester.tap(find.byType(Slider));
       await tester.pump();
       expect(calls, contains('seekTo'));
@@ -318,14 +323,14 @@ void main() {
         MaterialApp(home: Scaffold(body: MotionBadge(photo))),
       );
       await tap(tester, '实况');
-      expect(find.text('保存到系统相册'), findsOneWidget);
+      expect(find.text('保存到相册'), findsOneWidget);
       expect(find.text('Google Pixel'), findsOneWidget);
-      await tap(tester, '保存到系统相册');
+      await tap(tester, '保存到相册');
       expect(find.text('原文件不可用'), findsOneWidget);
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
       await tap(tester, 'Apple Live Photo');
-      expect(find.text('保存到系统相册'), findsNothing);
+      expect(find.text('保存到相册'), findsNothing);
       expect(find.text('导出副本'), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),

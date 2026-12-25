@@ -26,47 +26,94 @@ String motionSendLabel(MotionSendPreference preference) =>
 Future<MotionSendPreference?> motionSettings(
   BuildContext context,
   MotionSendPreference current,
-) => showDialog<MotionSendPreference>(
-  context: context,
-  builder: (ctx) => SimpleDialog(
-    title: Text(tr('实况照片')),
-    children: [
-      for (final mode in MotionSendMode.values)
-        ListTile(
-          title: Text(_modeLabel(mode)),
-          subtitle: switch (mode) {
-            MotionSendMode.original => Text(tr('按原格式发送，不转换。')),
-            MotionSendMode.smart => Text(tr('按接收设备支持的格式发送。无法确定时保留原件。')),
-            MotionSendMode.ask => Text(tr('每次发送前选择原件或转换格式。')),
-            MotionSendMode.target => Text(
-              current.target == null
-                  ? tr('选择一种格式发送副本，原件保持不变。')
-                  : _format(current.target!),
-            ),
-          },
-          trailing: mode == current.mode
-              ? const Icon(Icons.check)
-              : mode == MotionSendMode.target
-              ? const Icon(Icons.chevron_right)
-              : null,
-          onTap: () async {
-            String? target;
-            if (mode == MotionSendMode.target) {
-              target = await showDialog<String>(
-                context: ctx,
-                builder: (inner) => _FormatDialog(
-                  selected: current.target,
-                  choose: (value) => Navigator.pop(inner, value),
+) {
+  var draft = current;
+  return showDialog<MotionSendPreference>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, refresh) {
+        final theme = Theme.of(ctx);
+        Future<void> choose(MotionSendMode mode) async {
+          String? target;
+          if (mode == MotionSendMode.target) {
+            target = await showDialog<String>(
+              context: ctx,
+              builder: (inner) => _FormatDialog(
+                selected: draft.target ?? current.target,
+                choose: (value) => Navigator.pop(inner, value),
+              ),
+            );
+            if (target == null || !ctx.mounted) return;
+          }
+          refresh(() => draft = MotionSendPreference(mode, target: target));
+        }
+
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 24,
+          ),
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  tr('实况照片设置'),
+                  style: theme.textTheme.titleLarge,
+                  textAlign: TextAlign.center,
                 ),
-              );
-              if (target == null || !ctx.mounted) return;
-            }
-            Navigator.pop(ctx, MotionSendPreference(mode, target: target));
-          },
-        ),
-    ],
-  ),
-);
+                const SizedBox(height: 20),
+                Text(tr('发送方式'), style: theme.textTheme.labelLarge),
+                RadioGroup<MotionSendMode>(
+                  groupValue: draft.mode,
+                  onChanged: (v) {
+                    if (v != null) choose(v);
+                  },
+                  child: Column(
+                    children: [
+                      for (final mode in MotionSendMode.values)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(_modeLabel(mode)),
+                          onTap: () => choose(mode),
+                          subtitle:
+                              mode == MotionSendMode.target &&
+                                  draft.target != null
+                              ? Text(_format(draft.target!))
+                              : null,
+                          trailing: Radio<MotionSendMode>(value: mode),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  switch (draft.mode) {
+                    MotionSendMode.original => tr('按原格式发送，不转换。'),
+                    MotionSendMode.smart => tr('无法识别接收设备时，保留原件。'),
+                    MotionSendMode.ask => tr('每次发送前选择原件或转换格式。'),
+                    MotionSendMode.target => tr('选择一种格式发送副本，原件保持不变。'),
+                  },
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, draft),
+                  child: Text(tr('保存')),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
 
 class _FormatDialog extends StatelessWidget {
   const _FormatDialog({

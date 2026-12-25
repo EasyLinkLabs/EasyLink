@@ -70,18 +70,17 @@ void main() {
       await tester.pumpAndSettle();
       await _tap(tester, '设置');
       expect(find.text('始终保留原件'), findsOneWidget);
-      await _tap(tester, '实况照片');
+      await _tap(tester, '实况照片设置');
       for (final label in ['始终保留原件', '智能适配', '每次询问', '指定目标格式']) {
         expect(
-          find.descendant(
-            of: find.byType(SimpleDialog),
-            matching: find.text(label),
-          ),
+          find.descendant(of: find.byType(Dialog), matching: find.text(label)),
           findsOneWidget,
         );
       }
       await _tap(tester, '指定目标格式');
       await _tap(tester, '三星');
+      expect(v2Prefs.motion.mode, MotionSendMode.original);
+      await _tap(tester, '保存');
       expect(v2Prefs.motion.mode, MotionSendMode.target);
       expect(v2Prefs.motion.target, 'samsung');
       expect(find.text('三星'), findsOneWidget);

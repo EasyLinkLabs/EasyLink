@@ -7,6 +7,7 @@ import 'strings.dart';
 import 'history.dart';
 import 'inbox.dart';
 import 'motion_view.dart';
+import 'motion_photos.dart';
 
 Future<void> showHistory(BuildContext context, TransferHistory history) =>
     Navigator.of(context).push<void>(
@@ -875,234 +876,306 @@ class _HistoryRowState extends State<_HistoryRow> {
         : mobile || openable
         ? FileCommand.open
         : FileCommand.locate;
-    void primary() {
-      if (active) {
-        _batch();
-      } else if (run != null && e.result == HistoryResult.completed) {
-        run(open);
-      } else {
-        _details();
+    Widget content(MotionPhoto? photo) {
+      void primary() {
+        if (photo != null) {
+          showMotion(
+            context,
+            photo,
+            size: bytes,
+            share: mobile && run != null && photo.video == null
+                ? () => run(FileCommand.share)
+                : null,
+          );
+          return;
+        }
+
+        if (active) {
+          _batch();
+        } else if (run != null && e.result == HistoryResult.completed) {
+          run(open);
+        } else {
+          _details();
+        }
       }
-    }
 
-    Future<void> menu(Offset point) async {
-      final overlay =
-          Overlay.of(context).context.findRenderObject()! as RenderBox;
-      PopupMenuItem<VoidCallback> action(
-        IconData icon,
-        String text,
-        VoidCallback fn, {
-        bool danger = false,
-      }) => PopupMenuItem(
-        value: fn,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 20, color: danger ? c.error : c.onSurface),
-            const SizedBox(width: 14),
-            Flexible(
-              child: Text(
-                text,
-                style: TextStyle(color: danger ? c.error : c.onSurface),
-              ),
-            ),
-          ],
-        ),
-      );
-      final selected = await showMenu<VoidCallback>(
-        context: context,
-        position: RelativeRect.fromRect(
-          overlay.globalToLocal(point) & Size.zero,
-          Offset.zero & overlay.size,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        color: c.surface,
-        elevation: 5,
-        items: [
-          if (active) action(Icons.folder_open, tr('查看文件列表'), _batch),
-          if (run != null) ...[
-            if (mobile || openable)
-              action(Icons.open_in_new, tr('打开文件'), () => run(open)),
-            if (mobile)
-              action(
-                Icons.share_outlined,
-                tr('分享'),
-                () => run(FileCommand.share),
-              ),
-            if (mobile && e.incoming)
-              action(Icons.save_alt, tr('另存为'), () => run(FileCommand.export)),
-            if (!mobile)
-              action(
-                Icons.folder_open,
-                tr('打开所在文件夹'),
-                () => run(FileCommand.locate),
-              ),
-            if (!mobile)
-              action(
-                Icons.copy_outlined,
-                tr('复制路径'),
-                () => run(FileCommand.copy),
-              ),
-          ],
-          if (source != null && widget.resend != null)
-            action(Icons.send_outlined, tr('重新发送'), () async {
-              if (await matchesReceivedFile(
-                source!,
-                expectedName: title,
-                expectedSize: file?.size,
-              ).onError<FileSystemException>((_, _) => false)) {
-                if (mounted) widget.resend!(source!);
-              } else if (mounted) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(tr('原文件不可用'))));
-              }
-            }),
-          action(Icons.info_outline, tr('查看详情'), _details),
-          if (widget.trust != null)
-            action(Icons.add_moderator_outlined, tr('信任此设备'), () async {
-              await widget.trust!();
-            }),
-          const PopupMenuDivider(),
-          action(Icons.delete_outline, tr('删除记录'), widget.remove, danger: true),
-        ],
-      );
-      if (mounted) selected?.call();
-    }
-
-    final status = e.result == HistoryResult.completed
-        ? bytes == null
-              ? null
-              : sizeLabel(bytes!)
-        : e.resultLabel;
-    return GestureDetector(
-      onSecondaryTapUp: pick ? null : (d) => menu(d.globalPosition),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: pick ? widget.toggle : primary,
-        onDoubleTap: !pick && !mobile ? primary : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+      Future<void> menu(Offset point) async {
+        final overlay =
+            Overlay.of(context).context.findRenderObject()! as RenderBox;
+        PopupMenuItem<VoidCallback> action(
+          IconData icon,
+          String text,
+          VoidCallback fn, {
+          bool danger = false,
+        }) => PopupMenuItem(
+          value: fn,
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (pick)
-                Checkbox(
-                  value: widget.selected,
-                  onChanged: (_) => widget.toggle(),
+              Icon(icon, size: 20, color: danger ? c.error : c.onSurface),
+              const SizedBox(width: 14),
+              Flexible(
+                child: Text(
+                  text,
+                  style: TextStyle(color: danger ? c.error : c.onSurface),
                 ),
-              _thumb(),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      container: true,
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    if (!pick && e.incoming)
-                      ReceivedMotion(e, directory: widget.directory),
-                    const SizedBox(height: 4),
-                    Semantics(
-                      container: true,
-                      identifier:
-                          'transfer-${e.incoming ? "incoming" : "outgoing"}-${e.result.name}',
-                      label: '${e.resultLabel} · ${_direction(e)}',
-                      excludeSemantics: true,
-                      child: DefaultTextStyle(
-                        style: Theme.of(context).textTheme.bodySmall!.copyWith(
-                          color: c.onSurfaceVariant,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              e.incoming ? Icons.south_west : Icons.north_east,
-                              size: 16,
-                              color: c.primary,
-                            ),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                e.peer,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (status != null)
-                              Flexible(
-                                child: Text(
-                                  ' · $status',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: e.result == HistoryResult.completed
-                                        ? null
-                                        : _tone,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 4),
-              Builder(
-                builder: (ctx) {
-                  final trailing = ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        if (!pick) const Icon(Icons.more_vert, size: 21),
-                        const SizedBox(height: 4),
-                        Text(
-                          clock,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: c.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (pick) return trailing;
-                  return Semantics(
-                    container: true,
-                    button: true,
-                    label: tr('文件操作'),
-                    child: Tooltip(
-                      excludeFromSemantics: true,
-                      message: tr('文件操作'),
-                      child: InkWell(
-                        onTap: () {
-                          final box = ctx.findRenderObject()! as RenderBox;
-                          menu(
-                            box.localToGlobal(
-                              box.size.bottomRight(Offset.zero),
-                            ),
-                          );
-                        },
-                        child: trailing,
-                      ),
-                    ),
-                  );
-                },
               ),
             ],
           ),
+        );
+        final selected = await showMenu<VoidCallback>(
+          context: context,
+          position: RelativeRect.fromRect(
+            overlay.globalToLocal(point) & Size.zero,
+            Offset.zero & overlay.size,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          color: c.surface,
+          elevation: 5,
+          items: [
+            if (active) action(Icons.folder_open, tr('查看文件列表'), _batch),
+            if (run != null) ...[
+              if (mobile || openable)
+                action(Icons.open_in_new, tr('打开文件'), () => run(open)),
+              if (mobile)
+                action(
+                  Icons.share_outlined,
+                  tr('分享'),
+                  () => run(FileCommand.share),
+                ),
+              if (mobile && e.incoming)
+                action(
+                  Icons.save_alt,
+                  tr('另存为'),
+                  () => run(FileCommand.export),
+                ),
+              if (!mobile)
+                action(
+                  Icons.folder_open,
+                  tr('打开所在文件夹'),
+                  () => run(FileCommand.locate),
+                ),
+              if (!mobile)
+                action(
+                  Icons.copy_outlined,
+                  tr('复制路径'),
+                  () => run(FileCommand.copy),
+                ),
+            ],
+            if (source != null && widget.resend != null)
+              action(Icons.send_outlined, tr('重新发送'), () async {
+                if (await matchesReceivedFile(
+                  source!,
+                  expectedName: title,
+                  expectedSize: file?.size,
+                ).onError<FileSystemException>((_, _) => false)) {
+                  if (mounted) widget.resend!(source!);
+                } else if (mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(tr('原文件不可用'))));
+                }
+              }),
+            action(Icons.info_outline, tr('查看详情'), _details),
+            if (widget.trust != null)
+              action(Icons.add_moderator_outlined, tr('信任此设备'), () async {
+                await widget.trust!();
+              }),
+            const PopupMenuDivider(),
+            action(
+              Icons.delete_outline,
+              tr('删除记录'),
+              widget.remove,
+              danger: true,
+            ),
+          ],
+        );
+        if (mounted) selected?.call();
+      }
+
+      final status = e.result == HistoryResult.completed
+          ? bytes == null
+                ? null
+                : sizeLabel(bytes!)
+          : e.resultLabel;
+      return GestureDetector(
+        onSecondaryTapUp: pick ? null : (d) => menu(d.globalPosition),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: pick ? widget.toggle : primary,
+          onDoubleTap: !pick && !mobile ? primary : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                if (pick)
+                  Checkbox(
+                    value: widget.selected,
+                    onChanged: (_) => widget.toggle(),
+                  ),
+                _thumb(),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Semantics(
+                              container: true,
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ),
+                          if (photo != null) ...[
+                            const SizedBox(width: 6),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: c.primaryContainer,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.motion_photos_on_rounded,
+                                      size: 14,
+                                      color: c.onPrimaryContainer,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      tr('实况'),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: c.onPrimaryContainer,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Semantics(
+                        container: true,
+                        identifier:
+                            'transfer-${e.incoming ? "incoming" : "outgoing"}-${e.result.name}',
+                        label: '${e.resultLabel} · ${_direction(e)}',
+                        excludeSemantics: true,
+                        child: DefaultTextStyle(
+                          style: Theme.of(context).textTheme.bodySmall!
+                              .copyWith(color: c.onSurfaceVariant),
+                          child: Row(
+                            children: [
+                              Icon(
+                                e.incoming
+                                    ? Icons.south_west
+                                    : Icons.north_east,
+                                size: 16,
+                                color: c.primary,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  e.peer,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (status != null)
+                                Flexible(
+                                  child: Text(
+                                    ' · $status',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: e.result == HistoryResult.completed
+                                          ? null
+                                          : _tone,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Builder(
+                  builder: (ctx) {
+                    final trailing = ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (!pick) const Icon(Icons.more_vert, size: 21),
+                          const SizedBox(height: 4),
+                          Text(
+                            clock,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (pick) return trailing;
+                    return Semantics(
+                      container: true,
+                      button: true,
+                      label: tr('文件操作'),
+                      child: Tooltip(
+                        excludeFromSemantics: true,
+                        message: tr('文件操作'),
+                        child: InkWell(
+                          onTap: () {
+                            final box = ctx.findRenderObject()! as RenderBox;
+                            menu(
+                              box.localToGlobal(
+                                box.size.bottomRight(Offset.zero),
+                              ),
+                            );
+                          },
+                          child: trailing,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
         ),
-      ),
+      );
+    }
+
+    if (pick || !e.incoming || e.completed > 2) return content(null);
+    return ReceivedMotion(
+      e,
+      directory: widget.directory,
+      builder: (album) => content(album?.photos.singleOrNull),
     );
   }
 }

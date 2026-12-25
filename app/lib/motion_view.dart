@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 import 'package:video_player_win/video_player_win.dart';
 
 import 'history.dart';
+import 'inbox.dart' show sizeLabel;
 import 'motion_bridge.dart';
 import 'motion_photos.dart';
 import 'strings.dart';
@@ -97,7 +98,7 @@ class MotionBadge extends StatelessWidget {
       message: tr('预览和导出实况照片'),
       child: TextButton.icon(
         onPressed: enabled
-            ? () => _showMotion(context, photo, removePair: removePair)
+            ? () => showMotion(context, photo, removePair: removePair)
             : null,
         icon: const Icon(Icons.motion_photos_on_rounded, size: 17),
         label: Text([tr('实况'), if (photo.hdr) 'HDR'].join(' · ')),
@@ -120,20 +121,29 @@ class PairMotionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton.icon(
-    onPressed: enabled ? () => _showMotion(context, photo, manual: true) : null,
+    onPressed: enabled ? () => showMotion(context, photo, manual: true) : null,
     icon: const Icon(Icons.link_rounded),
     label: Text(tr('配对照片和视频')),
   );
 }
 
-Future<void> _showMotion(
+Future<void> showMotion(
   BuildContext context,
   MotionPhoto photo, {
   bool manual = false,
+  int? size,
+  VoidCallback? share,
   VoidCallback? removePair,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => _MotionDialog(photo, manual: manual, removePair: removePair),
+}) => Navigator.of(context).push<void>(
+  MaterialPageRoute(
+    builder: (_) => _MotionDialog(
+      photo,
+      manual: manual,
+      removePair: removePair,
+      size: size,
+      share: share,
+    ),
+  ),
 );
 
 String motionError(Object error) => switch (error) {
@@ -221,10 +231,11 @@ class _ExportOptions extends StatefulWidget {
     this.onChanged,
     this.selected = true,
     this.hasAvif = false,
+    this.single = false,
   });
 
   final String? initialTarget;
-  final bool supportsApple, busy, selected, hasAvif;
+  final bool supportsApple, busy, selected, hasAvif, single;
   final void Function(String target, {required bool gallery}) submit;
   final VoidCallback? onChanged;
 
@@ -262,9 +273,22 @@ class _ExportOptionsState extends State<_ExportOptions> {
       children: [
         DropdownButtonFormField<String>(
           initialValue: format,
+          alignment: AlignmentDirectional.centerEnd,
+          icon: const Icon(Icons.chevron_right),
           decoration: InputDecoration(
-            labelText: tr('导出格式'),
-            border: const OutlineInputBorder(),
+            prefixIcon: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Center(
+                widthFactor: 1,
+                child: Text(tr('导出格式'), style: theme.textTheme.labelLarge),
+              ),
+            ),
+            filled: true,
+            fillColor: c.surfaceContainerLow,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
+            ),
           ),
           isExpanded: true,
           items: [
@@ -297,39 +321,53 @@ class _ExportOptionsState extends State<_ExportOptions> {
           Text(
             tr('请取消选择 AVIF 照片，或改用安卓格式。'),
             style: note?.copyWith(color: c.error),
-          )
-        else
-          Text(
-            apple ? tr('导出照片和 MOV 两个配对文件。原件保持不变。') : tr('导出为单个动态照片文件。原件保持不变。'),
-            style: note?.copyWith(color: c.onSurfaceVariant),
           ),
-        const SizedBox(height: 10),
-        if (gallery) ...[
-          FilledButton.icon(
-            onPressed: enabled
-                ? () => widget.submit(format, gallery: true)
-                : null,
-            icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: Text(tr('保存到系统相册')),
-          ),
-          Text(
-            tr('能否播放实况取决于相册对所选格式的支持。'),
-            style: note?.copyWith(color: c.onSurfaceVariant),
-          ),
-          const SizedBox(height: 8),
-        ],
-        FilledButton.icon(
-          style: gallery
-              ? FilledButton.styleFrom(
-                  foregroundColor: c.onSecondaryContainer,
-                  backgroundColor: c.secondaryContainer,
-                )
-              : null,
-          onPressed: enabled
-              ? () => widget.submit(format, gallery: false)
-              : null,
-          icon: const Icon(Icons.save_alt_rounded),
-          label: Text(tr('导出副本')),
+        if (blocked || !widget.supportsApple) const SizedBox(height: 8),
+        Builder(
+          builder: (context) {
+            final export = FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 50),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                backgroundColor: gallery ? c.secondaryContainer : null,
+                foregroundColor: gallery ? c.onSecondaryContainer : null,
+              ),
+              onPressed: enabled
+                  ? () => widget.submit(format, gallery: false)
+                  : null,
+              icon: const Icon(Icons.save_alt_rounded, size: 20),
+              label: Text(tr('导出副本')),
+            );
+            if (!gallery) return export;
+            final save = FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 50),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              onPressed: enabled
+                  ? () => widget.submit(format, gallery: true)
+                  : null,
+              icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
+              label: Text(widget.single ? tr('保存到相册') : tr('保存到系统相册')),
+            );
+            if (!widget.single ||
+                MediaQuery.sizeOf(context).width - 36 <
+                    MediaQuery.textScalerOf(
+                      context,
+                    ).scale(useEnglish ? 360 : 290)) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [save, const SizedBox(height: 8), export],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: export),
+                const SizedBox(width: 10),
+                Expanded(child: save),
+              ],
+            );
+          },
         ),
         if (widget.busy) LinearProgressIndicator(semanticsLabel: tr('正在处理…')),
       ],
@@ -338,7 +376,15 @@ class _ExportOptionsState extends State<_ExportOptions> {
 }
 
 class _MotionDialog extends StatefulWidget {
-  const _MotionDialog(this.photo, {required this.manual, this.removePair});
+  const _MotionDialog(
+    this.photo, {
+    required this.manual,
+    this.removePair,
+    this.size,
+    this.share,
+  });
+  final int? size;
+  final VoidCallback? share;
   final VoidCallback? removePair;
   final MotionPhoto photo;
   final bool manual;
@@ -352,6 +398,8 @@ class _MotionDialogState extends State<_MotionDialog> {
   bool get apple =>
       defaultTargetPlatform == TargetPlatform.iOS ||
       defaultTargetPlatform == TargetPlatform.macOS;
+  final _playerKey = GlobalKey();
+  final _optionsKey = GlobalKey();
   bool _busy = false;
   String? _notice;
   bool _failed = false;
@@ -397,92 +445,141 @@ class _MotionDialogState extends State<_MotionDialog> {
     return tr('实况照片已添加到「照片」。');
   }
 
-  Widget _file(String path, IconData icon) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(
-      children: [
-        Icon(icon, size: 18),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            p.basename(path),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = theme.colorScheme;
+    final caption = theme.textTheme.bodyMedium?.copyWith(
+      color: c.onSurfaceVariant,
+    );
+    final options = Column(
+      key: _optionsKey,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (apple && photo.supportsApple)
+          FilledButton.tonalIcon(
+            onPressed: _busy ? null : () => _run(_photos),
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: Text(tr('添加到「照片」')),
+          ),
+        if (apple && photo.supportsApple) const SizedBox(height: 16),
+        _ExportOptions(
+          single: true,
+          initialTarget: _initialTarget([photo]),
+          supportsApple: photo.supportsApple,
+          busy: _busy,
+          onChanged: () => setState(() => _notice = null),
+          submit: (target, {required gallery}) =>
+              _run(() => _save(target, gallery: gallery)),
+        ),
+        if (_notice != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _notice!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: _failed ? c.error : c.primary,
+                ),
+              ),
+            ),
+          ),
+        if (widget.removePair != null)
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () {
+                    Navigator.pop(context);
+                    widget.removePair!();
+                  },
+            child: Text(tr('从列表移除这两个文件')),
+          ),
+      ],
+    );
+    final header = Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                p.basename(photo.path),
+                style: caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (widget.size != null)
+              Text(' · ${sizeLabel(widget.size!)}', style: caption),
+            if (photo.hdr) Text(' · HDR', style: caption),
+          ],
+        ),
+        if (photo.video != null)
+          Text(
+            p.basename(photo.video!),
+            style: caption,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        const SizedBox(height: 16),
+      ],
+    );
     return PopScope(
       canPop: !_busy,
-      child: AlertDialog(
-        scrollable: true,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-        title: Text(widget.manual ? tr('配对照片和视频') : tr('实况照片')),
-        content: SizedBox(
-          width: 390,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _file(photo.path, Icons.image_outlined),
-              if (photo.video != null)
-                _file(photo.video!, Icons.movie_outlined),
-              const SizedBox(height: 8),
-              MotionPhotoPreview(photo),
-              const SizedBox(height: 16),
-              if (apple && photo.supportsApple)
-                FilledButton.tonalIcon(
-                  onPressed: _busy ? null : () => _run(_photos),
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                  label: Text(tr('添加到「照片」')),
-                ),
-              if (apple && photo.supportsApple) const SizedBox(height: 16),
-              _ExportOptions(
-                initialTarget: _initialTarget([photo]),
-                supportsApple: photo.supportsApple,
-                busy: _busy,
-                onChanged: () => setState(() => _notice = null),
-                submit: (target, {required gallery}) =>
-                    _run(() => _save(target, gallery: gallery)),
+      child: Scaffold(
+        appBar: AppBar(
+          centerTitle: true,
+          leading: IconButton(
+            tooltip: tr('关闭'),
+            onPressed: _busy ? null : () => Navigator.pop(context),
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: Text(widget.manual ? tr('配对照片和视频') : tr('实况照片')),
+          actions: [
+            if (widget.share != null)
+              IconButton(
+                tooltip: tr('分享'),
+                onPressed: _busy ? null : widget.share,
+                icon: const Icon(Icons.share_outlined),
               ),
-              if (_notice != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _notice!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: _failed ? c.error : c.primary,
-                      ),
+          ],
+        ),
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (ctx, box) {
+              final wide = box.maxWidth >= 810;
+              final video = MotionPhotoPreview(photo, key: _playerKey);
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: wide ? 1080 : 560),
+                    child: Column(
+                      children: [
+                        header,
+                        if (wide)
+                          Row(
+                            children: [
+                              Expanded(flex: 3, child: video),
+                              const SizedBox(width: 32),
+                              Expanded(flex: 2, child: options),
+                            ],
+                          )
+                        else ...[
+                          video,
+                          const SizedBox(height: 14),
+                          options,
+                        ],
+                      ],
                     ),
                   ),
                 ),
-            ],
+              );
+            },
           ),
         ),
-        actions: [
-          if (widget.removePair != null)
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () {
-                      Navigator.pop(context);
-                      widget.removePair!();
-                    },
-              child: Text(tr('从列表移除这两个文件')),
-            ),
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context),
-            child: Text(tr('关闭')),
-          ),
-        ],
       ),
     );
   }
@@ -509,6 +606,7 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
   WinVideoPlayerController? _windows;
   late final Future<void> _opening;
   String? _clip;
+  bool muted = false;
   bool _failed = false;
   late final _release = widget.release;
 
@@ -602,6 +700,8 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
           final duration = value.duration.inMilliseconds;
           return _frame(
             aspectRatio: value.aspectRatio,
+            position: value.position,
+            durationTime: value.duration,
             playing: value.isPlaying,
             toggle: value.isPlaying ? windows.pause : windows.play,
             clip: child!,
@@ -630,6 +730,8 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
         if (value.hasError) return _error();
         return _frame(
           aspectRatio: value.aspectRatio,
+          position: value.position,
+          durationTime: value.duration,
           playing: value.isPlaying,
           toggle: value.isPlaying ? player.pause : player.play,
           clip: child!,
@@ -646,23 +748,43 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
     );
   }
 
+  String _time(Duration t) =>
+      '${t.inMinutes}:${t.inSeconds.remainder(60).toString().padLeft(2, '0')}';
   Widget _frame({
     required double aspectRatio,
+    required Duration position,
+    required Duration durationTime,
     required bool playing,
     required Future<void> Function() toggle,
     required Widget clip,
     required Widget progress,
   }) => Column(
     children: [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: ColoredBox(
-          color: Colors.black,
-          child: SizedBox(
-            width: double.infinity,
-            height: MediaQuery.sizeOf(context).height.clamp(340, 900) * .32,
-            child: Center(
-              child: AspectRatio(aspectRatio: aspectRatio, child: clip),
+      SizedBox(
+        height:
+            (MediaQuery.sizeOf(context).height -
+                    (MediaQuery.sizeOf(context).width >= 810 ? 190 : 340))
+                .clamp(180.0, 780.0),
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: aspectRatio,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  clip,
+                  const Positioned(
+                    left: 12,
+                    top: 12,
+                    child: Icon(
+                      Icons.motion_photos_on_rounded,
+                      color: Colors.white,
+                      shadows: [Shadow(blurRadius: 5)],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -675,6 +797,22 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
             onPressed: () => _control(toggle),
           ),
           Expanded(child: progress),
+          const SizedBox(width: 8),
+          Text(
+            '${_time(position)} / ${_time(durationTime)}',
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+          IconButton(
+            tooltip: muted ? tr('取消静音') : tr('静音'),
+            icon: Icon(
+              muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
+            ),
+            onPressed: () => _control(() async {
+              final volume = muted ? 1.0 : 0.0;
+              await (_windows?.setVolume(volume) ?? _player!.setVolume(volume));
+              if (mounted) setState(() => muted = !muted);
+            }),
+          ),
         ],
       ),
     ],

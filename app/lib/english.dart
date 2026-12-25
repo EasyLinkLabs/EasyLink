@@ -1,5 +1,9 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "实况照片设置": "Motion photo settings",
+  "发送方式": "Send mode",
+  "无法识别接收设备时，保留原件。": "Keep originals if the receiving device is unknown.",
+  "保存到相册": "Save to gallery",
   "直接保存到相册需要 Android 10 或更高版本。请在接收页选择 Pictures 文件夹，再导出副本。":
       "Saving to the gallery requires Android 10 or later. Choose Pictures on the Receive page, then export a copy.",
   "系统相册": "the system gallery",

@@ -2094,7 +2094,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       }
                     },
             ),
-            row(tr('实况照片'), () async {
+            row(tr('实况照片设置'), () async {
               final choice = await motionSettings(context, v2Prefs.motion);
               if (choice == null || !mounted) return;
               setState(() => v2Prefs.motion = choice);
