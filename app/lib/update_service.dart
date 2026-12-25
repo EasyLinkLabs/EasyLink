@@ -16,7 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'strings.dart';
 
 // Tested against pubspec.yaml. Apple developer previews have a separate counter.
-const currentVersion = '0.12.7';
+const currentVersion = '0.12.8';
 const currentApplePreview = 1;
 const _repository = 'EasyLinkLabs/EasyLink';
 const _api = 'https://api.github.com/repos/$_repository/releases';

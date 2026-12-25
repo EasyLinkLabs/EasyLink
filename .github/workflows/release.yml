@@ -214,9 +214,9 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.12.7 ]]; then
-            changes="**本轮更新**　传输历史中的实况标识移到文件名旁，点按记录即可全屏预览。新增播放时间和静音控制，优化手机和电脑上的导出布局。实况设置与摄像头和麦克风设置统一，点击保存后生效。"
-            news="Open Motion Photos directly from transfer history. The full-screen preview shows playback time, mute controls and a responsive export panel. Motion Photo settings now use the same dialog and Save button as the camera and microphone settings."
+          if [[ "$APP_VERSION" == 0.12.8 ]]; then
+            changes="**本轮更新**　改善小米实况照片转换后在 vivo 系统相册中的识别，导出时跳过偏移异常的 EXIF 缩略图。"
+            news="Improve vivo Gallery recognition of converted Xiaomi Motion Photos and skip JPEG thumbnails with invalid EXIF offsets during export."
           elif [[ "$APP_VERSION" == 0.12.6 ]]; then
             changes="**本轮更新**　新增实况照片原件互传、应用内预览和批量转换，安卓可保存到系统相册。默认保留原件，可在「设置 → 实况照片」开启智能适配。大文件采用流式读写，取消原有的文件大小上限。实况播放效果取决于设备和相册支持。"
             news="Send original Motion Photos, preview clips in EasyLink and convert photos in batches. On Android, save copies to the system gallery. Originals are sent by default. Turn on Smart adaptation in Settings to match the receiving device. Streaming removes the previous file size limits. Playback depends on device and gallery support."
