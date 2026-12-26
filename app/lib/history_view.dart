@@ -1020,7 +1020,7 @@ class _HistoryRowState extends State<_HistoryRow> {
             if (previewSent)
               action(
                 Icons.motion_photos_on_rounded,
-                sent.motionTicket == null ? tr('重新选择实况原片') : tr('预览实况原片'),
+                sent.hasMotionSource ? tr('预览实况原片') : tr('重新选择实况原片'),
                 primary,
               ),
             if (run != null) ...[

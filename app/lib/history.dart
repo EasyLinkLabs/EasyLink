@@ -1,13 +1,36 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'strings.dart';
 
 enum HistoryResult { completed, partial, failed, cancelled, rejected }
+
+// A local record identifier, never an Android content URI or a session
+// ticket. Only the app-private Android store can resolve it on a user tap.
+class SentMotionLink {
+  SentMotionLink._(this._history, Object? saved)
+    : id = saved is String && _valid.hasMatch(saved) ? saved : _newId();
+  static final _valid = RegExp(r'^[a-f0-9]{32}$');
+  static final _random = Random.secure();
+  static String _newId() => List.generate(
+    16,
+    (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+
+  final String id;
+  final TransferHistory _history;
+  bool get available => _history._linked.contains(id);
+
+  // Only invoked after the user explicitly reselects and verifies a photo.
+  Future<bool> reconnect(List<String> tickets) =>
+      _history._reconnect(this, tickets);
+}
 
 /// Acknowledged files only. An outgoing entry never keeps a source path.
 class HistoryFile {
@@ -19,6 +42,7 @@ class HistoryFile {
     this.sentMotion = false,
     this.motionTicket,
     this.motionVideoTicket,
+    this.motionLink,
   });
 
   final String name;
@@ -30,6 +54,9 @@ class HistoryFile {
   final Future<String?>? motionTicket;
   // A paired original needs both grants, even if sent as a single image.
   final Future<String?>? motionVideoTicket;
+  final SentMotionLink? motionLink;
+  bool get hasMotionSource =>
+      motionTicket != null || motionLink?.available == true;
   // Only a rendered square, never the original sender's file or its metadata.
   static const previewEdge = 88;
   final Uint8List? thumbnail;
@@ -62,6 +89,7 @@ class HistoryFile {
     'path': ?path,
     'size': ?size,
     if (sentMotion) 'motion': true,
+    if (sentMotion && motionLink != null) 'motionRef': motionLink!.id,
     if (previews && thumbnail != null) 'preview': base64Encode(thumbnail!),
   };
 }
@@ -137,6 +165,7 @@ class HistoryEntry {
             sentMotion: file.sentMotion,
             motionTicket: file.motionTicket,
             motionVideoTicket: file.motionVideoTicket,
+            motionLink: file.motionLink,
           ),
         );
       } else {
@@ -169,7 +198,11 @@ class HistoryEntry {
   // Bound and revalidate local metadata as well as values loaded from disk.
   // A history path is for display only. Opening it requires a fresh user
   // gesture and validation by the inbox, never an automatic file operation.
-  static HistoryEntry _decode(Object? data, {List<HistoryFile>? live}) {
+  static HistoryEntry _decode(
+    Object? data, {
+    List<HistoryFile>? live,
+    TransferHistory? owner,
+  }) {
     final map = data as Map;
     final incoming = map['incoming'] as bool;
     final time = DateTime.fromMillisecondsSinceEpoch(map['time'] as int);
@@ -188,6 +221,8 @@ class HistoryEntry {
       throw const FormatException();
     }
     final files = <HistoryFile>[];
+    // Two delivered rows produced by one photo share the same original.
+    final links = <Future<String?>, SentMotionLink>{};
     for (final (index, item) in raw.indexed) {
       final file = item as Map;
       final name = file['name'] as String;
@@ -215,6 +250,13 @@ class HistoryEntry {
           !path.startsWith('//');
       final sentMotion = !incoming && file['motion'] == true;
       final original = sentMotion && live != null ? live[index] : null;
+      SentMotionLink? link;
+      if (sentMotion && owner != null) {
+        final ticket = original?.motionTicket;
+        link = ticket == null
+            ? SentMotionLink._(owner, file['motionRef'])
+            : links.putIfAbsent(ticket, () => SentMotionLink._(owner, null));
+      }
       files.add(
         HistoryFile(
           name: name,
@@ -223,6 +265,7 @@ class HistoryEntry {
           sentMotion: sentMotion,
           motionTicket: original?.motionTicket,
           motionVideoTicket: original?.motionVideoTicket,
+          motionLink: link,
           thumbnail: incoming ? null : HistoryFile._preview(file['preview']),
         ),
       );
@@ -247,13 +290,21 @@ class HistoryEntry {
 /// One owner shares this log between the sending and receiving controllers.
 /// Reads, writes and clears are serialized, even during startup or shutdown.
 class TransferHistory extends ChangeNotifier {
-  TransferHistory({Future<Directory> Function()? directory})
-    : _directory = directory ?? getApplicationSupportDirectory {
+  TransferHistory({
+    Future<Directory> Function()? directory,
+    MethodChannel? motionChannel,
+  }) : _directory = directory ?? getApplicationSupportDirectory,
+       _share =
+           motionChannel ??
+           (Platform.isAndroid
+               ? const MethodChannel('io.easylinklabs.easylink/share')
+               : null) {
     _pending = ready = _load();
   }
 
   TransferHistory.memory([Iterable<HistoryEntry> initial = const []])
-    : _directory = null {
+    : _directory = null,
+      _share = null {
     _items = _bounded(
       initial.map((e) => HistoryEntry._decode(e._encode(), live: e.files)),
     );
@@ -265,6 +316,9 @@ class TransferHistory extends ChangeNotifier {
   static const _maxBytes = 8 * 1024 * 1024;
   static const _fileName = 'transfer-history-v1.json';
   final Future<Directory> Function()? _directory;
+  final MethodChannel? _share;
+  TransferHistory? get _linkOwner => _share == null ? null : this;
+  Set<String> _linked = const {};
   late final Future<void> ready;
   late Future<void> _pending;
   bool _loading = true;
@@ -317,7 +371,10 @@ class TransferHistory extends ChangeNotifier {
     try {
       final target = await _target();
       final type = await FileSystemEntity.type(target.path, followLinks: false);
-      if (type == FileSystemEntityType.notFound) return;
+      if (type == FileSystemEntityType.notFound) {
+        await _syncLinks(const []);
+        return;
+      }
       if (type != FileSystemEntityType.file) throw const FileSystemException();
       if (await target.length() > _maxBytes) throw const FormatException();
       final data = jsonDecode(await target.readAsString());
@@ -329,12 +386,13 @@ class TransferHistory extends ChangeNotifier {
         2 * limitPerDirection,
       )) {
         try {
-          parsed.add(HistoryEntry._decode(item));
+          parsed.add(HistoryEntry._decode(item, owner: _linkOwner));
         } catch (_) {
           _warning = tr('部分本机记录已损坏，已跳过。');
         }
       }
       _items = _bounded(parsed);
+      await _syncLinks(_items);
     } on FormatException {
       _warning = tr('本机记录已损坏，将从本次传输重新记录。');
     } catch (_) {
@@ -346,6 +404,62 @@ class TransferHistory extends ChangeNotifier {
       if (!_disposed) notifyListeners();
     }
   }
+
+  // Transfer history is authoritative. Update grants only after a successful
+  // atomic write (or load), including deletions and automatic history eviction.
+  Future<void> _syncLinks(
+    List<HistoryEntry> items, {
+    HistoryEntry? added,
+    Map<String, List<String>>? reconnect,
+  }) async {
+    if (_share == null) return;
+    final keep = {
+      for (final entry in items)
+        for (final file in entry.files)
+          if (file.motionLink case final link?) link.id,
+    };
+    final bind = <String, List<String>>{...?reconnect};
+    try {
+      if (added != null) {
+        for (final file in added.files) {
+          final id = file.motionLink?.id;
+          if (id == null || !keep.contains(id) || bind.containsKey(id)) {
+            continue;
+          }
+          final still = await file.motionTicket;
+          final clip = await file.motionVideoTicket;
+          if (still != null &&
+              (clip != null || file.motionVideoTicket == null)) {
+            bind[id] = [still, ?clip];
+          }
+        }
+      }
+      final saved = await _share.invokeListMethod<String>('syncMotionHistory', {
+        'keep': keep.toList(),
+        'bind': bind,
+      });
+      _linked = saved?.where(keep.contains).toSet() ?? const {};
+    } on Exception {
+      // A provider can refuse long-term access. Keep the transfer and its
+      // current-session preview usable. A later tap can request reselection.
+      _linked = _linked.intersection(keep)..removeAll(bind.keys);
+    }
+  }
+
+  Future<bool> _reconnect(SentMotionLink link, List<String> tickets) =>
+      _enqueue(() async {
+        if (_readFailed ||
+            !entries.any(
+              (entry) =>
+                  entry.files.any((file) => identical(file.motionLink, link)),
+            )) {
+          return false;
+        }
+        // Pre-upgrade rows first acquire an ID here. Never bind by filename.
+        await _store(_items);
+        await _syncLinks(_items, reconnect: {link.id: tickets});
+        return link.available;
+      });
 
   Future<void> _store(List<HistoryEntry> items) async {
     if (_directory == null) return;
@@ -387,7 +501,11 @@ class TransferHistory extends ChangeNotifier {
   }
 
   Future<bool> add(HistoryEntry entry) => _enqueue(() async {
-    final safe = HistoryEntry._decode(entry._encode(), live: entry.files);
+    final safe = HistoryEntry._decode(
+      entry._encode(),
+      live: entry.files,
+      owner: _linkOwner,
+    );
     if (safe.peer == entry.peer) {
       HistoryEntry.sessionSource[safe] = HistoryEntry.sessionSource[entry];
       HistoryEntry.sessionIdentity[safe] = HistoryEntry.sessionIdentity[entry];
@@ -395,6 +513,7 @@ class TransferHistory extends ChangeNotifier {
     _items = _bounded([safe, ..._items]);
     if (_readFailed) return false;
     await _store(_items);
+    await _syncLinks(_items, added: safe);
     _warning = null;
     return true;
   });
@@ -405,6 +524,7 @@ class TransferHistory extends ChangeNotifier {
       _items.where((e) => !selected.contains(e)),
     );
     await _store(kept);
+    await _syncLinks(kept);
     _items = kept;
     _warning = null;
     return true;
@@ -417,6 +537,7 @@ class TransferHistory extends ChangeNotifier {
       _items.where((item) => incoming != null && item.incoming != incoming),
     );
     await _store(kept);
+    await _syncLinks(kept);
     _items = kept;
     _readFailed = false;
     _warning = null;

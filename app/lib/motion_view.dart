@@ -148,6 +148,11 @@ Future<MotionPhoto?> _reopenMotion(
   List<String> leases,
 ) async {
   try {
+    final link = file.motionLink;
+    if (link != null && link.available) {
+      leases.addAll(await MotionBridge.reopenSaved(link.id));
+      return await _inspectSelectedMotion(leases);
+    }
     final ticket = await file.motionTicket;
     if (ticket == null) return null;
     final videoTicket = await file.motionVideoTicket;
@@ -162,6 +167,53 @@ Future<MotionPhoto?> _reopenMotion(
     // A missing provider or an expired grant can be recovered by reselecting.
     return null;
   }
+}
+
+// Older rows have neither a grant nor the original content identity.
+// A converted filename or a renamed photo may still be the right capture,
+// but do not silently remember an unrelated selection.
+Future<bool?> _confirmMotionLink(
+  BuildContext context,
+  HistoryFile file,
+  MotionPhoto photo,
+) async {
+  final paths = [photo.path, ?photo.video];
+  final match = paths
+      .where((path) => p.posix.basename(path) == file.name)
+      .firstOrNull;
+  if (match != null) {
+    if (file.size == null) return true;
+    final size = match.startsWith('/proc/self/fd/')
+        ? int.tryParse(p.posix.basename(p.posix.dirname(match)))
+        : await File(match).length();
+    if (size == file.size) return true;
+  }
+  if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
+    return null;
+  }
+  return showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      scrollable: true,
+      title: Text(tr('关联这张实况照片？')),
+      content: Text(
+        tr('所选原片与「{0}」的文件名或大小不同。关联后，这条记录将打开「{1}」。', [
+          file.name,
+          p.posix.basename(photo.path),
+        ]),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(tr('仅本次预览')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(tr('关联并预览')),
+        ),
+      ],
+    ),
+  );
 }
 
 Future<void> showSentMotion(BuildContext context, HistoryFile file) async {
@@ -180,7 +232,11 @@ Future<void> showSentMotion(BuildContext context, HistoryFile file) async {
         builder: (ctx) => AlertDialog(
           scrollable: true,
           title: Text(tr('重新选择实况原片')),
-          content: Text(tr('无法再读取「{0}」。请重新选择原片预览，无需发送。', [file.name])),
+          content: Text(
+            file.motionLink == null
+                ? tr('无法再读取「{0}」。请重新选择原片预览，无需发送。', [file.name])
+                : tr('请选择「{0}」对应的原片。易连会记住这次选择，方便下次直接预览，无需重新发送。', [file.name]),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
@@ -208,6 +264,28 @@ Future<void> showSentMotion(BuildContext context, HistoryFile file) async {
         ).showSnackBar(SnackBar(content: Text(tr('请选择一张实况照片，或配套的照片和视频。'))));
         return;
       }
+      final link = file.motionLink;
+      final confirm = link != null
+          ? await _confirmMotionLink(context, file, photo)
+          : false;
+      if (confirm == null || !context.mounted || route?.isCurrent != true) {
+        return;
+      }
+      if (link != null && confirm) {
+        final tickets = <String>[];
+        for (final path in [photo.path, ?photo.video]) {
+          final ticket = await MotionBridge.rememberSent(path);
+          if (ticket != null) tickets.add(ticket);
+        }
+        final linked =
+            tickets.length == leases.length && await link.reconnect(tickets);
+        if (!context.mounted || route?.isCurrent != true) return;
+        if (!linked) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(tr('未能保留原片访问权限，下次可能需要重新选择。'))));
+        }
+      }
     }
     if (photo == null) throw const FileSystemException();
     await showMotion(context, photo);
@@ -231,7 +309,7 @@ class SentMotionBadge extends StatelessWidget {
     if (!canPreviewSentMotion(file)) return const MotionLabel();
     return _MotionButton(
       onPressed: () => showSentMotion(context, file),
-      tooltip: file.motionTicket == null ? tr('重新选择实况原片') : tr('预览实况原片'),
+      tooltip: file.hasMotionSource ? tr('预览实况原片') : tr('重新选择实况原片'),
     );
   }
 }

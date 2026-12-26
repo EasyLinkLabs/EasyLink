@@ -47,6 +47,11 @@ class _AndroidPicker {
       picks++;
       return selection;
     });
+    String? resolveTicket(String ticket) {
+      final index = int.parse(ticket.split('-').last);
+      return leases[remembered[index]];
+    }
+
     MotionBridge.debugInspectionCore = inspection;
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
@@ -54,8 +59,24 @@ class _AndroidPicker {
           remembered.add(call.arguments as String);
           return 'ticket-${remembered.length - 1}';
         case 'reopenMotion':
-          final index = int.parse((call.arguments as String).split('-').last);
-          return leases[remembered[index]];
+          return resolveTicket(call.arguments as String);
+        case 'syncMotionHistory':
+          final args = call.arguments as Map;
+          final keep = (args['keep'] as List).cast<String>().toSet();
+          saved.removeWhere((id, _) => !keep.contains(id));
+          for (final entry in (args['bind'] as Map).entries) {
+            final tickets = (entry.value as List).cast<String>();
+            final sources = tickets
+                .map(resolveTicket)
+                .whereType<String>()
+                .toList();
+            if (sources.length == tickets.length && keep.contains(entry.key)) {
+              saved[entry.key as String] = sources;
+            }
+          }
+          return saved.keys.toList();
+        case 'reopenSavedMotion':
+          return saved[call.arguments];
         case 'release':
           released.addAll((call.arguments as List).cast<String>());
           return null;
@@ -69,6 +90,7 @@ class _AndroidPicker {
       messenger.setMockMethodCallHandler(files, null);
     });
   }
+  final saved = <String, List<String>>{};
   int picks = 0;
   List<String> selection = [];
   final remembered = <String>[];
@@ -256,6 +278,219 @@ void main() {
         expect(picker.released, leases.values);
         picker.released.clear();
       }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  for (final paired in [false, true]) {
+    testWidgets(
+      'Android sent history reopens after a cold start (paired: $paired)',
+      (tester) async {
+        const still = '/proc/self/fd/12/345/678/1234/live.jpg';
+        const reopened = '/proc/self/fd/65/345/678/1234/live.jpg';
+        const clip = '/data/user/0/app/cache/shares/session/live.mov';
+        const reopenedClip = '/data/user/0/app/cache/shares/new/live.mov';
+        final picker = _AndroidPicker(tester, {
+          still: reopened,
+          clip: reopenedClip,
+        });
+        final directory = Directory.systemTemp.createTempSync(
+          'el-motion-cold-',
+        );
+        addTearDown(() => directory.deleteSync(recursive: true));
+        TransferHistory open() => TransferHistory(
+          directory: () async => directory,
+          motionChannel: const MethodChannel('io.easylinklabs.easylink/share'),
+        );
+        late TransferHistory history;
+        await tester.runAsync(() async {
+          final first = open();
+          final ticket = MotionBridge.rememberSent(still);
+          final videoTicket = paired ? MotionBridge.rememberSent(clip) : null;
+          final files = [
+            for (final name in ['live.jpg', if (paired) 'live.mov'])
+              HistoryFile(
+                name: name,
+                sentMotion: true,
+                motionTicket: ticket,
+                motionVideoTicket: videoTicket,
+              ),
+          ];
+          final stored = await first.add(
+            HistoryEntry(
+              incoming: false,
+              peer: 'Phone',
+              time: DateTime.now(),
+              total: files.length,
+              result: HistoryResult.completed,
+              files: files,
+            ),
+          );
+          expect(stored, isTrue);
+          expect(picker.saved, hasLength(1));
+          final json = directory
+              .listSync()
+              .whereType<File>()
+              .single
+              .readAsStringSync();
+          expect(json, contains('motionRef'));
+          for (final secret in [
+            '/proc/self',
+            '/data/user',
+            'ticket-',
+            'content://',
+          ]) {
+            expect(json, isNot(contains(secret)));
+          }
+          first.dispose();
+          picker.remembered.clear();
+          history = open();
+          await history.ready;
+        });
+        addTearDown(history.dispose);
+        final file = history.sent.single.files.last;
+        expect(file.motionTicket, isNull);
+        expect(file.motionVideoTicket, isNull);
+        expect(file.motionLink!.available, isTrue);
+        expect(picker.inspection.requests, isEmpty);
+        await tester.pumpWidget(
+          MaterialApp(home: HistoryView(history: history, unified: true)),
+        );
+        await tester.pumpAndSettle();
+        if (paired) {
+          await tester.tap(find.text('2 个文件'));
+          await tester.pumpAndSettle();
+          expect(find.byType(BatchView), findsOneWidget);
+        }
+        for (final _ in history.sent.single.files) {
+          picker.inspection.events.add({
+            'type': 'motion',
+            'embedded': !paired,
+            if (paired) 'identifier': 'paired-clip',
+          });
+        }
+        await tester.tap(find.text(file.name));
+        await tester.pumpAndSettle();
+        final photo = tester
+            .widget<MotionPhotoPreview>(find.byType(MotionPhotoPreview))
+            .photo;
+        expect(photo.path, reopened);
+        expect(photo.video, paired ? reopenedClip : null);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(picker.picks, 0);
+        expect(picker.remembered, isEmpty);
+        await tester.tap(find.byTooltip('关闭'));
+        await tester.pumpAndSettle();
+        expect(picker.released, [reopened, if (paired) reopenedClip]);
+        await tester.runAsync(() async {
+          expect(await history.clear(incoming: true), isTrue);
+          expect(picker.saved, hasLength(1));
+          expect(await history.remove({history.sent.single}), isTrue);
+          expect(picker.saved, isEmpty);
+          expect(await file.motionLink!.reconnect(['stale-ticket']), isFalse);
+        });
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets(
+    'reselecting one legacy row survives relaunch without linking a same-name file',
+    (tester) async {
+      const path = '/proc/self/fd/12/345/678/1234/old.jpg';
+      final picker = _AndroidPicker(tester, {path: path});
+      final directory = Directory.systemTemp.createTempSync(
+        'el-motion-legacy-',
+      );
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final journal = File(p.join(directory.path, 'transfer-history-v1.json'));
+      journal.writeAsStringSync(
+        '{"version":1,"entries":[{"incoming":false,'
+        '"time":1700000000000,"peer":"Phone","total":2,"result":"completed",'
+        '"files":[{"name":"old.jpg","motion":true},{"name":"old.jpg","motion":true}]}]}',
+      );
+      await tester.runAsync(() async {
+        final first = TransferHistory(
+          directory: () async => directory,
+          motionChannel: const MethodChannel('io.easylinklabs.easylink/share'),
+        );
+        await first.ready;
+        final firstLink = first.sent.single.files.first.motionLink!;
+        expect(firstLink.available, isFalse);
+        expect(
+          await firstLink.reconnect([(await MotionBridge.rememberSent(path))!]),
+          isTrue,
+        );
+        first.dispose();
+        picker.remembered.clear();
+        final second = TransferHistory(
+          directory: () async => directory,
+          motionChannel: const MethodChannel('io.easylinklabs.easylink/share'),
+        );
+        await second.ready;
+        final rows = second.sent.single.files;
+        expect(rows.first.motionLink!.available, isTrue);
+        expect(rows.last.motionLink!.available, isFalse);
+        expect(await MotionBridge.reopenSaved(rows.first.motionLink!.id), [
+          path,
+        ]);
+        expect(await second.clear(incoming: false), isTrue);
+        expect(picker.saved, isEmpty);
+        second.dispose();
+      });
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'a different original can be previewed without changing an old history entry',
+    (tester) async {
+      const candidate = '/proc/self/fd/43/345/678/1000/other.jpg';
+      final picker = _AndroidPicker(tester, {candidate: candidate});
+      final directory = Directory.systemTemp.createTempSync(
+        'el-motion-mismatch-',
+      );
+      addTearDown(() => directory.deleteSync(recursive: true));
+      late TransferHistory history;
+      await tester.runAsync(() async {
+        history = TransferHistory(
+          directory: () async => directory,
+          motionChannel: const MethodChannel('io.easylinklabs.easylink/share'),
+        );
+        await history.add(
+          HistoryEntry(
+            incoming: false,
+            peer: 'Phone',
+            time: DateTime.now(),
+            total: 1,
+            result: HistoryResult.completed,
+            files: const [
+              HistoryFile(name: 'original.jpg', sentMotion: true, size: 1000),
+            ],
+          ),
+        );
+      });
+      addTearDown(history.dispose);
+      picker.selection = [candidate];
+      picker.inspection.events.add({'type': 'motion', 'embedded': true});
+      await tester.pumpWidget(
+        MaterialApp(home: HistoryView(history: history, unified: true)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('original.jpg'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('选择原片'));
+      await tester.pumpAndSettle();
+      expect(find.text('关联并预览'), findsOneWidget);
+      await tester.tap(find.text('仅本次预览'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MotionPhotoPreview), findsOneWidget);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(picker.saved, isEmpty);
+      expect(picker.remembered, isEmpty);
+      expect(picker.released, [candidate]);
+      expect(history.sent.single.files.single.motionLink!.available, isFalse);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );

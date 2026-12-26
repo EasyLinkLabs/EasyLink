@@ -721,7 +721,7 @@ class MainActivity : FlutterActivity() {
                 type = "*/*"
                 if (media) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             }
             try {
                 startActivityForResult(documents, PICK_REQUEST)
@@ -730,7 +730,8 @@ class MainActivity : FlutterActivity() {
                 val fallback = ActivityResultContracts.PickMultipleVisualMedia().createIntent(
                     this, PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                 )
-                startActivityForResult(fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_REQUEST)
+                fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                startActivityForResult(fallback, PICK_REQUEST)
             }
         } catch (_: Exception) {
             pendingPick = null

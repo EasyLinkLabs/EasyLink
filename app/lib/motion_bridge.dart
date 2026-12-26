@@ -82,9 +82,21 @@ abstract final class MotionBridge {
     return path != null && _androidSource(path) ? path : null;
   }
 
-  // A fresh, explicit selection is for preview only, never the send queue.
+  static Future<List<String>> reopenSaved(String id) async {
+    final paths = await _share.invokeListMethod<String>(
+      'reopenSavedMotion',
+      id,
+    );
+    return _checkedSelection(paths);
+  }
+
+  // A fresh, explicit selection is for history only, never the send queue.
   static Future<List<String>> pickSentPreview() async {
     final paths = await _files.invokeListMethod<String>('pickMedia');
+    return _checkedSelection(paths);
+  }
+
+  static Future<List<String>> _checkedSelection(List<String>? paths) async {
     if (paths == null) return const [];
     if (!paths.every(_androidSource)) {
       await releaseSent(paths.where(_androidSource).toList());

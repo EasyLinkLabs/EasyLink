@@ -1,5 +1,7 @@
 package io.easylinklabs.easylink
 
+import java.io.DataInput
+import java.io.DataOutput
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -38,6 +40,16 @@ internal class ShareRejected(val code: String) : Exception()
 // reopens a sent photo. Identify the bytes during the existing copy, never
 // with a second pass over the selection.
 internal class MotionCopy(val size: Long, private val digest: ByteArray) {
+    fun write(output: DataOutput) {
+        output.writeLong(size)
+        output.write(digest)
+    }
+
+    companion object {
+        fun read(input: DataInput) =
+            MotionCopy(input.readLong(), ByteArray(32).also(input::readFully))
+    }
+
     fun matches(other: MotionCopy) =
         size == other.size && MessageDigest.isEqual(digest, other.digest)
 }

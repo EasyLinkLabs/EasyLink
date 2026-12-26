@@ -74,7 +74,16 @@ const englishMessages = <String, String>{
   "重新选择实况原片": "Choose the original motion photo again",
   "无法再读取「{0}」。请重新选择原片预览，无需发送。":
       "EasyLink can no longer read “{0}”. Choose the original to preview it without resending.",
+  "关联这张实况照片？": "Link this motion photo?",
+  "所选原片与「{0}」的文件名或大小不同。关联后，这条记录将打开「{1}」。":
+      "The name or size differs from “{0}”. Linking will make this entry open “{1}”.",
+  "仅本次预览": "Preview once",
+  "关联并预览": "Link and preview",
   "选择原片": "Choose original",
+  "请选择「{0}」对应的原片。易连会记住这次选择，方便下次直接预览，无需重新发送。":
+      "Choose the original for “{0}”. EasyLink will remember your choice for future previews. You don’t need to send it again.",
+  "未能保留原片访问权限，下次可能需要重新选择。":
+      "EasyLink couldn’t retain access to the original. You may need to choose it again next time.",
   "请选择一张实况照片，或配套的照片和视频。":
       "Choose one motion photo or its matching photo and video.",
   "实况照片": "Motion photo",

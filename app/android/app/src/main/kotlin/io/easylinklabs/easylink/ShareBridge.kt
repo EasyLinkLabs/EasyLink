@@ -28,22 +28,43 @@ internal class ShareBridge(
     // Written by the import worker, consulted by the thumbnail worker.
     private val imported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val external = mutableSetOf<String>() // subset from ACTION_SEND
+    private val transientShares = mutableSetOf<String>()
     private val descriptors = mutableMapOf<String, android.os.ParcelFileDescriptor>()
-    // Session-only references. A ticket neither holds a descriptor open nor
-    // takes a persistable grant. Only the provider can authorize a later read.
-    private sealed interface Origin {
-        val uri: Uri
-        val name: String
+    private data class Ticket(val source: MotionOrigin, val mayPersist: Boolean)
+    private val origins = mutableMapOf<String, MotionOrigin>()
+    private val motionTickets = android.util.LruCache<String, Ticket>(512)
+    private val motionHistory by lazy {
+        MotionHistory(File(context.noBackupFilesDir, "sent-motion-v1"), object : MotionGrants {
+            private val resolver = context.contentResolver
+            private val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            private var count = 0
+
+            override fun readable(): Set<String> {
+                val existing = resolver.persistedUriPermissions
+                count = existing.size
+                return existing.filter { it.isReadPermission }.mapTo(mutableSetOf()) { it.uri.toString() }
+            }
+
+            // Leave room for the user's separate receive-directory grant.
+            private val limit = if (android.os.Build.VERSION.SDK_INT >= 30) 512 else 128
+            override val freeSlots get() = (limit - 1 - count).coerceAtLeast(0)
+
+            override fun take(uri: String): Boolean {
+                if (freeSlots == 0) return false
+                return try {
+                    resolver.takePersistableUriPermission(Uri.parse(uri), read)
+                    count++
+                    true
+                } catch (_: Exception) { false }
+            }
+
+            override fun release(uri: String): Boolean = try {
+                resolver.releasePersistableUriPermission(Uri.parse(uri), read)
+                count--
+                true
+            } catch (_: Exception) { false }
+        })
     }
-    private data class Direct(
-        override val uri: Uri, override val name: String, val device: Long, val inode: Long,
-        val size: Long, val modified: Long,
-    ) : Origin
-    private class Copied(
-        override val uri: Uri, override val name: String, val identity: MotionCopy,
-    ) : Origin
-    private val origins = mutableMapOf<String, Origin>()
-    private val motionTickets = android.util.LruCache<String, Origin>(512)
 
     fun thumbnailSource(key: String): File? {
         if (key !in imported) return null
@@ -71,7 +92,7 @@ internal class ShareBridge(
         try {
             val stat = android.system.Os.fstat(fd.fileDescriptor)
             if (!android.system.OsConstants.S_ISREG(stat.st_mode) || stat.st_size <= 0) return null
-            val origin = Direct(uri, name, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime)
+            val origin = Direct(uri.toString(), name, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime)
             if (expected != null && expected != origin) return null
             val path = "/proc/self/fd/${fd.fd}"
             java.io.FileInputStream(path).use {
@@ -106,7 +127,10 @@ internal class ShareBridge(
                 "take" -> {
                     val intent = pending.pollFirst()
                     when {
-                        intent != null -> background(result) { importBatch(uris(intent)) }
+                        intent != null -> background(result) {
+                            val offered = intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0
+                            importBatch(uris(intent)).also { if (!offered) transientShares.addAll(it) }
+                        }
                         overflow -> {
                             overflow = false
                             result.error("busy", null, null)
@@ -125,38 +149,68 @@ internal class ShareBridge(
                     val source = origins[path] ?: return@background null
                     if (path !in imported) return@background null
                     val ticket = UUID.randomUUID().toString()
-                    motionTickets.put(ticket, source)
+                    motionTickets.put(ticket, Ticket(source, path !in transientShares))
                     ticket
+                }
+                "syncMotionHistory" -> background(result) {
+                    val args = requireNotNull(call.arguments as? Map<*, *>)
+                    val keep = (args["keep"] as List<*>).map { it as String }.toSet()
+                    val bind = mutableMapOf<String, List<MotionOrigin>>()
+                    for ((id, value) in args["bind"] as Map<*, *>) {
+                        val keys = value as? List<*> ?: continue
+                        if (id !is String || keys.size !in 1..2) continue
+                        val tickets = keys.filterIsInstance<String>().mapNotNull(motionTickets::get)
+                        // An external share may offer only a temporary grant.
+                        if (tickets.size == keys.size && tickets.all { it.mayPersist }) {
+                            bind[id] = tickets.map { it.source }
+                        }
+                    }
+                    motionHistory.sync(keep, bind)
                 }
                 "reopenMotion" -> background(result) {
                     val ticket = call.arguments as? String ?: return@background null
-                    val source = motionTickets.get(ticket) ?: return@background null
-                    if (context.checkUriPermission(source.uri, Process.myPid(), Process.myUid(),
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
-                        return@background null
+                    reopen(motionTickets.get(ticket)?.source ?: return@background null)
+                }
+                "reopenSavedMotion" -> background(result) {
+                    val id = call.arguments as? String ?: return@background null
+                    val parts = motionHistory.resolve(id) ?: return@background null
+                    val paths = mutableListOf<String>()
+                    try {
+                        for (source in parts) paths.add(reopen(source) ?: return@background null)
+                        paths
+                    } finally {
+                        if (paths.size != parts.size) paths.forEach(::releaseImported)
                     }
-                    val path = when (source) {
-                        is Direct -> direct(source.uri, source.name, source)
-                        is Copied -> context.contentResolver.openInputStream(source.uri)?.use {
-                            restoreMotionCopy(folder, source.name, source.identity, it, RESERVE)
-                                ?.absolutePath
-                        }
-                    } ?: return@background null
-                    imported.add(path)
-                    path
                 }
                 "release" -> background(result) {
-                    (call.arguments as? List<*>)?.filterIsInstance<String>()?.forEach { path ->
-                        if (imported.remove(path)) {
-                            external.remove(path)
-                            releaseSource(path)
-                        }
-                    }
+                    (call.arguments as? List<*>)?.filterIsInstance<String>()?.forEach(::releaseImported)
                     null
                 }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun reopen(source: MotionOrigin): String? {
+        val uri = Uri.parse(source.uri)
+        if (uri.scheme != "content" || uri.authority.isNullOrBlank() ||
+            context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) return null
+        val path = when (source) {
+            is Direct -> direct(uri, source.name, source)
+            is Copied -> context.contentResolver.openInputStream(uri)?.use {
+                restoreMotionCopy(folder, source.name, source.identity, it, RESERVE)?.absolutePath
+            }
+        } ?: return null
+        imported.add(path)
+        return path
+    }
+
+    private fun releaseImported(path: String) {
+        if (!imported.remove(path)) return
+        external.remove(path)
+        transientShares.remove(path)
+        releaseSource(path)
     }
 
     fun enqueue(intent: Intent) {
@@ -260,7 +314,7 @@ internal class ShareBridge(
                     destination.outputStream().use { output ->
                         if (destination.extension.lowercase() in MOTION_EXTENSIONS) {
                             val copy = copyMotionSource(source, output, budget, free)
-                            origins[destination.absolutePath] = Copied(uri, destination.name, copy)
+                            origins[destination.absolutePath] = Copied(uri.toString(), destination.name, copy)
                             budget -= copy.size
                         } else {
                             budget -= copyBounded(source, output, budget, free)
