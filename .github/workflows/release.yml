@@ -214,7 +214,14 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.12.11 ]]; then
+          if [[ "$APP_VERSION" == 0.12.12 ]]; then
+            changes="**本轮更新**　Windows 和 Android 客户端升级至 Flutter 3.50.4，并更新了原生构建工具。文件传输、实况照片和音视频的使用方式保持不变。
+
+          **使用提示**　接收中途出现网络错误时，也请检查接收设备的剩余存储空间。若画面中断后虚拟摄像头停止输出，请在电脑上重新开启。"
+            news="EasyLink for Windows and Android now uses Flutter 3.50.4 and updated native build tools. File transfers, Motion Photos and audio and video sharing work as before.
+
+          **Tips** If a transfer stops with a network error, also check free space on the receiving device. If the virtual camera stops after a video interruption, turn it back on in EasyLink on your PC."
+          elif [[ "$APP_VERSION" == 0.12.11 ]]; then
             changes="**本轮更新**　修复大小文件一起发送时「正在检查文件」的进度异常。检查进度只统计发送前需要校验的文件，开始发送后按实际传输总量显示。Android 通知也会区分检查和发送进度。"
             news="Fix the file check progress when sending a mix of large and small files. The check now counts only files verified before sending. Transfer progress still covers the full accepted batch. Android notifications distinguish checking from sending."
           elif [[ "$APP_VERSION" == 0.12.10 ]]; then
