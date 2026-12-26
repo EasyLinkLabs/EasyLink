@@ -173,8 +173,11 @@ bool Dimensions(IMFMediaType* type, UINT& width, UINT& height) {
 }
 
 Bytes FirstFrame(const std::wstring& path) {
+  // The Windows SDK declares these special DWORD indices as signed enums.
+  constexpr DWORD video = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+  constexpr DWORD allStreams = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS);
+
   // Open a local byte stream, never a URL. Select just the video track.
-  constexpr DWORD video = MF_SOURCE_READER_FIRST_VIDEO_STREAM;
   ComPtr<IMFByteStream> stream;
   ComPtr<IMFAttributes> options;
   ComPtr<IMFSourceReader> reader;
@@ -185,7 +188,7 @@ Bytes FirstFrame(const std::wstring& path) {
       FAILED(MFCreateAttributes(&options, 1)) ||
       FAILED(options->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE)) ||
       FAILED(MFCreateSourceReaderFromByteStream(stream.Get(), options.Get(), &reader)) ||
-      FAILED(reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE)) ||
+      FAILED(reader->SetStreamSelection(allStreams, FALSE)) ||
       FAILED(reader->SetStreamSelection(video, TRUE)) ||
       FAILED(reader->GetNativeMediaType(video, 0, &native)) ||
       !Dimensions(native.Get(), width, height) ||
