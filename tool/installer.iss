@@ -1,4 +1,4 @@
-; Inno Setup 6.3+ (ISCC.exe tool\installer.iss). No network or elevation.
+; Inno Setup 7 (ISCC.exe tool\installer.iss). No network or elevation.
 ; Stage the redistributable x64 VC++ runtime DLLs beside easylink.exe before
 ; compiling, or require the Microsoft Visual C++ x64 Redistributable on the PC.
 #define Bundle AddBackslash(SourcePath) + "..\app\build\windows\x64\runner\Release"

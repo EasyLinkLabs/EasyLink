@@ -4,7 +4,8 @@ publish_to: 'none'
 version: 0.12.11+1
 
 environment:
-  sdk: ^3.11.5
+  sdk: ^3.14.4
+  flutter: ">=3.50.4"
 
 dependencies:
   archive: ^4.0.7
@@ -15,10 +16,9 @@ dependencies:
   file_selector: ^1.1.0
   flutter:
     sdk: flutter
-  flutter_localizations:
-    sdk: flutter
   flutter_secure_storage: 11.2.0
   flutter_webrtc: 1.8.0
+  material_ui: ^1.14.0
   mobile_scanner: ^7.2.0
   path: ^1.9.1
   path_provider: ^2.1.6

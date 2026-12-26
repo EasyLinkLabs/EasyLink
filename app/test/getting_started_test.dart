@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:easylink/getting_started.dart';
 import 'package:easylink/main.dart';
 import 'package:easylink/workspace.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

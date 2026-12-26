@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Pre-pairing status describes the component only. It never grants access to
 /// a camera or microphone, or implies that the phone is already connected.

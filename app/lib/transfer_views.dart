@@ -1,5 +1,5 @@
 import 'package:file_selector/file_selector.dart' show XFile;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'inbox.dart' show FileThumbnail;
 import 'device_settings.dart';
 import 'motion_photos.dart';

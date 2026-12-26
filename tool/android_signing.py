@@ -81,7 +81,7 @@ def run(args, *, data=None, extra=None):
     try:
         result = subprocess.run(args, input=data or b"", capture_output=True, env=env, timeout=120)
     except FileNotFoundError:
-        raise Stop("找不到 keytool，请安装 JDK 17 并将 bin 目录加入 PATH。" if args[0] == "keytool"
+        raise Stop("找不到 keytool，请按 NATIVE.md 安装 JDK 并将其 bin 目录加入 PATH。" if args[0] == "keytool"
                    else "找不到 GitHub CLI，请先安装 gh 并执行 gh auth login。") from None
     # Never relay subprocess output, command exceptions or untrusted API errors.
     if args[0] == "gh" and result.returncode and b"403" in result.stderr:

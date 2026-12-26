@@ -31,7 +31,7 @@
 
 **本地设置向导**
 
-1. 从本仓库下载或检出完整源码，核对并审阅 [签名工具](tool/android_signing.py)。准备 Python 3.9+、JDK 17（可在终端运行 `keytool`）、[GitHub CLI](https://cli.github.com/)、密码管理器及独立加密备份盘。执行 `gh auth login` 登录 GitHub.com 管理员账号。请其他管理员暂停编辑签名环境。
+1. 从本仓库下载或检出完整源码，核对并审阅 [签名工具](tool/android_signing.py)。建议使用[构建环境](NATIVE.md)中的 Python 和 JDK（确认能在终端运行 `keytool`），另需准备[GitHub CLI](https://cli.github.com/)、密码管理器及独立加密备份盘。执行 `gh auth login` 登录 GitHub.com 管理员账号。请其他管理员暂停编辑签名环境。
 2. Windows 双击 [setup_android_signing.cmd](tool/setup_android_signing.cmd)，Mac 双击 [setup_android_signing.command](tool/setup_android_signing.command)。也可在本机终端进入仓库根目录后运行以下命令，Windows 可用 `py -3` 代替 `python3`。
 
 ```sh
@@ -49,7 +49,7 @@ python3 -I tool/android_signing.py setup
 
 以下分步命令仅用于希望手动管理签名开关的维护者，不需要在向导完成后再运行。
 
-1. 在自己管理的电脑上审阅工具。准备 Python 3.9+、JDK 17 的 `keytool`、密码管理器及一块加密离线盘。在本机私有目录和离线盘上各选一个尚不存在的子目录，避开 Git 仓库与云同步目录。两个目录须位于不同存储卷。工具不能判断磁盘是否物理独立，Windows 上还要检查父目录的访问权限。切勿在云开发环境、远程桌面、SSH、CI 或录屏期间操作。
+1. 在自己管理的电脑上审阅工具。准备[构建环境](NATIVE.md)中的 Python、JDK 自带的 `keytool`、密码管理器及一块加密离线盘。在本机私有目录和离线盘上各选一个尚不存在的子目录，避开 Git 仓库与云同步目录。两个目录须位于不同存储卷。工具不能判断磁盘是否物理独立，Windows 上还要检查父目录的访问权限。切勿在云开发环境、远程桌面、SSH、CI 或录屏期间操作。
 2. 用密码管理器生成并保存独立的随机口令，至少 20 位可打印 ASCII 字符，不含空格。口令与离线盘分开保管。先断网，进入仓库根目录，替换下列示例中的两个绝对路径。Windows 可用 `py -3` 替换 `python3`，路径例如 `C:\Users\me\private\release` 和 `E:\backup\release`。
 
 ```sh

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:easylink/mac_output.dart';
 import 'package:easylink/mac_output_card.dart';
 import 'package:easylink/media.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

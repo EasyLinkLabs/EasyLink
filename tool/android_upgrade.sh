@@ -18,7 +18,7 @@ digest=$(jq -er --arg url "$url" --arg file "$apk" '
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
 curl --fail --silent --show-error --proto '=https' --retry 3 --max-time 180 -L "$url" -o baseline.apk
 echo "${digest#sha256:}  baseline.apk" | sha256sum --check -
-tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+tools="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS:?}"
 "$tools/apksigner" verify baseline.apk
 if [[ "$tag" == v0.8.0 ]]; then
   # Only this specific public build predates our fixed key. Do not sign a

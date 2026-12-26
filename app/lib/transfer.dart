@@ -301,14 +301,13 @@ class Transfer extends ChangeNotifier {
     NativeCore? core,
     AppleDiscovery? discovery,
     Future<String?> Function()? chooseDirectory,
-    Future<String?> Function() localTarget = MotionBridge.localTarget,
+    this._localTarget = MotionBridge.localTarget,
     String? deviceName,
     this.icon,
     this.identity,
     this.history,
   }) : _core = core ?? NativeCore.load(),
        _discovery = discovery ?? AppleDiscovery.current,
-       _localTarget = localTarget,
        alias =
            deviceName ?? tr('易连 {0}', [1000 + Random.secure().nextInt(9000)]),
        _chooseDirectory = chooseDirectory ?? _selectDirectory;

@@ -6,10 +6,12 @@ import 'package:easylink/history_view.dart';
 import 'package:easylink/inbox.dart';
 import 'package:easylink/transfer_views.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
+import 'history_finders.dart';
 
 HistoryEntry entry(List<HistoryFile> files, {bool incoming = false}) =>
     HistoryEntry(
@@ -162,7 +164,7 @@ void main() {
       await tester.tap(find.byTooltip('关闭'));
       await tester.pumpAndSettle();
       expect(find.byType(FileThumbnail), findsNWidgets(2));
-      expect(find.byTooltip('文件操作'), findsNWidgets(2));
+      expect(fileActionTooltips(), findsNWidgets(2));
       expect(find.byIcon(Icons.android_rounded), findsOneWidget);
       expect(find.byIcon(Icons.picture_as_pdf_rounded), findsOneWidget);
       expect(tester.takeException(), isNull);

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:video_player/video_player.dart';
@@ -920,7 +920,10 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
       if (!mounted) return;
       unawaited(_loadPoster(photo.path));
       final clip = await widget.preview(photo.path, video: photo.video);
-      if (!mounted) return release(clip);
+      if (!mounted) {
+        await release(clip);
+        return;
+      }
       _clip = clip;
       if (defaultTargetPlatform == TargetPlatform.windows) {
         // The Windows controller exposes play/pause state directly. Its

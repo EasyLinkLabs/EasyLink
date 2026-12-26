@@ -23,8 +23,10 @@ concurrency:
 env:
   CORE_REV: 9007d6d7d908c4f4058ef4f12ad4e46bf2e5de89
   DRIVERS_REV: 4125f95e092eb3dfffc87d1dbe58a9b7916ec4c9
-  FLUTTER_VERSION: 3.41.9
-  NDK_VERSION: 28.2.13676358
+  FLUTTER_VERSION: 3.50.4
+  ANDROID_BUILD_TOOLS: 37.0.0
+  NDK_VERSION: 30.0.16248370
+  RUST_VERSION: 1.101.0
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -35,11 +37,11 @@ jobs:
       matrix:
         include:
           - target: Android
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             file: EasyLink-Android.apk
             signing_flag: ENABLE_ANDROID_SIGNING
           - target: Windows
-            runner: windows-2022
+            runner: windows-2025
             file: EasyLink-Setup-x64.exe
             signing_flag: ENABLE_WINDOWS_SIGNING
     runs-on: ${{ matrix.runner }}
@@ -70,6 +72,14 @@ jobs:
           ref: ${{ env.DRIVERS_REV }}
           path: EasyLink-Drivers
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Select the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
       - name: Prepare pinned LocalSend sources
         shell: bash
         run: sh EasyLink-Core/prepare.sh
@@ -77,12 +87,21 @@ jobs:
         if: matrix.target == 'Android'
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            EasyLink/app/android/**/*.gradle.kts
+            EasyLink/app/android/gradle.properties
+            EasyLink/app/android/gradle/wrapper/gradle-wrapper.properties
+            EasyLink/app/pubspec.lock
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: Use the selected JDK for Flutter
+        if: matrix.target == 'Android'
+        run: flutter config --jdk-dir="$JAVA_HOME"
       - name: Resolve Flutter dependencies
         working-directory: EasyLink/app
         run: flutter pub get --enforce-lockfile
@@ -99,10 +118,12 @@ jobs:
       - name: Prepare Android native toolchain
         if: matrix.target == 'Android'
         run: |
-          if [[ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
-          fi
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.2" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$NDK_VERSION" "cmake;4.4.5"
+          # The hosted image also exports ANDROID_NDK_ROOT and ANDROID_NDK for its LTS copy.
+          for name in ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK; do
+            echo "$name=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          done
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo install cargo-ndk --locked --version 4.1.2
       - name: Build Android preview APK
@@ -119,7 +140,7 @@ jobs:
         if: matrix.target == 'Android'
         working-directory: EasyLink/dist
         run: |
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
           "$tools/apksigner" verify --print-certs EasyLink-Android.apk
           unzip -Z1 EasyLink-Android.apk > "$RUNNER_TEMP/apk-files"
           grep -Fx 'assets/flutter_assets/assets/brand/easylink.png' "$RUNNER_TEMP/apk-files"
@@ -132,23 +153,24 @@ jobs:
               grep -Fx "lib/$abi/$lib" "$RUNNER_TEMP/apk-files"
             done
           done
+      - name: Prepare CMake and Inno Setup
+        if: matrix.target == 'Windows'
+        run: ./EasyLink/tool/prepare_windows_tools.ps1
       - name: Build and test the Windows camera component
         if: matrix.target == 'Windows'
         working-directory: EasyLink
         run: |
           $source = '../EasyLink-Drivers/windows/camera'
-          cmake -S $source -B "$source/build" -G 'Visual Studio 17 2022' -A x64
+          cmake -S $source -B "$source/build" -G 'Visual Studio 18 2026' -A x64
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build "$source/build" --config Release --parallel 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --test-dir "$source/build" -C Release --output-on-failure --no-tests=error
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
-          if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress }
           $version = Get-Content -Raw app/pubspec.yaml
           if ($version -notmatch '(?m)^version: (\d+\.\d+\.\d+)\+\d+\s*$') { throw 'Expected app version' }
           $componentVersion = "$($Matches[1]).$env:GITHUB_RUN_NUMBER"
-          & $iscc "/DBuildVersion=$componentVersion" tool/camera.iss
+          & $env:ISCC_PATH "/DBuildVersion=$componentVersion" tool/camera.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tool/windows_plugin.py
       - name: Build Windows x64 release bundle
@@ -168,8 +190,11 @@ jobs:
         working-directory: EasyLink
         run: |
           $bundle = 'app/build/windows/x64/runner/Release'
-          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          $crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -version '[18.0,19.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio 2026 C++ tools not found' }
+          $crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT" |
+            Where-Object { Test-Path "$($_.FullName)/vcruntime140.dll" } |
+            Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
           if (!$crt) { throw 'Missing Visual C++ app-local runtime' }
           Copy-Item "$($crt.FullName)/*.dll" $bundle
           foreach ($item in 'easylink.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','video_player_win_plugin.dll','flutter_secure_storage_windows_plugin.dll','flutter_windows.dll','data/app.so','msvcp140.dll','vcruntime140.dll') {
@@ -190,8 +215,7 @@ jobs:
               throw "Unexpected WebRTC plugin source: $file"
             }
           }
-          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
-          & $iscc tool/installer.iss
+          & $env:ISCC_PATH tool/installer.iss
       - name: Test unattended Windows installation
         if: matrix.target == 'Windows'
         working-directory: EasyLink
@@ -306,7 +330,7 @@ jobs:
     needs: package
     if: github.repository == 'EasyLinkLabs/EasyLink' && github.ref == 'refs/heads/main' && vars.ENABLE_ANDROID_SIGNING == 'true'
     environment: android-signing
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -314,6 +338,11 @@ jobs:
           name: staging-Android
           path: staging
           digest-mismatch: error
+      - name: Select Android Build Tools
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$ANDROID_BUILD_TOOLS"
+          fi
       - name: Replace preview signature and verify the expected Android certificate
         shell: bash
         env:
@@ -328,7 +357,7 @@ jobs:
             echo "::error::Incomplete Android signing configuration"
             exit 1
           fi
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
           umask 077
           keystore=$(mktemp "$RUNNER_TEMP/easylink.XXXXXXXX")
           trap 'rm -- "$keystore"' EXIT
@@ -365,7 +394,7 @@ jobs:
     needs: package
     if: github.repository == 'EasyLinkLabs/EasyLink' && github.ref == 'refs/heads/main' && vars.ENABLE_WINDOWS_SIGNING == 'true'
     environment: windows-signing
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -430,7 +459,7 @@ jobs:
     if: >-
       !cancelled() && needs.package.result == 'success' &&
       (needs.sign-android.result == 'success' || needs.sign-android.result == 'skipped')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -441,6 +470,14 @@ jobs:
           repository: EasyLinkLabs/EasyLink-Docs
           ref: 6930be8ad1d490170ff0f1c6a5f418bb52a9eaa2
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Select Android Build Tools
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$ANDROID_BUILD_TOOLS"
+          fi
       - name: Verify and stage this build's Android installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -455,7 +492,7 @@ jobs:
           cd "$RUNNER_TEMP"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > EasyLink-Android.apk
           printf '%s  EasyLink-Android.apk\n' "${digest#sha256:}" | sha256sum --check -
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
           "$tools/apksigner" verify EasyLink-Android.apk
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: matrix.mode == 'upgrade'
@@ -496,12 +533,17 @@ jobs:
           ref: ${{ env.CORE_REV }}
           path: EasyLink-Core
           persist-credentials: false
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+      - name: Select the Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             EasyLink-Core/target/release
-          key: duplex-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('EasyLink-Core/Cargo.lock', 'EasyLink-Core/src/**/*.rs') }}
+          key: duplex-${{ env.RUST_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('EasyLink-Core/Cargo.lock', 'EasyLink-Core/src/**/*.rs') }}
       - name: Build the Linux sender and verify receipt, export and SHA-256 on this APK
         run: bash tools/android/run.sh

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:easylink/media.dart';
 import 'package:easylink/media_rtc.dart';
 import 'package:easylink/media_session.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;

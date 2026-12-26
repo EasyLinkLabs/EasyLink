@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -474,7 +474,10 @@ class _InviteDialogState extends State<_InviteDialog>
     });
     try {
       final host = await FileInviteHost.create(widget.alias);
-      if (!mounted || _attempt != attempt) return host.close();
+      if (!mounted || _attempt != attempt) {
+        await host.close();
+        return;
+      }
       setState(() => _host = host);
       final result = await host.match;
       if (!mounted || _attempt != attempt) return;

@@ -64,15 +64,12 @@ class DeviceProfile extends ChangeNotifier {
 
   @visibleForTesting
   DeviceProfile.forTesting({
-    required FlutterSecureStorage storage,
-    required Future<Directory> Function() directory,
+    required this._storage,
+    required this._directory,
     Future<Event> Function(Event?)? resolve,
     NativeCore? core,
-    MethodChannel? android,
-  }) : _storage = storage,
-       _android = android,
-       _directory = directory,
-       _resolve = resolve ?? ((stored) => _resolveNative(stored, core)),
+    this._android,
+  }) : _resolve = resolve ?? ((stored) => _resolveNative(stored, core)),
        _supported = true;
 
   final FlutterSecureStorage _storage;

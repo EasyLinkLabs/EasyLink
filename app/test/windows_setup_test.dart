@@ -2,7 +2,7 @@ import 'package:easylink/camera_card.dart';
 import 'package:easylink/microphone_card.dart';
 import 'package:easylink/windows_camera.dart';
 import 'package:easylink/windows_microphone.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Camera extends CameraPlatform {

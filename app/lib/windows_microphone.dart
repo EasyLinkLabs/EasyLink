@@ -92,8 +92,8 @@ enum MicrophonePhase { idle, checking, starting, live, stopping }
 class WindowsMicrophone extends ChangeNotifier {
   WindowsMicrophone(
     this._feed, {
-    MicrophonePlatform platform = const MicrophonePlatform(),
-  }) : _platform = platform;
+    this._platform = const MicrophonePlatform(),
+  });
 
   final MicrophoneFeed? Function() _feed;
   final MicrophonePlatform _platform;

@@ -5,7 +5,7 @@
 如果只需要测试包，请查看 [官网下载页面](https://easylinklabs.github.io/EasyLink-Web/)。以下命令面向本地开发。
 
 ## 准备两个同级仓库
-在 [build.yml](.github/workflows/build.yml) 读取 `CORE_REV` 和 `FLUTTER_VERSION`，将 [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) 切换到对应提交，安装相同的 Flutter 版本。Apple 工作流复用这两个值。
+在 [build.yml](.github/workflows/build.yml) 读取 `CORE_REV`、`FLUTTER_VERSION` 和 `RUST_VERSION`，将 [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) 切换到对应提交，安装相同的 Flutter 版本。Apple 工作流复用客户端指定的 Core 提交和 Flutter 版本。
 
 ```text
 同一目录/
@@ -17,7 +17,11 @@
     prepare.sh
 ```
 
-安装 Python 3.8+、Git、Rust 稳定版和目标平台的 Flutter 开发工具。先在 `EasyLink-Core` 根目录运行 `sh prepare.sh`，Windows 可用 Git Bash。该脚本需要联网获取固定版本的 LocalSend 源码。再回到 `EasyLink` 根目录，按下面的平台步骤构建。Windows 可把 `python3` 换成 `py -3`。
+本次开发基线使用 Flutter 3.50.4（内含 Dart 3.14.4）、Rust 1.101.0、Python 3.15.3 和 Git。升级时选上游正式版，验证后固定具体版本，让本地调试与 GitHub 构建使用同一套工具。Flutter 插件和 Rust 依赖按项目锁文件解析。
+
+如本机默认 Rust 不同，可在当前终端运行 `rustup toolchain install 1.101.0 --profile minimal`，再执行 `export RUSTUP_TOOLCHAIN=1.101.0`（PowerShell 使用 `$env:RUSTUP_TOOLCHAIN = '1.101.0'`）。无需更改其他项目的默认版本。
+
+先在 `EasyLink-Core` 根目录运行 `sh prepare.sh`，Windows 可用 Git Bash。该脚本需要联网获取固定版本的 LocalSend 源码。再回到 `EasyLink` 根目录，按下面的平台步骤构建。Windows 可把 `python3` 换成 `py -3`。
 
 ### Windows
 
@@ -26,7 +30,7 @@
 ```sh
 python3 tool/build_core.py windows
 cd app
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter run --debug -d windows
 ```
 
@@ -34,7 +38,7 @@ CMake 的 Debug 安装步骤把 `app/windows/native/easylink_core.dll` 复制到
 
 ### Windows 11 x64 摄像头与麦克风构建
 
-上面的普通调试构建适合开发文件和预览功能。完整测试包使用 [build.yml](.github/workflows/build.yml) 中的 `DRIVERS_REV`，将 [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 检出到上述两个仓库的同级目录。需要 Visual Studio 2022、Windows 11 SDK 22621 或更新版本、Python 3.12+、CMake 和 Inno Setup 6。使用干净的打包工作区，按工作流顺序执行。
+上面的普通调试构建适合开发文件和预览功能。完整测试包使用 [build.yml](.github/workflows/build.yml) 中的 `DRIVERS_REV`，将 [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) 检出到上述两个仓库的同级目录。使用 Visual Studio 2026 的 C++ 桌面开发组件、Windows 11 SDK、CMake 4.5.2 和 Inno Setup 7.1.1。独立摄像头组件用 CMake 4.5.2，Flutter Windows 构建使用 Visual Studio 随附的 CMake。GitHub 构建在临时目录中下载并校验 CMake 和 Inno Setup，普通调试无需安装打包工具。使用干净的打包工作区，按工作流顺序执行。
 
 1. 在 `app` 中执行 `flutter pub get --enforce-lockfile`，回到客户端仓库根目录。
 2. 构建并测试 `../EasyLink-Drivers/windows/camera`，输出到其 `build/Release`。用 `ISCC.exe /DBuildVersion=0.5.0.1 tool/camera.iss` 生成独立组件安装包。
@@ -121,14 +125,16 @@ Mac 预览版 DMG 与 ZIP 来自同一临时签名的应用。DMG 含 `EasyLink.
 
 ### Android
 
-准备 Android SDK 与 NDK。使用真机 arm64-v8a 或 x86_64 模拟器。下载目标工具链并安装 cargo-ndk，构建时按 Android API 24 链接。
+使用 Temurin JDK 25 LTS 运行 Gradle 9.9.4。Android Gradle 插件为 9.5.3，Kotlin 为 2.5.0，使用 AGP 内置的 Kotlin 支持。编译 SDK 为 37.2，最低系统版本为 Android 7.0（API 24），应用目标仍为 API 36。使用 Android Studio 的 SDK Manager 安装 Android SDK Platform 37.2、Build-Tools 37.0.0、Platform-Tools、CMake 4.4.5 和 NDK 30.0.16248370。将 `ANDROID_NDK_HOME` 指向该 NDK 目录。通过 `flutter doctor -v` 确认实际使用的 Java。Flutter 可能会优先使用 Android Studio 自带的 Java。
+
+使用真机 arm64-v8a 或 x86_64 模拟器。Android 编译平台与最低运行版本分开设置，应用的 Java 和 Kotlin 字节码仍以 JVM 17 为目标，原生库仍按 Android API 24 链接。
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
-cargo install cargo-ndk --locked
+cargo install cargo-ndk --locked --version 4.1.2
 python3 tool/build_core.py android
 cd app
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter devices
 flutter run --debug -d <设备ID>
 ```

@@ -18,11 +18,9 @@ class PreviewSession extends ChangeNotifier {
     required this.remoteAlias,
     required this.checkCode,
     required Stream<SignalMessage> messages,
-    required Future<void> Function(SignalMessage) send,
-    required Future<void> Function() disconnect,
-  }) : _send = send,
-       _disconnect = disconnect,
-       phase = phone ? PreviewPhase.choosing : PreviewPhase.waiting {
+    required this._send,
+    required this._disconnect,
+  }) : phase = phone ? PreviewPhase.choosing : PreviewPhase.waiting {
     _sub = messages.listen(
       _incoming,
       onDone: _lost,

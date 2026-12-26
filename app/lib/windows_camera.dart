@@ -129,8 +129,7 @@ enum CameraPhase { idle, checking, setup, starting, live, stopping }
 /// Owned by the preview session page, including while it displays files or
 /// Windows is showing a meeting application. No automatic start or restart.
 class WindowsCamera extends ChangeNotifier {
-  WindowsCamera(this._feed, {CameraPlatform platform = const CameraPlatform()})
-    : _platform = platform;
+  WindowsCamera(this._feed, {this._platform = const CameraPlatform()});
 
   final CameraFeed? Function() _feed;
   final CameraPlatform _platform;
@@ -211,9 +210,15 @@ class WindowsCamera extends ChangeNotifier {
       _host = host;
       final line = await host.ready.timeout(const Duration(seconds: 15));
       if (!_current(host)) return;
-      if (line != 'READY') return stop(_startupError(line));
+      if (line != 'READY') {
+        await stop(_startupError(line));
+        return;
+      }
       final current = _feed();
-      if (current == null || current.source != feed.source) return stop();
+      if (current == null || current.source != feed.source) {
+        await stop();
+        return;
+      }
       _bound = current;
       unawaited(
         host.exited.then((_) {
@@ -222,7 +227,10 @@ class WindowsCamera extends ChangeNotifier {
       );
       final ok = await _bridge('start', current);
       if (!_current(host)) return;
-      if (!ok) return stop(_stream);
+      if (!ok) {
+        await stop(_stream);
+        return;
+      }
       _lease = Timer.periodic(
         const Duration(milliseconds: 500),
         (_) => _renew(host),

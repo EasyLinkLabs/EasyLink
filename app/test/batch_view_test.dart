@@ -3,9 +3,11 @@ import 'package:easylink/history_view.dart';
 import 'package:easylink/inbox.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
+import 'history_finders.dart';
 
 Future<void> showBatch(
   WidgetTester tester,
@@ -44,7 +46,7 @@ Future<void> showBatch(
 }
 
 Future<void> openMenu(WidgetTester tester, int index) async {
-  await tester.tap(find.byTooltip('文件操作').at(index));
+  await tester.tap(fileActionTooltips().at(index));
   // Desktop history rows also recognize double clicks.
   await tester.pump(kDoubleTapTimeout);
   await tester.pumpAndSettle();

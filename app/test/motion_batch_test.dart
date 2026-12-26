@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:easylink/motion_photos.dart';
 import 'package:easylink/motion_view.dart';
 import 'package:easylink/strings.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

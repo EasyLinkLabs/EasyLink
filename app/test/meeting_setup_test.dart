@@ -4,7 +4,7 @@ import 'package:easylink/media.dart';
 import 'package:easylink/microphone_card.dart';
 import 'package:easylink/windows_cable_setup.dart';
 import 'package:easylink/windows_microphone.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

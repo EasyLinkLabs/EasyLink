@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:easylink/history.dart';
 import 'package:easylink/history_view.dart';
 import 'package:easylink/inbox.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
+import 'history_finders.dart';
 
 HistoryEntry entry({
   bool incoming = true,
@@ -71,7 +73,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(RegExp('文件操作')), findsNWidgets(4));
       for (var i = 0; i < 4; i++) {
-        await tester.tap(find.byTooltip('文件操作').at(i));
+        await tester.tap(fileActionTooltips().at(i));
         await tester.pumpAndSettle();
         expect(find.byType(BatchView), findsNothing);
         expect(find.text('删除记录'), findsOneWidget);

@@ -19,7 +19,7 @@ concurrency: windows-preview
 jobs:
   publish:
     if: github.ref == 'refs/heads/main' && github.repository == 'EasyLinkLabs/EasyLink'
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 10
     defaults:
       run:
