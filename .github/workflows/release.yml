@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.12.10 ]]; then
+          if [[ "$APP_VERSION" == 0.12.11 ]]; then
+            changes="**本轮更新**　修复大小文件一起发送时「正在检查文件」的进度异常。检查进度只统计发送前需要校验的文件，开始发送后按实际传输总量显示。Android 通知也会区分检查和发送进度。"
+            news="Fix the file check progress when sending a mix of large and small files. The check now counts only files verified before sending. Transfer progress still covers the full accepted batch. Android notifications distinguish checking from sending."
+          elif [[ "$APP_VERSION" == 0.12.10 ]]; then
             changes="**本轮更新**　摄像头和麦克风合并为「音视频」。手机可单独或同时共享，电脑可在同一页查看预览、电平和会议输出。传输列表增加图片缩略图、视频首帧和文件类型图标。安卓选取媒体时优先保留原文件名，重启后仍可从发送历史预览有读取权限的实况原片。Windows 关闭窗口后收起到系统托盘，可右键退出。"
             news="Choose the camera, microphone or both in Audio & Video. See the preview, microphone level and meeting outputs together on Windows. Transfer lists now show thumbnails, video frames and file icons. Android prefers original filenames and can reopen authorized Motion Photos from sent history after a restart. On Windows, closing the app window minimizes EasyLink to the system tray."
           elif [[ "$APP_VERSION" == 0.12.9 ]]; then

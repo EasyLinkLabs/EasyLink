@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:easylink/history.dart';
 import 'package:easylink/native_job.dart';
 import 'package:easylink/transfer.dart';
+import 'package:easylink/transfer_views.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -68,6 +70,68 @@ Future<void> _tick(WidgetTester tester, _Core core, List<Event> events) async {
 }
 
 void main() {
+  testWidgets(
+    'a visible check reaches 100% before waiting and sending the full batch',
+    (tester) async {
+      final core = _Core();
+      final tx = Transfer(core: core);
+      addTearDown(tx.dispose);
+      await tx.send(peer, [XFile('movie.mp4'), XFile('file.txt')]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListenableBuilder(
+            listenable: tx,
+            builder: (_, _) =>
+                TransferActivity(task: tx, send: true, collapse: () {}),
+          ),
+        ),
+      );
+      await _tick(tester, core, [progress(500000, phase: 'hash')]);
+      expect(find.text('正在检查文件'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.textContaining('已完成'), findsNothing);
+      await _tick(tester, core, [
+        progress(1000000, phase: 'hash'),
+        {'type': 'waiting'},
+      ]);
+      expect(find.text('100%'), findsOneWidget);
+      expect(tx.completedFiles, 0);
+      await _tick(tester, core, []);
+      expect(tx.progress, isNull);
+      expect(tx.status, contains('等待'));
+      await _tick(tester, core, [progress(1000000, total: 20000000)]);
+      expect(find.text('5%'), findsOneWidget);
+      expect(find.textContaining('已完成 0/2'), findsOneWidget);
+      await _tick(tester, core, [
+        {'type': 'sent', 'index': 0},
+        {'type': 'sent', 'index': 1},
+        {'type': 'finished'},
+      ]);
+      expect(tx.lastSentTo, peer);
+    },
+  );
+
+  testWidgets('a check finished in one poll goes straight to waiting', (
+    tester,
+  ) async {
+    final core = _Core();
+    final tx = Transfer(core: core);
+    addTearDown(tx.dispose);
+    await tx.send(peer, [XFile('movie.mp4'), XFile('file.txt')]);
+    await _tick(tester, core, [
+      progress(0, phase: 'hash'),
+      progress(1000000, phase: 'hash'),
+      {'type': 'waiting'},
+    ]);
+    expect(tx.progress, isNull);
+    expect(tx.status, contains('等待'));
+    tx.cancelTransfer();
+    await _tick(tester, core, [
+      {'type': 'failed', 'message': '已取消发送'},
+    ]);
+    expect(tx.sending, isFalse);
+  });
+
   test(
     'throughput uses monotonic batch bytes, excludes hash and confirmation',
     () {

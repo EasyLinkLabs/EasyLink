@@ -380,7 +380,8 @@ class TransferActivity extends StatelessWidget {
                                   fontFeatures: [FontFeature.tabularFigures()],
                                 ),
                               ),
-                              if (progress.count > 1)
+                              if (progress.phase != 'hash' &&
+                                  progress.count > 1)
                                 Text(
                                   tr('已完成 {0}/{1} 个', [
                                     task.completedFiles,

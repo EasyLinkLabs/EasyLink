@@ -802,11 +802,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         : null;
     _fileScreen.set(task != null);
     ForegroundTasks.transfer(
-      task == null
-          ? null
-          : task.progress?.phase == 'hash'
-          ? 0
-          : ((task.progress?.fraction ?? 0) * 100).floor(),
+      task == null ? null : ((task.progress?.fraction ?? 0) * 100).floor(),
+      checking: task?.progress?.phase == 'hash',
     );
     final offer = _receiver.offer;
     if (offer != null && offer != _lastOffer) {
@@ -1670,14 +1667,19 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 semanticsLabel: progress.label,
               ),
             const SizedBox(height: 8),
-            Text(
-              tr('{0} / {1} · 已完成 {2}/{3} 个', [
-                sizeLabel(progress.bytes),
-                sizeLabel(progress.total),
-                tx.completedFiles,
-                progress.count,
-              ]),
-            ),
+            if (progress.phase == 'hash')
+              Text(
+                '${sizeLabel(progress.bytes)} / ${sizeLabel(progress.total)}',
+              )
+            else
+              Text(
+                tr('{0} / {1} · 已完成 {2}/{3} 个', [
+                  sizeLabel(progress.bytes),
+                  sizeLabel(progress.total),
+                  tx.completedFiles,
+                  progress.count,
+                ]),
+              ),
           ],
           Wrap(
             alignment: WrapAlignment.center,

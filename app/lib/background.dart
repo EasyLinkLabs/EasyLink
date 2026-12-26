@@ -12,6 +12,7 @@ class ForegroundTasks {
   static int _media = 0;
   static bool _muted = false;
   static int? _files;
+  static bool _checking = false;
   static int _epoch = 0;
   static int _last = -1;
   static Future<bool> permission() async {
@@ -39,10 +40,13 @@ class ForegroundTasks {
     });
   }
 
-  static void transfer(int? percent) {
-    if (!Platform.isAndroid || percent == _files) return;
+  static void transfer(int? percent, {bool checking = false}) {
+    if (!Platform.isAndroid) return;
+    final phaseChanged = checking != _checking;
+    if (!phaseChanged && percent == _files) return;
+    _checking = checking;
     _files = percent;
-    unawaited(_sync());
+    unawaited(_sync(filePhaseChanged: phaseChanged));
   }
 
   static void media(int mask, bool muted) {
@@ -53,17 +57,22 @@ class ForegroundTasks {
     unawaited(_sync());
   }
 
-  static Future<void> _sync() async {
+  static Future<void> _sync({bool filePhaseChanged = false}) async {
     final mask = _media | (_files == null ? 0 : 1);
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (mask == _last && _media == 0 && mask != 0 && now - _updated < 1000) {
+    if (!filePhaseChanged &&
+        mask == _last &&
+        _media == 0 &&
+        mask != 0 &&
+        now - _updated < 1000) {
       return;
     }
     final epoch = ++_epoch;
     _updated = now;
     _last = mask;
     final labels = [
-      if (_files != null) tr('文件传输 {0}% ', [_files]),
+      if (_files != null)
+        _checking ? '${tr('正在检查文件')} $_files%' : tr('文件传输 {0}% ', [_files]),
       if (mask & 2 != 0) tr('摄像头'),
       if (mask & 4 != 0) _muted ? tr('已静音') : tr('麦克风'),
     ];

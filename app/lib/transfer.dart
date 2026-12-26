@@ -559,6 +559,7 @@ class Transfer extends ChangeNotifier {
 
   void _poll() {
     bool changed = false;
+    final checking = progress?.phase == 'hash';
     try {
       for (int i = 0; i < 32; i++) {
         final e = _waitingResult ?? _job?.poll();
@@ -584,6 +585,12 @@ class Transfer extends ChangeNotifier {
         _waitingResult = null;
         changed = true;
         _update(e);
+        // A completed check and "waiting" often arrive together. Give a
+        // visible check one final frame, but don't flash checks that all
+        // fit in one poll. The native transfer continues independently.
+        if (checking && e['phase'] == 'hash' && progress?.fraction == 1) {
+          break;
+        }
       }
     } catch (_) {
       _failed(tr('传输组件响应异常，请重试。'));
