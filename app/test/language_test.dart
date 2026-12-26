@@ -29,7 +29,7 @@ void main() {
     useEnglish = true;
     addTearDown(() => useEnglish = false);
     expect(tr('移除 {0}', ['报告{1}.txt']), 'Remove 报告{1}.txt');
-    expect(Section.preview.label, 'Preview');
+    expect(Section.preview.label, 'Audio & Video');
   });
   testWidgets('English UI fits phone and switches to Chinese', (tester) async {
     tester.view.physicalSize = const Size(320, 760);
@@ -40,6 +40,7 @@ void main() {
     await tester.pumpWidget(EasyLinkApp(pickFiles: () async => []));
     await tester.pumpAndSettle();
     expect(find.text('Files'), findsNothing);
+    expect(find.text('Audio & Video'), findsOneWidget);
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
     expect(find.text('Files'), findsOneWidget);
@@ -51,6 +52,8 @@ void main() {
     await tester.tap(find.text('简体中文').last);
     await tester.pumpAndSettle();
     expect(find.text('简体中文'), findsWidgets);
+    expect(find.text('音视频'), findsOneWidget);
+    expect(find.text('Audio & Video'), findsNothing);
     expect(find.byType(SimpleDialog), findsNothing);
     await tester.tap(find.text('发送'));
     await tester.pumpAndSettle();

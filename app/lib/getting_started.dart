@@ -286,7 +286,7 @@ class _GettingStartedState extends State<GettingStarted> {
                     icon: Icons.videocam_outlined,
                     title: tr('用安卓手机当摄像头或麦克风'),
                     children: [
-                      Text(tr('电脑打开易连。手机进入「摄像头」或「麦克风」，点附近电脑或扫码。')),
+                      Text(tr('电脑打开易连。手机进入「音视频」，选择麦克风、摄像头或同时共享。')),
                       Text(tr('在手机右上角设置共享选项。点击电脑或扫码发起请求，核对配对码后在电脑点「允许」。')),
                       Text(
                         tr('在电脑「设置 → 会议设备」安装组件或取消自动接受。仅需预览时，在手机右上角关闭「用作会议设备」。'),

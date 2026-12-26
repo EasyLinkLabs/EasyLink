@@ -163,20 +163,35 @@ void main() {
         await tap(tester, '设置');
         expect(find.text('本机核验码'), findsNothing);
         expect(find.text('存储管理'), findsNothing);
-        for (final title in ['摄像头设置', '麦克风设置']) {
-          await tap(tester, title);
-          expect(find.byType(BottomSheet), findsNothing);
-          expect(find.byType(Dialog), findsOneWidget);
-          final panel = find
-              .descendant(
-                of: find.byType(Dialog),
-                matching: find.byType(Material),
-              )
-              .first;
-          expect(tester.getCenter(panel), size.center(Offset.zero));
-          await tester.binding.handlePopRoute();
-          await tester.pumpAndSettle();
+        expect(find.text('摄像头设置'), findsNothing);
+        expect(find.text('麦克风设置'), findsNothing);
+        await tap(tester, '音视频设置');
+        for (final label in [
+          '480p',
+          '720p',
+          '1080p',
+          '同时共享麦克风',
+          '环境降噪',
+          '消除回声',
+          '自动调节音量',
+          '用作会议设备',
+          '保存',
+        ]) {
+          expect(find.text(label), findsOneWidget);
         }
+        expect(find.text('麦克风'), findsNWidgets(2));
+        expect(find.text('摄像头'), findsNWidgets(2));
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(Dialog), findsOneWidget);
+        final panel = find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(Material),
+            )
+            .first;
+        expect(tester.getCenter(panel), size.center(Offset.zero));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
     );
@@ -361,7 +376,7 @@ void main() {
       expect(find.text('暂无可信设备'), findsOneWidget);
     },
   );
-  testWidgets('Android navigation opens distinct media presets and settings', (
+  testWidgets('Android navigation opens shared audio/video and settings', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 789);
@@ -374,7 +389,6 @@ void main() {
           sections: Section.values,
           current: Section.files,
           onSelect: actions.add,
-          onMedia: actions.add,
           onSettings: () => actions.add('settings'),
           profile: _Profile(),
           hasRequest: false,
@@ -382,11 +396,16 @@ void main() {
         ),
       ),
     );
-    for (final name in ['首页', '传输', '摄像头', '麦克风', '设置']) {
+    for (final name in ['首页', '传输', '音视频', '设置']) {
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();
     }
-    expect(actions, [Section.files, Section.history, true, false, 'settings']);
+    expect(actions, [
+      Section.files,
+      Section.history,
+      Section.preview,
+      'settings',
+    ]);
   });
   for (final width in [320.0, 1180.0]) {
     testWidgets('$width: discovery, approval, trust and queue retention', (

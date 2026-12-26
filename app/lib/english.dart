@@ -1,5 +1,37 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "音视频": "Audio & Video",
+  "音视频设置": "Audio & Video settings",
+  "选择共享内容": "Choose what to share",
+  "点击电脑或扫码请求共享": "Tap a computer or scan its code to share",
+  "请至少选择一项": "Select at least one source",
+  "选择摄像头时默认勾选麦克风": "Select the microphone by default when choosing the camera",
+  "音视频共享中": "Sharing audio and video",
+  "仅摄像头": "Camera only",
+  "仅摄像头可用于会议": "Only the camera can be used in meeting apps",
+  "仅麦克风可用于会议": "Only the microphone can be used in meeting apps",
+  "{0}将继续共享": "Sharing will continue for {0}",
+  "等待电脑允许共享{0}": "Waiting for approval to share {0}",
+  "正在开启{0}…": "Starting {0}…",
+  "共享中": "Sharing",
+  "开麦": "Add mic",
+  "开视频": "Add video",
+  "关视频": "Stop video",
+  "挂断": "End",
+  "更多": "More",
+  "翻转": "Flip",
+  "补光灯": "Flashlight",
+  "画面镜像": "Mirror video",
+  "收起音视频": "Minimize sharing",
+  "放大预览": "Expand preview",
+  "恢复预览大小": "Restore preview size",
+  "会议输出": "Meeting outputs",
+  "会议设备授权": "Meeting device permissions",
+  "请先关闭虚拟麦克风输出": "Turn off the virtual microphone first",
+  "撤销后停止采集声音。": "Revoking access stops audio capture.",
+  "这将停止两项共享并断开连接。": "This stops both sources and disconnects.",
+  "先开启的{0}用于维持连接，挂断将停止两项共享。":
+      "The connection relies on the original {0} session. Ending it stops both sources.",
   "荣耀优先使用 Google 格式的 JPEG。旧机型可尝试「华为」。":
       "Honor uses Google Motion Photo for JPEGs. Try Huawei on older phones.",
   "将保留 HEIC 原图，部分相册可能只显示静态照片。":
@@ -168,8 +200,8 @@ const englishMessages = <String, String>{
   "点击电脑或扫码请求共享{0}": "Tap a computer or scan to request sharing: {0}",
   "正在建立共享…": "Starting sharing…",
   "取消连接": "Cancel connection",
-  "已检测到 VB-CABLE。请在手机麦克风设置中打开「用作会议设备」。":
-      "VB-CABLE detected. Turn on Use in meeting apps in the phone microphone settings.",
+  "已检测到 VB-CABLE。请在手机「音视频设置 → 用作会议设备」中打开麦克风。":
+      "VB-CABLE detected. Turn on Microphone under Audio & Video settings → Use in meeting apps on your phone.",
   "网络自检": "Network check",
   "常见问题": "Common questions",
   "在哪里核对设备？": "How do I verify a device?",
@@ -295,8 +327,8 @@ const englishMessages = <String, String>{
       "Use the scan icon next to Nearby devices. To scan a computer, open Receive \u2192 Cannot find devices? \u2192 Scan to receive.",
   "电脑接收时点「二维码」。发给手机时，选好文件后点「附近设备」旁的扫码图标。":
       "Tap QR code in Receive. To send to a phone, select files and tap the QR icon next to Nearby devices.",
-  "电脑打开易连。手机进入「摄像头」或「麦克风」，点附近电脑或扫码。":
-      "Open EasyLink on the computer. On the phone, open Camera or Microphone and tap the computer or scan its code.",
+  "电脑打开易连。手机进入「音视频」，选择麦克风、摄像头或同时共享。":
+      "Open EasyLink on the computer. On the phone, open Audio & Video and choose the microphone, camera or both.",
   "手机发送时，点附近设备旁的扫码图标，扫描接收方的二维码。电脑发送时，点同一位置的图标，手机点「接收 → 二维码 → 扫码收文件」。":
       "Tap the QR icon beside Nearby devices. If sending from a computer, scan its code via Receive \u2192 Cannot find devices? \u2192 Scan to receive.",
   "查看传输进度": "View progress",

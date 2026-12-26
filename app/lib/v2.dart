@@ -254,11 +254,15 @@ class V2Frame extends StatelessWidget {
     required this.receiving,
     required this.child,
     this.liveMask = 0,
+    this.immersive = false,
+    this.onHistory,
     this.collapseProgress,
     this.request = false,
   });
   final int page;
   final int liveMask;
+  final bool immersive;
+  final VoidCallback? onHistory;
   final VoidCallback? collapseProgress;
   final ValueChanged<int> select;
   final Widget child;
@@ -273,8 +277,8 @@ class V2Frame extends StatelessWidget {
     final items = [
       (tr('发送'), 'upload'),
       (tr('接收'), 'download'),
-      (tr('摄像头'), 'video'),
-      (tr('麦克风'), 'mic'),
+      (tr('音视频'), 'video'),
+      (tr('传输历史'), 'history'),
       (tr('设置'), 'settings'),
     ];
     Widget item(int i) {
@@ -289,14 +293,14 @@ class V2Frame extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       );
-      final glyph = Glyph(items[i].$2, color: color);
+      final glyph = i == 3
+          ? Icon(Icons.history_rounded, size: 22, color: color)
+          : Glyph(items[i].$2, color: color);
       final icon = i == 4
           ? UpdateBadge(child: glyph)
           : Badge(
               isLabelVisible:
-                  i == 1 && receiving ||
-                  i == 2 && (liveMask & 2) != 0 ||
-                  i == 3 && (liveMask & 4) != 0,
+                  i == 1 && receiving || i == 2 && (liveMask & 6) != 0,
               backgroundColor: request && i == 1
                   ? c.error
                   : const Color(0xff14bf92),
@@ -310,7 +314,7 @@ class V2Frame extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => select(i),
+            onTap: i == 3 ? onHistory : () => select(i),
             child: Padding(
               padding: wide
                   ? const EdgeInsets.symmetric(horizontal: 20, vertical: 15)
@@ -320,12 +324,22 @@ class V2Frame extends StatelessWidget {
                       children: [
                         icon,
                         const SizedBox(width: 15),
-                        Expanded(child: label),
+                        Expanded(
+                          child: FittedBox(
+                            alignment: Alignment.centerLeft,
+                            fit: BoxFit.scaleDown,
+                            child: label,
+                          ),
+                        ),
                       ],
                     )
                   : Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: [icon, const SizedBox(height: 4), label],
+                      children: [
+                        icon,
+                        const SizedBox(height: 4),
+                        FittedBox(fit: BoxFit.scaleDown, child: label),
+                      ],
                     ),
             ),
           ),
@@ -346,9 +360,13 @@ class V2Frame extends StatelessWidget {
       child: Scaffold(
         backgroundColor: c.surface,
         body: SafeArea(
+          top: !immersive,
+          left: !immersive,
+          right: !immersive,
+          bottom: !immersive,
           child: Row(
             children: [
-              if (wide)
+              if (wide && !immersive)
                 Container(
                   width: 216,
                   decoration: BoxDecoration(
@@ -366,7 +384,46 @@ class V2Frame extends StatelessWidget {
                             pinSettings ? 0 : 30,
                           ),
                           children: [
-                            for (final i in [1, 0, 2, 3, if (!pinSettings) 4])
+                            if (onHistory != null)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  0,
+                                  0,
+                                  26,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Image.asset(
+                                      c.brightness == Brightness.dark
+                                          ? 'assets/v2/link-dark.png'
+                                          : 'assets/v2/link-light.png',
+                                      width: 36,
+                                      height: 36,
+                                    ),
+                                    const SizedBox(width: 9),
+                                    const Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          'EasyLink',
+                                          style: TextStyle(
+                                            fontSize: 21,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            for (final i in [
+                              1,
+                              0,
+                              2,
+                              if (onHistory != null) 3,
+                              if (!pinSettings) 4,
+                            ])
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: item(i),
@@ -386,15 +443,62 @@ class V2Frame extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1072),
-                    child: child,
+                    constraints: BoxConstraints(
+                      maxWidth: immersive ? double.infinity : 1072,
+                    ),
+                    child: Column(
+                      children: [
+                        if (page != 2 && liveMask != 0)
+                          Material(
+                            color: c.primaryContainer,
+                            child: InkWell(
+                              onTap: () => select(2),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      (liveMask & 2) != 0
+                                          ? Icons.videocam_outlined
+                                          : Icons.mic_none_rounded,
+                                      color: c.primary,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        liveMask == 6
+                                            ? tr('音视频共享中')
+                                            : liveMask == 2
+                                            ? tr('摄像头共享中')
+                                            : tr('麦克风共享中'),
+                                        style: TextStyle(
+                                          color: c.primary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.expand_more_rounded,
+                                      color: c.primary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        Expanded(child: child),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ],
           ),
         ),
-        bottomNavigationBar: wide
+        bottomNavigationBar: wide || immersive
             ? null
             : DecoratedBox(
                 decoration: BoxDecoration(
@@ -405,7 +509,7 @@ class V2Frame extends StatelessWidget {
                   minimum: const EdgeInsets.all(6),
                   child: Row(
                     children: [
-                      for (final i in const [1, 0, 2, 3, 4])
+                      for (final i in const [1, 0, 2, 4])
                         Expanded(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 1),
@@ -607,130 +711,177 @@ String qualityLabel(int h) => switch (h) {
   1080 => tr('超清'),
   _ => tr('高清'),
 };
-Future<void> mediaOptions(
-  BuildContext context,
-  bool video, {
-  bool active = false,
-}) async {
+Future<void> mediaOptions(BuildContext context, {bool active = false}) async {
   final p = v2Prefs;
   var height = p.height, noise = p.noise, echo = p.echo, gain = p.gain;
-  var output = video ? p.videoOutput : p.audioOutput;
+  var cameraOutput = p.videoOutput, microphoneOutput = p.audioOutput;
   var both = p.withMic;
   var background = p.backgroundMedia;
+  var asking = false;
   final saved = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, update) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                video ? tr('摄像头设置') : tr('麦克风设置'),
-                style: Theme.of(ctx).textTheme.titleLarge,
-                textAlign: TextAlign.center,
-              ),
-              if (active)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text(tr('更改在下次共享时生效'), textAlign: TextAlign.center),
+      builder: (ctx, update) {
+        final theme = Theme.of(ctx);
+        Widget heading(String label) => Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 5),
+          child: Text(
+            label,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        );
+        Widget toggle(
+          String label,
+          bool value,
+          ValueChanged<bool>? change, {
+          String? note,
+        }) => SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          title: Text(label),
+          subtitle: note == null ? null : Text(note),
+          value: value,
+          onChanged: change,
+        );
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 24,
+          ),
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  tr('音视频设置'),
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              const SizedBox(height: 20),
-              if (video) ...[
-                Text(tr('画质'), style: Theme.of(ctx).textTheme.labelLarge),
-                const SizedBox(height: 10),
-                SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final h in [480, 720, 1080])
-                      ButtonSegment(
-                        value: h,
-                        label: Text(
-                          qualityLabel(h),
-                          textAlign: TextAlign.center,
+                const SizedBox(height: 6),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (active)
+                          Text(
+                            tr('更改在下次共享时生效'),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        heading(tr('摄像头')),
+                        SegmentedButton<int>(
+                          showSelectedIcon: false,
+                          style: SegmentedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                          segments: [
+                            for (final h in [480, 720, 1080])
+                              ButtonSegment(
+                                value: h,
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text('${h}p'),
+                                ),
+                                tooltip: qualityLabel(h),
+                              ),
+                          ],
+                          selected: {height},
+                          onSelectionChanged: (v) =>
+                              update(() => height = v.single),
                         ),
-                      ),
-                  ],
-                  selected: {height},
-                  onSelectionChanged: (v) => update(() => height = v.single),
+                        toggle(
+                          tr('同时共享麦克风'),
+                          both,
+                          (v) => update(() => both = v),
+                          note: tr('选择摄像头时默认勾选麦克风'),
+                        ),
+                        const Divider(height: 1),
+                        heading(tr('麦克风')),
+                        toggle(
+                          tr('环境降噪'),
+                          noise,
+                          (v) => update(() => noise = v),
+                        ),
+                        toggle(tr('消除回声'), echo, (v) => update(() => echo = v)),
+                        toggle(
+                          tr('自动调节音量'),
+                          gain,
+                          (v) => update(() => gain = v),
+                        ),
+                        const Divider(height: 1),
+                        heading(tr('用作会议设备')),
+                        toggle(
+                          tr('摄像头'),
+                          cameraOutput,
+                          (v) => update(() => cameraOutput = v),
+                        ),
+                        toggle(
+                          tr('麦克风'),
+                          microphoneOutput,
+                          (v) => update(() => microphoneOutput = v),
+                        ),
+                        Text(
+                          tr('关闭后仅在易连中预览'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (Platform.isAndroid) ...[
+                          const Divider(height: 22),
+                          toggle(
+                            tr('后台和锁屏时继续共享'),
+                            background,
+                            asking
+                                ? null
+                                : (v) async {
+                                    update(() => asking = true);
+                                    final ok =
+                                        v && await ForegroundTasks.permission();
+                                    if (!ctx.mounted) return;
+                                    update(() {
+                                      asking = false;
+                                      background = ok;
+                                    });
+                                    if (v && !ok) {
+                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                        SnackBar(content: Text(tr('请先开启通知权限'))),
+                                      );
+                                    }
+                                  },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 12),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('同时共享麦克风')),
-                  value: both,
-                  onChanged: (v) => update(() => both = v),
-                ),
-              ] else ...[
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('环境降噪')),
-                  value: noise,
-                  onChanged: (v) => update(() => noise = v),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('消除回声')),
-                  value: echo,
-                  onChanged: (v) => update(() => echo = v),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('自动调节音量')),
-                  value: gain,
-                  onChanged: (v) => update(() => gain = v),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: asking ? null : () => Navigator.pop(ctx, true),
+                  child: Text(tr('保存')),
                 ),
               ],
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: Text(tr('用作会议设备')),
-                subtitle: Text(tr('关闭后仅在易连中预览')),
-                value: output,
-                onChanged: (v) => update(() => output = v),
-              ),
-              if (Platform.isAndroid)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('后台和锁屏时继续共享')),
-                  value: background,
-                  onChanged: (v) async {
-                    final ok = v && await ForegroundTasks.permission();
-                    if (!ctx.mounted) return;
-                    update(() => background = ok);
-                    if (v && !ok) {
-                      ScaffoldMessenger.of(
-                        ctx,
-                      ).showSnackBar(SnackBar(content: Text(tr('请先开启通知权限'))));
-                    }
-                  },
-                ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(tr('保存')),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
   if (saved != true) return;
-  p.backgroundMedia = background;
-  if (video) {
-    p.height = height;
-    p.videoOutput = output;
-    p.withMic = both;
-  } else {
-    p.noise = noise;
-    p.echo = echo;
-    p.gain = gain;
-    p.audioOutput = output;
-  }
+  p
+    ..height = height
+    ..videoOutput = cameraOutput
+    ..audioOutput = microphoneOutput
+    ..withMic = both
+    ..backgroundMedia = background
+    ..noise = noise
+    ..echo = echo
+    ..gain = gain;
   if (!await p.save() && context.mounted) {
     ScaffoldMessenger.of(
       context,

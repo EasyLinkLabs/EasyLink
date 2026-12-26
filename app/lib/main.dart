@@ -214,11 +214,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
         return;
       }
       if (action == 'camera' || action == 'microphone') {
-        _go(action == "camera" ? 2 : 3);
-        if (_preview) {
-          _videoPreset = action == 'camera';
-          _page = _videoPreset! ? 2 : 3;
-        }
+        _go(2, videoPreset: action == 'camera');
       }
     } on Exception {
       /* Launcher shortcuts are optional. */
@@ -1005,23 +1001,16 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   final _mediaKey = GlobalKey<MediaPreviewPageState>();
   int _liveMask = 0;
-  void _go(int i) {
+  bool _phoneCall = false;
+  void _go(int i, {bool? videoPreset}) {
     if (_page == i) return;
     if (_receiver.offer != null && i != 1) {
       _notify(tr('请先处理收件请求'));
       return;
     }
-    if (i == 2 || i == 3) {
+    if (i == 2) {
       if (!supportsMediaPreview) {
         _notify(tr('此平台暂不支持音视频共享'));
-        return;
-      }
-      if (!_desktop &&
-          _preview &&
-          _mediaKey.currentState?.engaged == true &&
-          _liveMask == 0 &&
-          (_videoPreset == false ? 3 : 2) != i) {
-        _notify(tr('请先断开当前连接'));
         return;
       }
       if (_transfer.scanning) _transfer.stop();
@@ -1032,7 +1021,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       if (_preview) {
         setState(() {
           _page = i;
-          _videoPreset = i == 2;
+          if (videoPreset != null) _videoPreset = videoPreset;
         });
       }
       return;
@@ -1047,6 +1036,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       _section = Section.files;
       if (_mediaKey.currentState?.engaged != true) {
         _preview = false;
+        _phoneCall = false;
         _videoPreset = null;
       }
     });
@@ -1096,7 +1086,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final media = _page == 2 || _page == 3;
+    final media = _page == 2;
     final focus = _focused;
     final request = _receiver.offer;
     return Stack(
@@ -1109,6 +1099,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             page: _page,
             select: _go,
             liveMask: _liveMask,
+            immersive: media && _phoneCall,
+            onHistory: _desktop ? _historyPage : null,
             receiving: _receiver.receiving,
             request: _receiver.offer != null,
             child: Stack(
@@ -1130,20 +1122,26 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                         onEnded: () {
                           if (mounted) {
                             setState(() {
-                              _preview = _page == 2 || _page == 3;
+                              _preview = _page == 2;
                             });
                           }
                         },
-                        onSource: (camera) {
-                          if (!mounted) return;
-                          setState(() {
-                            _videoPreset = camera;
-                            _preview = true;
-                            if (_page == 2 || _page == 3) {
-                              _page = camera ? 2 : 3;
-                            }
-                          });
+                        onAccepted: () {
+                          if (mounted && !_preview) {
+                            setState(() => _preview = true);
+                          }
                         },
+                        visible:
+                            media &&
+                            focus == null &&
+                            request == null &&
+                            _result == null,
+                        onPhoneCall: (showing) {
+                          if (mounted && showing != _phoneCall) {
+                            setState(() => _phoneCall = showing);
+                          }
+                        },
+                        onMinimize: () => _go(1),
                         embedded: true,
                         alias: _transfer.alias,
                         phone: Platform.isAndroid,
@@ -1152,6 +1150,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                         onClose: () => setState(() {
                           _preview = false;
                           _page = 0;
+                          _phoneCall = false;
                           _videoPreset = null;
                         }),
                       ),
@@ -1343,10 +1342,11 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                     : null,
               ),
             ),
-          cornerAction(
-            Icon(Icons.history, semanticLabel: tr('传输历史')),
-            _historyPage,
-          ),
+          if (!_desktop || MediaQuery.sizeOf(context).width <= 760)
+            cornerAction(
+              Icon(Icons.history, semanticLabel: tr('传输历史')),
+              _historyPage,
+            ),
         ],
       ),
       if (offer == null && (receiving ? rx.downloading : tx.sending))
@@ -2127,22 +2127,20 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             if (_desktop)
               row(tr('会议设备'), () => _mediaKey.currentState?.openDevices()),
             row(tr('可信设备'), _settings, value: '${_profile.trusted.length}'),
-            for (final video in [true, false])
-              row(
-                video ? tr('摄像头设置') : tr('麦克风设置'),
-                () async {
-                  await mediaOptions(context, video, active: _liveMask != 0);
-                  if (mounted) {
-                    setState(() {});
-                    _mediaKey.currentState?.applyOptions();
-                  }
-                },
-                value: video
-                    ? qualityLabel(v2Prefs.height)
-                    : v2Prefs.noise
-                    ? tr('降噪开启')
-                    : tr('降噪关闭'),
-              ),
+            row(
+              tr('音视频设置'),
+              () async {
+                await mediaOptions(context, active: _liveMask != 0);
+                if (mounted) {
+                  setState(() {});
+                  _mediaKey.currentState?.applyOptions();
+                }
+              },
+              value: [
+                qualityLabel(v2Prefs.height),
+                v2Prefs.noise ? tr('降噪开启') : tr('降噪关闭'),
+              ].join(' · '),
+            ),
             group(tr('其他')),
             row(
               tr('高级选项'),

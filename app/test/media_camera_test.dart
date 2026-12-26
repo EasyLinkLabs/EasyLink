@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:easylink/media_call.dart';
 import 'package:easylink/media_session.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -294,6 +296,179 @@ void main() {
     TargetPlatform.windows,
     TargetPlatform.macOS,
   });
+
+  testWidgets('Phone controls change the live track, not the whole call', (
+    tester,
+  ) async {
+    final call = _Call(tester, phone: true, audio: true);
+    await call.live(micOutput: true);
+    final s = call.session;
+    final elapsed = Stopwatch()..start();
+    final requested = <bool>[];
+    var more = 0, minimized = 0;
+    double? zoom;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: s,
+            builder: (_, _) => !s.active
+                ? const SizedBox()
+                : PhoneCall(
+                    tracks: MediaTracks(s),
+                    clock: elapsed,
+                    onMore: () => more++,
+                    onMinimize: () => minimized++,
+                    onLens: (session, {x, y, factor}) {
+                      expect(session, same(s));
+                      zoom = factor;
+                    },
+                    onHangUp: s.end,
+                    onAdd: requested.add,
+                  ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pump();
+    }
+
+    await tap('1×');
+    await tap('1.5×');
+    expect(zoom, 1.5);
+    await tap('翻转');
+    expect(s.rtc!.front, isFalse);
+    await tap('静音');
+    expect(s.muted, isTrue);
+    expect(call.sent.last, {'type': 'mute', 'value': true});
+    await tap('关视频');
+    expect(s.active && s.microphone && s.muted, isTrue);
+    expect(s.camera, isFalse);
+    expect(call.sent.last, {'type': 'off', 'kind': 'video'});
+    await tester.pump();
+    expect(find.byType(MicrophoneLevel), findsOneWidget);
+    expect(find.text('翻转'), findsNothing);
+    await tap('取消静音');
+    expect(s.muted, isFalse);
+    await tap('开视频');
+    expect(requested, [true]);
+    expect(s.camera, isFalse);
+    await tap('更多');
+    expect(more, 1);
+    await tester.tap(find.byTooltip('收起音视频'));
+    expect(minimized, 1);
+    expect(call.disconnected, 0);
+    await tap('挂断');
+    await call.finish();
+  });
+
+  testWidgets('Cancel a second source without ending or unmuting the first', (
+    tester,
+  ) async {
+    final call = _Call(tester, phone: true, audio: true, camera: false);
+    await call.live(micOutput: true);
+    final s = call.session;
+    await s.toggleMute();
+    final incoming = StreamController<SignalMessage>();
+    final extra = PreviewSession(
+      phone: true,
+      remoteAlias: s.remoteAlias,
+      checkCode: s.checkCode,
+      messages: incoming.stream,
+      send: (_) async {},
+      disconnect: incoming.close,
+    )..request((camera: true, microphone: false));
+    addTearDown(extra.dispose);
+    final tracks = MediaTracks(s, extra);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 300);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: PhoneCall(
+            tracks: tracks,
+            clock: Stopwatch(),
+            onAdd: (_) => fail('only one pending request is allowed'),
+            onMore: () {},
+            onLens: (_, {x, y, factor}) {},
+            onHangUp: s.end,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('开视频'));
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    expect(extra.ended, isTrue);
+    expect(tracks.pending, isNull);
+    expect(s.active && s.muted, isTrue);
+    expect(call.disconnected, 0);
+    await tester.pumpWidget(const SizedBox());
+    await call.finish();
+  });
+
+  testWidgets(
+    'Desktop can shrink, expand and fall back to the microphone',
+    (tester) async {
+      final call = _Call(tester, audio: true);
+      await call.live(micOutput: true);
+      final s = call.session;
+      var devices = 0, mutes = 0;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(850, 540);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: s,
+              builder: (_, _) => !s.active
+                  ? const SizedBox()
+                  : DesktopCall(
+                      tracks: MediaTracks(s),
+                      clock: Stopwatch(),
+                      onDevices: () => devices++,
+                      onMute: () => mutes++,
+                      onHangUp: s.end,
+                      outputs: [
+                        if (s.camera) const Text('camera output'),
+                        if (s.microphone) const Text('microphone output'),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('会议设备'));
+      expect(devices, 1);
+      await tester.tap(find.byTooltip('放大预览'));
+      await tester.pump();
+      expect(find.text('会议输出'), findsNothing);
+      await tester.tap(find.text('静音'));
+      expect(mutes, 1);
+      expect(s.muted, isFalse);
+      await call.receive({'type': 'off', 'kind': 'video'});
+      expect(find.text('会议输出'), findsOneWidget);
+      expect(find.text('microphone output'), findsOneWidget);
+      expect(find.byType(MicrophoneLevel), findsOneWidget);
+      tester.view.physicalSize = const Size(480, 380);
+      await tester.pump();
+      expect(find.text('断开连接').hitTestable(), findsOneWidget);
+      expect(s.active && s.microphone, isTrue);
+      expect(call.disconnected, 0);
+      await tester.tap(find.text('断开连接'));
+      await tester.pump();
+      await call.finish();
+    },
+    variant: desktops,
+  );
 
   testWidgets('closing the Android microphone signals before native disposal', (
     tester,

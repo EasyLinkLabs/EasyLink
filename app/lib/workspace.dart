@@ -25,7 +25,7 @@ enum Section {
   files(Icons.home_outlined, '文件互传'),
   inbox(Icons.inbox_outlined, '收件箱'),
   history(Icons.history_rounded, '传输记录'),
-  preview(Icons.videocam_outlined, '音视频预览');
+  preview(Icons.videocam_outlined, '音视频');
 
   const Section(this.icon, this._label);
   final IconData icon;
@@ -99,7 +99,6 @@ class Workspace extends StatelessWidget {
   const Workspace({
     super.key,
     required this.sections,
-    this.onMedia,
     required this.current,
     required this.onSelect,
     required this.onSettings,
@@ -109,7 +108,6 @@ class Workspace extends StatelessWidget {
   });
 
   final List<Section> sections;
-  final ValueChanged<bool>? onMedia;
   final Section current;
   final ValueChanged<Section> onSelect;
   final VoidCallback? onSettings;
@@ -194,14 +192,15 @@ class Workspace extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final wide = MediaQuery.sizeOf(context).width >= 1080;
     final split =
-        sections.contains(Section.inbox) &&
-        sections.contains(Section.preview) &&
-        onMedia != null;
+        sections.contains(Section.inbox) && sections.contains(Section.preview);
     final actions = <(String, IconData, VoidCallback?)>[
       (tr('首页'), Icons.home_outlined, () => onSelect(Section.files)),
       (tr('传输'), Icons.swap_vert_rounded, () => onSelect(Section.history)),
-      (tr('摄像头'), Icons.videocam_outlined, () => onMedia?.call(true)),
-      (tr('麦克风'), Icons.mic_none_rounded, () => onMedia?.call(false)),
+      (
+        Section.preview.label,
+        Section.preview.icon,
+        () => onSelect(Section.preview),
+      ),
       (tr('设置'), Icons.settings_outlined, onSettings),
     ];
     return PopScope(
@@ -215,7 +214,11 @@ class Workspace extends StatelessWidget {
             ? null
             : split
             ? NavigationBar(
-                selectedIndex: current == Section.files ? 0 : 1,
+                selectedIndex: switch (current) {
+                  Section.files => 0,
+                  Section.preview => 2,
+                  _ => 1,
+                },
                 onDestinationSelected: (i) => actions[i].$3?.call(),
                 destinations: [
                   for (final a in actions)

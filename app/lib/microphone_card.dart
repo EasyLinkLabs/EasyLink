@@ -226,7 +226,7 @@ class MicrophoneCard extends StatelessWidget {
         '无法使用音频设备。请检查 Windows 声音设置，或安装最新的易连 Windows 版。',
       ),
       MicrophoneDevice.ready when allowed == null => tr(
-        '已检测到 VB-CABLE。请在手机麦克风设置中打开「用作会议设备」。',
+        '已检测到 VB-CABLE。请在手机「音视频设置 → 用作会议设备」中打开麦克风。',
       ),
       MicrophoneDevice.ready when monitoring => tr('请先关掉下方的「在电脑上试听」，再开启虚拟麦克风。'),
       MicrophoneDevice.ready when muted => tr('请先在手机上取消静音。'),
