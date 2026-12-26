@@ -139,7 +139,9 @@ class _FormatDialog extends StatelessWidget {
             title: Text(_format(target)),
             subtitle: suggested == target
                 ? Text(tr('接收设备推荐'))
-                : const {'oppo', 'oneplus', 'huawei', 'honor'}.contains(target)
+                : target == 'honor'
+                ? Text(tr('荣耀优先使用 Google 格式的 JPEG。旧机型可尝试「华为」。'))
+                : const {'oppo', 'oneplus', 'huawei'}.contains(target)
                 ? Text(tr('实验性格式。请在目标设备上确认能否播放。'))
                 : null,
             trailing: target == selected ? const Icon(Icons.check) : null,
@@ -264,8 +266,13 @@ String? motionReviewMessage(MotionSendPlan plan) {
     if (plan.failed > 0) tr('有 {0} 张无法转换，将发送原件。请核对文件列表。', [plan.failed]),
     if (plan.converted == 0 && plan.failed == 0)
       tr('原件已符合 {0} 格式。', [_format(target)]),
+    ...motionCompatibilityNotes(
+      target,
+      heic: plan.hasHeic,
+      nonstandardAudio: plan.nonstandardAudio,
+    ),
     if (plan.converted > 0 &&
-        const {'oppo', 'oneplus', 'huawei', 'honor'}.contains(target))
+        const {'oppo', 'oneplus', 'huawei'}.contains(target))
       tr('实验性格式。请在目标设备上确认能否播放。'),
   ].join('\n');
 }

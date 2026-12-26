@@ -36,15 +36,6 @@ class MotionSendPreference {
   }
 }
 
-// The inspector reports the container profile, which can be shared by
-// multiple brands. Never rewrite an original that already matches.
-String? _profile(String? target) => switch (target) {
-  'xiaomi' => 'microvideo',
-  'oppo' || 'oneplus' => 'oplus',
-  'honor' => 'huawei',
-  _ => target,
-};
-
 typedef MotionStage =
     Future<List<String>> Function(
       String path, {
@@ -101,10 +92,13 @@ class MotionSendPlan {
     this.target,
     this.converted = 0,
     this.failed = 0,
+    this.hasHeic = false,
+    this.nonstandardAudio = false,
   });
   final List<XFile> files;
   final String? target;
   final int converted, failed;
+  final bool hasHeic, nonstandardAudio;
 
   /// Replace only complete, identified groups in a new list. Never append
   /// unselected companions, mutate the source queue, or convert on retry.
@@ -120,13 +114,21 @@ class MotionSendPlan {
     final selected = {for (final f in originals) f.path: photos[f.path]};
     final pending = <MotionPhoto, List<StagedMotionFile>>{};
     var failed = 0;
+    var hasHeic = false, nonstandardAudio = false;
     var outputCount = originals.length;
     final apple = target == 'apple';
     for (final photo in selected.values.whereType<MotionPhoto>().toSet()) {
       if (cancelled()) break;
       if (!selected.containsKey(photo.path) ||
-          photo.video != null && !selected.containsKey(photo.video) ||
-          _profile(photo.format) == _profile(target)) {
+          photo.video != null && !selected.containsKey(photo.video)) {
+        continue;
+      }
+      hasHeic |= photo.isHeic;
+      nonstandardAudio |= photo.nonstandardAudio;
+      // A recovered clip can be locally playable while its vendor offset
+      // is missing or invalid. Only the verified media layout can skip export.
+      if (photo.directTargets.contains(target) &&
+          (!apple || photo.supportsApple)) {
         continue;
       }
       final delta = (apple ? 2 : 1) - (photo.video == null ? 1 : 2);
@@ -150,6 +152,8 @@ class MotionSendPlan {
           format: target,
           hdr: photo.hdr,
           staged: true,
+          still: photo.still,
+          nonstandardAudio: photo.nonstandardAudio,
         );
         final copies = <StagedMotionFile>[];
         for (final path in paths) {
@@ -187,6 +191,8 @@ class MotionSendPlan {
       target: target,
       converted: pending.length,
       failed: failed,
+      hasHeic: hasHeic,
+      nonstandardAudio: nonstandardAudio,
     );
   }
 }

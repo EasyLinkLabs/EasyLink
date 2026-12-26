@@ -174,6 +174,23 @@ const motionFormats = {
   'oneplus': '一加',
 };
 
+Iterable<String> motionCompatibilityNotes(
+  String target, {
+  required bool heic,
+  required bool nonstandardAudio,
+}) sync* {
+  if (target == 'apple') return;
+  if (target == 'honor') {
+    yield tr('荣耀优先使用 Google 格式的 JPEG。旧机型可尝试「华为」。');
+  }
+  if (heic && target != 'samsung') {
+    yield tr('将保留 HEIC 原图，部分相册可能只显示静态照片。');
+  }
+  if (nonstandardAudio) {
+    yield tr('将保留原音轨，部分相册可能无法播放声音。');
+  }
+}
+
 bool get _desktop =>
     defaultTargetPlatform == TargetPlatform.windows ||
     defaultTargetPlatform == TargetPlatform.macOS;
@@ -225,6 +242,7 @@ String? _initialTarget(Iterable<MotionPhoto> photos) {
 class _ExportOptions extends StatefulWidget {
   const _ExportOptions({
     required this.initialTarget,
+    required this.photos,
     required this.supportsApple,
     required this.busy,
     required this.submit,
@@ -235,6 +253,7 @@ class _ExportOptions extends StatefulWidget {
   });
 
   final String? initialTarget;
+  final Iterable<MotionPhoto> photos;
   final bool supportsApple, busy, selected, hasAvif, single;
   final void Function(String target, {required bool gallery}) submit;
   final VoidCallback? onChanged;
@@ -307,7 +326,16 @@ class _ExportOptionsState extends State<_ExportOptions> {
                 },
         ),
         const SizedBox(height: 10),
-        if (const {'oppo', 'oneplus', 'huawei', 'honor'}.contains(format))
+        for (final text in motionCompatibilityNotes(
+          format,
+          heic: widget.photos.any((p) => p.isHeic),
+          nonstandardAudio: widget.photos.any((p) => p.nonstandardAudio),
+        ))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(text, style: note),
+          ),
+        if (const {'oppo', 'oneplus', 'huawei'}.contains(format))
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
@@ -466,6 +494,7 @@ class _MotionDialogState extends State<_MotionDialog> {
         if (apple && photo.supportsApple) const SizedBox(height: 16),
         _ExportOptions(
           single: true,
+          photos: [photo],
           initialTarget: _initialTarget([photo]),
           supportsApple: photo.supportsApple,
           busy: _busy,

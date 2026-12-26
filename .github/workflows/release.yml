@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.12.8 ]]; then
+          if [[ "$APP_VERSION" == 0.12.9 ]]; then
+            changes="**本轮更新**　修复部分实况照片转换后相册只显示静图、三星 HDR 增益图位置错误和部分 Apple 配对文件无法导出的问题。发送和另存前校验格式，符合要求的原件直接保留。荣耀的 JPEG 优先使用 Google 格式，旧机型可尝试华为格式。增加 HEIC 和音轨兼容提示。实际效果取决于设备和相册版本。"
+            news="Improve Motion Photo metadata compatibility, Samsung HDR offsets and conversion of Apple pairs with relocated EXIF directories. Verified matching originals are preserved. Honor uses Google Motion Photo for JPEGs, with Huawei available for older devices. Added HEIC and audio compatibility notices. Gallery playback varies by device."
+          elif [[ "$APP_VERSION" == 0.12.8 ]]; then
             changes="**本轮更新**　改善小米实况照片转换后在 vivo 系统相册中的识别，导出时跳过偏移异常的 EXIF 缩略图。"
             news="Improve vivo Gallery recognition of converted Xiaomi Motion Photos and skip JPEG thumbnails with invalid EXIF offsets during export."
           elif [[ "$APP_VERSION" == 0.12.6 ]]; then

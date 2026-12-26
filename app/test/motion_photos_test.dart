@@ -12,6 +12,30 @@ MotionInfo _component(String id) =>
     MotionInfo(embedded: false, format: 'apple', identifier: id);
 
 void main() {
+  test(
+    'trusted pair carries image and audio hints without skipping missing markers',
+    () async {
+      for (final complete in [true, false]) {
+        final album = MotionPhotos(
+          inspect: (path) async => MotionInfo(
+            embedded: false,
+            format: 'apple',
+            identifier: 'paired',
+            still: path.endsWith('.jpg') ? 'heic' : null,
+            movieMime: path.endsWith('.mov') ? 'video/quicktime' : null,
+            nonstandardAudio: path.endsWith('.mov'),
+            timestampUs: complete ? 0 : null,
+          ),
+        );
+        await album.add(['cover.jpg', 'sound.mov']);
+        final photo = album.photos.single;
+        expect(photo.isHeic, isTrue);
+        expect(photo.nonstandardAudio, isTrue);
+        expect(photo.directTargets.contains('apple'), complete);
+      }
+    },
+  );
+
   test('only embedded images get a badge without a companion', () async {
     final calls = <String>[];
     final album = MotionPhotos(

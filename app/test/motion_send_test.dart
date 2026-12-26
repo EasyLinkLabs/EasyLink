@@ -133,7 +133,7 @@ void main() {
   });
 
   test(
-    'matching container aliases, unselected companions and unsupported targets never stage',
+    'verified targets, unselected companions and unsupported targets never stage',
     () async {
       var calls = 0;
       for (final (format, target) in [
@@ -141,15 +141,20 @@ void main() {
         ('microvideo', 'xiaomi'),
         ('oplus', 'oneplus'),
         ('oplus', 'oppo'),
-        ('huawei', 'honor'),
+        ('google', 'honor'),
         ('google', 'bad'),
         ('apple', 'samsung'),
       ]) {
         final album = format == 'apple'
             ? await _photos(['a.jpg', 'a.mov'], _part)
-            : await _photos([
-                'a.jpg',
-              ], MotionInfo(embedded: true, format: format));
+            : await _photos(
+                ['a.jpg'],
+                MotionInfo(
+                  embedded: true,
+                  format: format,
+                  directTargets: {target},
+                ),
+              );
         final original = XFile('a.jpg');
         final plan = await MotionSendPlan.prepare(
           [original],
@@ -164,6 +169,46 @@ void main() {
         expect(plan!.files.single, same(original));
       }
       expect(calls, 0);
+    },
+  );
+
+  test(
+    'recovered vivo and generic MicroVideo never skip a required repair',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('motion-repair-');
+      addTearDown(() => dir.delete(recursive: true));
+      final copy = await File(
+        p.join(dir.path, 'repaired.jpg'),
+      ).writeAsString('new');
+      for (final (format, target, direct) in [
+        ('vivo', 'vivo', <String>{}),
+        ('microvideo', 'xiaomi', {'vivo'}),
+        ('huawei', 'honor', {'huawei'}),
+        ('google', 'google', <String>{}),
+      ]) {
+        final album = await _photos(
+          ['a.jpg'],
+          MotionInfo(
+            embedded: true,
+            format: format,
+            directTargets: direct,
+            still: 'heic',
+            nonstandardAudio: true,
+          ),
+        );
+        final plan = await MotionSendPlan.prepare(
+          [XFile('a.jpg')],
+          album,
+          target,
+          cancelled: () => false,
+          stage: (path, {video, required target}) async => [copy.path],
+          release: (_) async {},
+        );
+        expect(plan!.converted, 1);
+        expect(plan.hasHeic, isTrue);
+        expect(plan.nonstandardAudio, isTrue);
+        expect(plan.files.single.path, copy.path);
+      }
     },
   );
 

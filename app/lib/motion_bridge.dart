@@ -15,6 +15,10 @@ class MotionInfo {
     required this.format,
     this.timestampUs,
     this.hdr = false,
+    this.directTargets = const {},
+    this.still,
+    this.nonstandardAudio = false,
+    this.movieMime,
   });
 
   final String? identifier;
@@ -22,6 +26,9 @@ class MotionInfo {
   final String format;
   final int? timestampUs;
   final bool hdr;
+  final Set<String> directTargets;
+  final String? still, movieMime;
+  final bool nonstandardAudio;
 }
 
 /// All decoding runs on the local core worker. Jobs exchange only metadata
@@ -164,11 +171,25 @@ abstract final class MotionBridge {
   static Future<MotionInfo?> inspect(String path) async {
     try {
       final event = await _run(path, 'inspect');
-      if (event['embedded'] != true && event['identifier'] == null) return null;
+      // Keep metadata for explicit PhotoKit/manual pairs even if an ID
+      // is absent. MotionPhotos still requires evidence to link two files.
+      if (event['embedded'] != true &&
+          event['identifier'] == null &&
+          event['movie'] == null &&
+          event['still'] == null) {
+        return null;
+      }
       return MotionInfo(
         identifier: event['identifier'] as String?,
         embedded: event['embedded'] == true,
-        format: event['format'] as String,
+        format: event['format'] as String? ?? '',
+        directTargets: (event['directTargets'] as List? ?? const [])
+            .whereType<String>()
+            .where(targets.contains)
+            .toSet(),
+        still: event['still'] as String?,
+        movieMime: event['movie'] as String?,
+        nonstandardAudio: event['audio'] == 'nonstandard',
         timestampUs: event['timestampUs'] as int?,
         hdr: event['hdr'] == true,
       );

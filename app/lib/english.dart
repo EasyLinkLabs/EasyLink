@@ -1,5 +1,11 @@
 // English messages keyed by the original Simplified Chinese template.
 const englishMessages = <String, String>{
+  "荣耀优先使用 Google 格式的 JPEG。旧机型可尝试「华为」。":
+      "Honor uses Google Motion Photo for JPEGs. Try Huawei on older phones.",
+  "将保留 HEIC 原图，部分相册可能只显示静态照片。":
+      "HEIC is preserved. Some galleries may only show a still.",
+  "将保留原音轨，部分相册可能无法播放声音。":
+      "The original audio is preserved. Some galleries may play the clip without sound.",
   "实况照片设置": "Motion photo settings",
   "发送方式": "Send mode",
   "无法识别接收设备时，保留原件。": "Keep originals if the receiving device is unknown.",

@@ -201,6 +201,7 @@ class _BatchDialogState extends State<_BatchDialog> {
         const SizedBox(height: 20),
         _ExportOptions(
           initialTarget: _target,
+          photos: _selected,
           supportsApple: widget.photos.any((photo) => photo.supportsApple),
           hasAvif: _selected.any((photo) => !photo.supportsApple),
           selected: _selected.isNotEmpty,

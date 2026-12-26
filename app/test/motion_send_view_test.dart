@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:easylink/main.dart';
 import 'package:easylink/motion_send.dart';
+import 'package:easylink/motion_send_view.dart';
 import 'package:easylink/transfer.dart';
 import 'package:easylink/transfer_views.dart';
 import 'package:easylink/v2.dart';
@@ -55,6 +56,27 @@ Future<void> _waitFor(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  test(
+    'compatibility hints apply to Android copies, not Apple pairs or originals',
+    () {
+      String? message(String? target) => motionReviewMessage(
+        MotionSendPlan(
+          const [],
+          target: target,
+          converted: 1,
+          hasHeic: true,
+          nonstandardAudio: true,
+        ),
+      );
+      expect(message(null), isNull);
+      expect(message('apple'), isNot(contains('原音轨')));
+      expect(message('honor'), contains('旧机型'));
+      expect(message('vivo'), contains('HEIC'));
+      expect(message('vivo'), contains('原音轨'));
+      expect(message('samsung'), isNot(contains('HEIC')));
+    },
+  );
+
   tearDown(() => v2Prefs.motion = const MotionSendPreference.original());
 
   testWidgets(

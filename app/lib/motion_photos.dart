@@ -24,14 +24,24 @@ class MotionPhoto {
     this.check,
     this.format,
     this.staged = false,
+    this.directTargets = const {},
+    this.still,
+    this.nonstandardAudio = false,
   });
 
   final String path;
   final String? video;
   final String? format;
   final bool hdr, staged;
+  final Set<String> directTargets;
+  final String? still;
+  final bool nonstandardAudio;
+  bool get isHeic => still != null
+      ? still == 'heic'
+      : const {'.heic', '.heif'}.contains(_ext(path));
   final MotionCheck? check;
-  bool get supportsApple => _ext(path) != '.avif';
+  bool get supportsApple =>
+      still != null ? still != 'avif' : _ext(path) != '.avif';
 
   Future<bool> available() async {
     final validate = check;
@@ -98,6 +108,9 @@ class MotionPhotos {
           hdr: info.hdr,
           check: check,
           format: info.format,
+          directTargets: info.directTargets,
+          still: info.still,
+          nonstandardAudio: info.nonstandardAudio,
         );
       } else if (info.identifier?.isNotEmpty == true) {
         (groups[info.identifier!] ??= []).add(path);
@@ -135,6 +148,16 @@ class MotionPhotos {
       image,
       video: video,
       format: 'apple',
+      still: a?.still,
+      nonstandardAudio: b?.nonstandardAudio ?? false,
+      directTargets:
+          a?.identifier?.isNotEmpty == true &&
+              a?.identifier == b?.identifier &&
+              b?.timestampUs != null &&
+              b?.movieMime == 'video/quicktime' &&
+              _ext(video) == '.mov'
+          ? const {'apple'}
+          : const {},
       check: check,
       hdr: a?.hdr == true || b?.hdr == true,
     );
