@@ -15,7 +15,7 @@ import java.net.URLConnection
 
 // Dart and external viewers must both pass the same sandbox check. No directory
 // listing, symlink following, incomplete transfers or access to share imports.
-private fun inboxDirectory(context: Context) =
+internal fun inboxDirectory(context: Context) =
     File(PathUtils.getDataDirectory(context), "EasyLink")
 
 internal fun receivedFile(context: Context, name: String): File {

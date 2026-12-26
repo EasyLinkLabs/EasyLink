@@ -432,6 +432,55 @@ class _DateLabel extends StatelessWidget {
 String _direction(HistoryEntry entry) =>
     entry.incoming ? tr('来自 {0}', [entry.peer]) : tr('发往 {0}', [entry.peer]);
 
+// A restored journal alone never authorizes an automatic read outside
+// the current download folder. Mobile receipts are validated by the OS bridge.
+Widget entryThumbnail(
+  HistoryEntry entry, {
+  String? directory,
+  bool explicit = false,
+  double dimension = 46,
+}) {
+  final file = entry.files.firstOrNull;
+  final path = file?.path;
+  final source = HistoryEntry.sessionSource[entry];
+  final trusted =
+      path != null &&
+      (receivedHandle(path) != null ||
+          explicit ||
+          directory != null && p.equals(p.dirname(path), directory));
+  // One cover per batch keeps list scrolling independent of the file count.
+  final stacked = entry.completed > 1;
+  final preview = FileThumbnail(
+    name: file?.name ?? (source == null ? entry.title : p.basename(source)),
+    path: trusted ? path : source,
+    thumbnail: file?.thumbnail,
+    size: file?.size,
+    folder: file == null && entry.total > 1,
+    dimension: stacked ? dimension - 6 : dimension,
+  );
+  if (!stacked) return preview;
+  return SizedBox.square(
+    dimension: dimension,
+    child: Stack(
+      children: [
+        Positioned.fill(
+          left: 6,
+          bottom: 6,
+          child: Builder(
+            builder: (context) => DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(9),
+                color: Theme.of(context).colorScheme.primaryContainer,
+              ),
+            ),
+          ),
+        ),
+        Align(alignment: Alignment.bottomLeft, child: preview),
+      ],
+    ),
+  );
+}
+
 class _EntryCard extends StatelessWidget {
   const _EntryCard(this.entry, this.directory);
   final String? directory;
@@ -522,7 +571,18 @@ class _EntryCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            SelectableText(entry.title, style: theme.textTheme.titleMedium),
+            Row(
+              children: [
+                entryThumbnail(entry, directory: directory),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SelectableText(
+                    entry.title,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 4),
             Text(
               details.join(' · '),
@@ -606,6 +666,7 @@ class BatchView extends StatelessWidget {
                 return ReceivedFileTile(
                   motion: photo == null ? null : MotionBadge(photo),
                   name: file.name,
+                  thumbnail: file.thumbnail,
                   path: file.path,
                   size: file.size,
                   incoming: entry.incoming,
@@ -654,87 +715,9 @@ class _HistoryRowState extends State<_HistoryRow> {
     TimeOfDay.fromDateTime(e.time),
     alwaysUse24HourFormat: true,
   );
-  String get ext => p.extension(title).toLowerCase();
-  bool get photo => const {
-    '.jpg',
-    '.jpeg',
-    '.png',
-    '.webp',
-    '.heic',
-    '.gif',
-    '.avif',
-  }.contains(ext);
+  Widget _thumb({bool explicit = false}) =>
+      entryThumbnail(e, directory: widget.directory, explicit: explicit);
 
-  late final preview = _preview();
-  Future<Widget?> _preview() async {
-    final value = path;
-    if (!photo || value == null) return null;
-    if (receivedHandle(value) != null) {
-      final data = (await historyInfo(value, preview: true))?['image'];
-      if (data is Uint8List) {
-        return Image.memory(
-          data,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _icon(),
-        );
-      }
-    } else if (source != null ||
-        widget.directory != null &&
-            p.equals(p.dirname(value), widget.directory!)) {
-      try {
-        if (await matchesReceivedFile(
-          value,
-          expectedName: title,
-          expectedSize: file?.size,
-        )) {
-          return Image.file(
-            File(value),
-            cacheWidth: 144,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => _icon(),
-          );
-        }
-      } on FileSystemException {
-        return null;
-      }
-    }
-    return null;
-  }
-
-  Widget _icon() {
-    final colors = Theme.of(context).colorScheme;
-    final symbol = switch (ext) {
-      '.mp4' || '.mkv' || '.mov' || '.avi' || '.webm' => Icons.movie_outlined,
-      '.pdf' => Icons.picture_as_pdf_outlined,
-      '.mp3' || '.wav' || '.aac' => Icons.audiotrack_outlined,
-      '.zip' || '.rar' || '.7z' => Icons.folder_zip_outlined,
-      _ =>
-        e.total > 1
-            ? Icons.folder_outlined
-            : photo
-            ? Icons.image_outlined
-            : Icons.insert_drive_file_outlined,
-    };
-    return ColoredBox(
-      color: ext == '.pdf' ? colors.errorContainer : colors.primaryContainer,
-      child: Icon(
-        symbol,
-        color: ext == '.pdf' ? colors.error : colors.primary,
-        size: 24,
-      ),
-    );
-  }
-
-  Widget _thumb() => ClipRRect(
-    borderRadius: BorderRadius.circular(10),
-    child: SizedBox.square(
-      dimension: 46,
-      child: FutureBuilder<Widget?>(
-        future: preview,
-        builder: (_, snapshot) => snapshot.data ?? _icon(),
-      ),
-    ),
-  );
   void _batch() => Navigator.push(
     context,
     MaterialPageRoute<void>(builder: (_) => BatchView(e)),
@@ -765,6 +748,10 @@ class _HistoryRowState extends State<_HistoryRow> {
         tr('平均速度'): '${sizeLabel((bytes! * 1000 / e.elapsedMs).round())}/s',
       tr('保存位置'): ?folder,
     };
+    // The dialog can outlive its lazy list row (filtering, new transfers).
+    final entry = e;
+    final displayName = title;
+    final preview = _thumb(explicit: true);
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -787,17 +774,17 @@ class _HistoryRowState extends State<_HistoryRow> {
             children: [
               Row(
                 children: [
-                  _thumb(),
+                  preview,
                   const SizedBox(width: 12),
                   Expanded(
                     child: SelectableText(
-                      title,
+                      displayName,
                       style: Theme.of(ctx).textTheme.titleMedium,
                     ),
                   ),
                 ],
               ),
-              if (e.incoming) ReceivedMotion(e, explicit: true),
+              if (entry.incoming) ReceivedMotion(entry, explicit: true),
               const SizedBox(height: 16),
               for (final item in fields.entries)
                 Padding(
@@ -821,7 +808,9 @@ class _HistoryRowState extends State<_HistoryRow> {
                           item.value,
                           textAlign: TextAlign.end,
                           style: TextStyle(
-                            color: item.key == tr('传输状态') ? _tone : null,
+                            color: item.key == tr('传输状态')
+                                ? _tone(ctx, entry.result)
+                                : null,
                           ),
                         ),
                       ),
@@ -844,9 +833,9 @@ class _HistoryRowState extends State<_HistoryRow> {
     );
   }
 
-  Color get _tone {
+  static Color _tone(BuildContext context, HistoryResult result) {
     final c = Theme.of(context).colorScheme;
-    return switch (e.result) {
+    return switch (result) {
       HistoryResult.completed => c.primary,
       HistoryResult.failed || HistoryResult.partial => c.error,
       _ => c.onSurfaceVariant,
@@ -1108,7 +1097,7 @@ class _HistoryRowState extends State<_HistoryRow> {
                                     style: TextStyle(
                                       color: e.result == HistoryResult.completed
                                           ? null
-                                          : _tone,
+                                          : _tone(context, e.result),
                                     ),
                                   ),
                                 ),

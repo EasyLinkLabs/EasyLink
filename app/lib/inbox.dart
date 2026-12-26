@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'dart:math';
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,7 +11,10 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'history.dart';
 import 'strings.dart';
+
+part 'file_thumbnail.dart';
 
 const _files = MethodChannel('io.easylinklabs.easylink/files');
 const _finder = MethodChannel('io.easylinklabs.easylink/finder');
@@ -540,6 +545,7 @@ class ReceivedFileTile extends StatelessWidget {
     required this.path,
     this.size,
     this.modified,
+    this.thumbnail,
     this.motion,
     this.incoming = true,
   });
@@ -548,6 +554,7 @@ class ReceivedFileTile extends StatelessWidget {
   final String? path;
   final int? size;
   final DateTime? modified;
+  final Uint8List? thumbnail;
   final Widget? motion;
   final bool incoming;
 
@@ -560,19 +567,6 @@ class ReceivedFileTile extends StatelessWidget {
       if (modified != null) _fileTime(modified!),
       if (incoming && path == null) tr('保存位置不可用'),
     ];
-    final icon = switch (p.extension(name).toLowerCase()) {
-      '.jpg' ||
-      '.jpeg' ||
-      '.heic' ||
-      '.png' ||
-      '.gif' ||
-      '.webp' => Icons.image_outlined,
-      '.mp3' || '.m4a' || '.wav' => Icons.audiotrack_outlined,
-      '.mp4' || '.mov' || '.mkv' => Icons.movie_outlined,
-      '.pdf' || '.doc' || '.docx' || '.txt' => Icons.article_outlined,
-      '.zip' || '.rar' || '.7z' => Icons.folder_zip_outlined,
-      _ => Icons.insert_drive_file_outlined,
-    };
     return Card.outlined(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
@@ -583,15 +577,11 @@ class ReceivedFileTile extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Icon(icon, color: colors.onPrimaryContainer),
-                  ),
+                FileThumbnail(
+                  name: name,
+                  path: path,
+                  size: size,
+                  thumbnail: thumbnail,
                 ),
                 const SizedBox(width: 12),
                 Expanded(

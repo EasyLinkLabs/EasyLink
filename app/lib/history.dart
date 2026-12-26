@@ -11,16 +11,43 @@ enum HistoryResult { completed, partial, failed, cancelled, rejected }
 
 /// Acknowledged files only. An outgoing entry never keeps a source path.
 class HistoryFile {
-  const HistoryFile({required this.name, this.path, this.size});
+  const HistoryFile({required this.name, this.path, this.size, this.thumbnail});
 
   final String name;
   final String? path;
   final int? size;
+  // Only a rendered square, never the original sender's file or its metadata.
+  static const previewEdge = 88;
+  final Uint8List? thumbnail;
 
-  Map<String, Object?> _encode() => {
+  static Uint8List? _preview(Object? encoded) {
+    if (encoded is! String || encoded.length > 48 * 1024) return null;
+    try {
+      final bytes = base64Decode(encoded);
+      if (bytes.length < 33) return null;
+      final header = ByteData.sublistView(bytes);
+      if (header.getUint32(0) != 0x89504e47 ||
+          header.getUint32(4) != 0x0d0a1a0a ||
+          header.getUint32(12) != 0x49484452 ||
+          header.getUint32(16) != previewEdge ||
+          header.getUint32(20) != previewEdge) {
+        return null;
+      }
+      return bytes;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  // Include base64 padding and JSON punctuation in the journal budget.
+  int get _previewSize =>
+      thumbnail == null ? 0 : 16 + ((thumbnail!.length + 2) ~/ 3) * 4;
+
+  Map<String, Object?> _encode({bool previews = true}) => {
     'name': name,
     'path': ?path,
     'size': ?size,
+    if (previews && thumbnail != null) 'preview': base64Encode(thumbnail!),
   };
 }
 
@@ -61,17 +88,52 @@ class HistoryEntry {
   };
 
   // No job, peer, offer, progress or error event is serialized directly.
-  Map<String, Object> _encode() => {
+  Map<String, Object> _encode({bool previews = true}) => {
     'incoming': incoming,
     'peer': peer,
     'time': time.millisecondsSinceEpoch,
     if (elapsedMs > 0) 'elapsedMs': elapsedMs,
     'total': total,
     'result': result.name,
-    'files': [for (final file in files) file._encode()],
+    'files': [
+      for (final file in files) file._encode(previews: previews && !incoming),
+    ],
   };
 
-  late final int _encodedSize = utf8.encode(jsonEncode(_encode())).length;
+  late final int _encodedSize = utf8
+      .encode(jsonEncode(_encode(previews: false)))
+      .length;
+  late final int _previewSize = files.fold(
+    0,
+    (n, file) => n + file._previewSize,
+  );
+
+  HistoryEntry _trimPreviews(int budget) {
+    if (_previewSize <= budget) return this;
+    final kept = <HistoryFile>[];
+    for (final file in files) {
+      if (file._previewSize > budget) {
+        kept.add(
+          HistoryFile(name: file.name, path: file.path, size: file.size),
+        );
+      } else {
+        kept.add(file);
+        budget -= file._previewSize;
+      }
+    }
+    final copy = HistoryEntry(
+      incoming: incoming,
+      elapsedMs: elapsedMs,
+      peer: peer,
+      time: time,
+      total: total,
+      result: result,
+      files: kept,
+    );
+    sessionSource[copy] = sessionSource[this];
+    sessionIdentity[copy] = sessionIdentity[this];
+    return copy;
+  }
 
   static final _control = RegExp(
     r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]',
@@ -129,7 +191,12 @@ class HistoryEntry {
           !path.startsWith(r'\\') &&
           !path.startsWith('//');
       files.add(
-        HistoryFile(name: name, path: safePath ? path : null, size: size),
+        HistoryFile(
+          name: name,
+          path: safePath ? path : null,
+          size: size,
+          thumbnail: incoming ? null : HistoryFile._preview(file['preview']),
+        ),
       );
     }
     final safePeer =
@@ -199,6 +266,13 @@ class TransferHistory extends ChangeNotifier {
         sent++;
       }
       if (kept.length == 2 * limitPerDirection) break;
+    }
+    // Keep the full metadata quota. Evict older previews before they could
+    // displace transfer records, even after a large multi-file send.
+    var remaining = (_maxBytes - bytes).clamp(0, 3 * 1024 * 1024);
+    for (var i = 0; i < kept.length; i++) {
+      kept[i] = kept[i]._trimPreviews(remaining);
+      remaining -= kept[i]._previewSize;
     }
     return List.unmodifiable(kept);
   }

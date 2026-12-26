@@ -25,9 +25,19 @@ internal class ShareBridge(
     private val main = Handler(Looper.getMainLooper())
     private val pending = ArrayDeque<Intent>()
     private val folder = File(context.cacheDir, "shares/${UUID.randomUUID()}")
-    private val imported = mutableSetOf<String>() // worker only
+    // Written by the import worker, consulted by the thumbnail worker.
+    private val imported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val external = mutableSetOf<String>() // subset from ACTION_SEND
     private val descriptors = mutableMapOf<String, android.os.ParcelFileDescriptor>()
+    fun thumbnailSource(key: String): File? {
+        if (key !in imported) return null
+        // Reopen independently so decoding never seeks the sender's descriptor.
+        // fileThumbnail checks the reopened device/inode/length before use.
+        return if (key.startsWith("/proc/self/fd/")) {
+            File("/proc/self/fd", key.removePrefix("/proc/self/fd/").substringBefore('/'))
+        } else checkedInboxFile(folder, File(key))
+    }
+
     private fun releaseSource(key: String) {
         val descriptor = descriptors.remove(key)
         if (descriptor != null) runCatching { descriptor.close() } else File(key).delete()
@@ -115,6 +125,7 @@ internal class ShareBridge(
         channel.setMethodCallHandler(null)
         pending.clear()
         worker.execute {
+            imported.clear()
             descriptors.keys.toList().forEach(::releaseSource)
             folder.deleteRecursively()
         }

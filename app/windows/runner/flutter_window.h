@@ -10,6 +10,7 @@
 
 class CameraChannel;
 class AudioRoutes;
+class ThumbnailChannel;
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -33,6 +34,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<CameraChannel> camera_channel_;
   std::unique_ptr<AudioRoutes> audio_routes_;
+  std::unique_ptr<ThumbnailChannel> thumbnail_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

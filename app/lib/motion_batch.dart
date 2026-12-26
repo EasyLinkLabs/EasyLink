@@ -173,6 +173,11 @@ class _BatchDialogState extends State<_BatchDialog> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             dense: true,
+            secondary: FileThumbnail(
+              name: p.basename(photo.path),
+              path: photo.path,
+              dimension: 38,
+            ),
             title: Text(
               p.basename(photo.path),
               maxLines: 2,

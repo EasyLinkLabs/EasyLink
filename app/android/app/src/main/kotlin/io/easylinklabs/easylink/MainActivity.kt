@@ -153,6 +153,16 @@ class MainActivity : FlutterActivity() {
                     "motionPublish" -> motionPublish(call.argument<List<*>>("paths") ?: emptyList<Any>(),
                         call.argument<Boolean>("gallery") == true, reply)
                     "historyInfo" -> historyInfo(call.arguments as? Map<*, *>, reply)
+                    "fileThumbnail" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val imports = shares
+                        thumbnailWorker.execute {
+                            val image = runCatching {
+                                fileThumbnail(applicationContext, folderPrefs, imports, args)
+                            }.getOrNull()
+                            runOnUiThread { if (filesChannel === bridge) reply.success(image) }
+                        }
+                    }
                     "receivedAction" -> receivedAction(call.arguments as? Map<*, *>, reply)
                     "share" -> shareFile(call.arguments as? String, reply)
                     "pick" -> pickDocuments(reply)
@@ -200,6 +210,7 @@ class MainActivity : FlutterActivity() {
     private val folderPrefs by lazy { getSharedPreferences("destination", Context.MODE_PRIVATE) }
     private var folderReply: MethodChannel.Result? = null
     private val historyWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val thumbnailWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val copyWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun shareFile(name: String?, reply: MethodChannel.Result) {
@@ -859,6 +870,7 @@ class MainActivity : FlutterActivity() {
             motionLeases.clear()
         }
         historyWorker.shutdown()
+        thumbnailWorker.shutdownNow()
         copyWorker.shutdown()
         shares?.close()
         shares = null

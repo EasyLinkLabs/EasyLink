@@ -28,6 +28,15 @@ final class RunnerTests: XCTestCase {
   }
 
   #if targetEnvironment(simulator)
+  func testMovieThumbnailIsSmallAndKeepsItsAspectRatio() throws {
+    let movie = root.appendingPathComponent("capture.mov")
+    try makeSampleMovie(at: movie)
+    let bytes = try XCTUnwrap(ThumbnailChannel.thumbnail(path: movie.path, size: nil, video: true))
+    let image = try XCTUnwrap(UIImage(data: bytes)?.cgImage)
+    XCTAssertEqual(image.width, 192)
+    XCTAssertEqual(image.height, 144)
+  }
+
   // Exercise the signed app's actual Rust ABI and Apple's local-file loader.
   // PHLivePhoto.request validates the two resources without a library import.
   func testMotionExportLoadsAsLivePhoto() throws {
@@ -177,6 +186,38 @@ final class RunnerTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: exported), bytes)
     try fm.removeItem(at: exported)
     XCTAssertEqual(try Data(contentsOf: original), Data("changed".utf8))
+  }
+
+  func testThumbnailUsesOnlyAMatchingReceiptAndFileSize() throws {
+    let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    let name = id + ".png"
+    let handle = "/.easylink-received/" + id + "/" + name
+    let docs = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    let folder = docs.appendingPathComponent("EasyLink", isDirectory: true)
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    let original = folder.appendingPathComponent(name)
+    let data = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 480)).pngData { frame in
+      UIColor.blue.setFill()
+      frame.fill(CGRect(x: 0, y: 0, width: 240, height: 480))
+    }
+    try data.write(to: original, options: .withoutOverwriting)
+    defer {
+      try? fm.removeItem(at: original)
+      UserDefaults.standard.removeObject(forKey: "name:" + id)
+    }
+    func preview(_ path: String, _ size: Int) -> Data? {
+      ThumbnailChannel.thumbnail(path: path, size: size, video: false)
+    }
+    XCTAssertNil(preview(handle, data.count))
+    UserDefaults.standard.set(name, forKey: "name:" + id)
+    XCTAssertNil(preview(handle, data.count + 1))
+    XCTAssertNil(preview(handle + "/../" + name, data.count))
+    XCTAssertNil(preview(original.absoluteString, data.count))
+    let bytes = try XCTUnwrap(preview(handle, data.count))
+    let image = try XCTUnwrap(UIImage(data: bytes)?.cgImage)
+    XCTAssertEqual(image.width, 96)
+    XCTAssertEqual(image.height, 192)
+    XCTAssertEqual(try Data(contentsOf: original), data)
   }
 
   func testRefusesTraversalPartialFilesLinksAndDirectories() throws {

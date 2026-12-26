@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME} WIN32
   "camera_channel.cpp"
   "flutter_window.cpp"
   "main.cpp"
+  "thumbnail_channel.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -48,6 +49,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE dwmapi bcrypt shell32 advapi32 ole32 uuid)
+target_link_libraries(${BINARY_NAME} PRIVATE mfplat mfreadwrite mfuuid evr windowscodecs)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

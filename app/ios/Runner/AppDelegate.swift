@@ -18,6 +18,7 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     discovery = AppleDiscovery(messenger: engineBridge.applicationRegistrar.messenger())
     motionPhotos = MotionPhotoChannel(messenger: engineBridge.applicationRegistrar.messenger())
+    ThumbnailChannel.register(engineBridge.applicationRegistrar.messenger())
     shares = ShareBridge(engineBridge.applicationRegistrar.messenger())
     let settings = FlutterMethodChannel(name: "io.easylinklabs.easylink/settings",
         binaryMessenger: engineBridge.applicationRegistrar.messenger())

@@ -10,7 +10,7 @@ import 'package:video_player/video_player.dart';
 import 'package:video_player_win/video_player_win.dart';
 
 import 'history.dart';
-import 'inbox.dart' show sizeLabel;
+import 'inbox.dart' show FileThumbnail, sizeLabel;
 import 'motion_bridge.dart';
 import 'motion_photos.dart';
 import 'strings.dart';

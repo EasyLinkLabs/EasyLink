@@ -371,7 +371,7 @@ extension ShareBridge: QLPreviewControllerDataSource, QLPreviewControllerDelegat
 // Files can rename or replace a document while a picker is open. Coordinate
 // a private snapshot so system sheets never receive a mutable journal path.
 enum InboxSnapshot {
-  static func motionSource(_ path: String) throws -> URL {
+  private static func receipt(_ path: String) throws -> (id: String, name: String) {
     // Parse the opaque journal key directly. Never treat it as a URL or
     // allow it to choose the source folder or the name of a bookmark.
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
@@ -384,10 +384,38 @@ enum InboxSnapshot {
     guard ShareCache.safeName(name), UserDefaults.standard.string(forKey: "name:" + id) == name else {
       throw ImportFailure.unreadable
     }
-    return try received(name: name, handle: id, motion: true)
+    return (id, name)
+  }
+
+  static func motionSource(_ path: String) throws -> URL {
+    let item = try receipt(path)
+    return try received(name: item.name, handle: item.id, motion: true)
+  }
+
+  static func readReceipt<T>(_ path: String, _ read: @escaping (URL) throws -> T) throws -> T {
+    let item = try receipt(path)
+    return try withDestination(name: item.name, handle: item.id) { folder, leaf, _ in
+      try coordinatedRead(name: leaf, inbox: folder, read)
+    }
   }
 
   static func received(name: String, handle: String?, motion: Bool = false) throws -> URL {
+    try withDestination(name: name, handle: handle) { folder, leaf, scoped in
+      // Rust opens a read-only file descriptor. Inside the app's own inbox
+      // there is no security scope to outlive and no copy needed for probes.
+      if motion && !scoped {
+        try ShareCache.checkDirectory(folder)
+        let source = folder.appendingPathComponent(leaf)
+        _ = try ShareCache.size(source)
+        return source
+      }
+      let cache = try motion ? MotionFiles.picks() : ShareCache.folder(shared: false)
+      return try create(name: leaf, inbox: folder, cache: cache, motion: motion)
+    }
+  }
+
+  private static func withDestination<T>(name: String, handle: String?,
+                                          _ read: (URL, String, Bool) throws -> T) throws -> T {
     let fm = FileManager.default
     let documents = try fm.url(for: .documentDirectory, in: .userDomainMask,
                                appropriateFor: nil, create: false)
@@ -403,45 +431,44 @@ enum InboxSnapshot {
       scoped = folder
       leaf = stored
     }
-    // Rust opens a read-only file descriptor. Inside the app's own inbox
-    // there is no security scope to outlive and no copy needed for probes.
-    if motion && scoped == nil {
-      try ShareCache.checkDirectory(folder)
-      let source = folder.appendingPathComponent(leaf)
-      _ = try ShareCache.size(source)
-      return source
-    }
-    let cache = try motion ? MotionFiles.picks() : ShareCache.folder(shared: false)
-    return try create(name: leaf, inbox: folder, cache: cache, motion: motion)
+    guard folder.isFileURL, ShareCache.safeName(leaf) else { throw ImportFailure.unreadable }
+    return try read(folder, leaf, scoped != nil)
   }
 
-  static func create(name: String, inbox: URL, cache: URL, motion: Bool = false) throws -> URL {
+  private static func coordinatedRead<T>(name: String, inbox: URL,
+                                          _ read: @escaping (URL) throws -> T) throws -> T {
     guard ShareCache.safeName(name) else { throw ImportFailure.unreadable }
     try ShareCache.checkDirectory(inbox)
     let source = inbox.appendingPathComponent(name)
+    var readError: NSError?
+    var result: Result<T, Error>?
+    NSFileCoordinator().coordinate(readingItemAt: source, options: .withoutChanges, error: &readError) {
+      file in
+      result = Result {
+        try ShareCache.checkDirectory(inbox)
+        guard file.lastPathComponent == name,
+              file.deletingLastPathComponent().resolvingSymlinksInPath().path ==
+                inbox.resolvingSymlinksInPath().path else { throw ImportFailure.unreadable }
+        return try read(file)
+      }
+    }
+    if let error = readError { throw error }
+    guard let result else { throw ImportFailure.unreadable }
+    return try result.get()
+  }
+
+  static func create(name: String, inbox: URL, cache: URL, motion: Bool = false) throws -> URL {
     let directory = (motion ? "" : "leased-") + UUID().uuidString
     let folder = cache.appendingPathComponent(directory, isDirectory: true)
     let fm = FileManager.default
     try fm.createDirectory(at: folder, withIntermediateDirectories: false)
     do {
-      var readError: NSError?
-      var result: Result<URL, Error>?
-      NSFileCoordinator().coordinate(readingItemAt: source, options: .withoutChanges, error: &readError) {
-        file in
-        result = Result {
-          try ShareCache.checkDirectory(inbox)
-          guard file.lastPathComponent == name,
-                file.deletingLastPathComponent().resolvingSymlinksInPath().path ==
-                  inbox.resolvingSymlinksInPath().path else { throw ImportFailure.unreadable }
-          // A security-scoped provider may revoke access when coordination
-          // ends. FileManager copies or clones its snapshot without a Data buffer.
-          _ = try ShareCache.copy(file, suggested: nil, into: folder, remaining: Int.max)
-          return folder.appendingPathComponent(name)
-        }
+      return try coordinatedRead(name: name, inbox: inbox) { file in
+        // A security-scoped provider may revoke access when coordination
+        // ends. FileManager copies or clones its snapshot without a Data buffer.
+        _ = try ShareCache.copy(file, suggested: nil, into: folder, remaining: Int.max)
+        return folder.appendingPathComponent(name)
       }
-      if let error = readError { throw error }
-      guard let result = result else { throw ImportFailure.unreadable }
-      return try result.get()
     } catch {
       try? fm.removeItem(at: folder)
       throw error

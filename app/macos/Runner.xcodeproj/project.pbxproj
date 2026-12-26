@@ -27,6 +27,7 @@
 		EA5100000000000000000061 /* MacOutputChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5000000000000000000061 /* MacOutputChannel.swift */; };
 		EA5100000000000000000060 /* AppleDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5000000000000000000060 /* AppleDiscovery.swift */; };
 		EA5100000000000000000062 /* MotionPhotoChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5000000000000000000062 /* MotionPhotoChannel.swift */; };
+		EA5100000000000000000063 /* ThumbnailChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5000000000000000000063 /* ThumbnailChannel.swift */; };
 		33CC10F32044A3C60003C045 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 33CC10F22044A3C60003C045 /* Assets.xcassets */; };
 		33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 33CC10F42044A3C60003C045 /* MainMenu.xib */; };
 		33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC11122044BFA00003C045 /* MainFlutterWindow.swift */; };
@@ -72,6 +73,7 @@
 		EA5000000000000000000061 /* MacOutputChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacOutputChannel.swift; sourceTree = "<group>"; };
 		EA5000000000000000000060 /* AppleDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppleDiscovery.swift; path = ../apple/AppleDiscovery.swift; sourceTree = SOURCE_ROOT; };
 		EA5000000000000000000062 /* MotionPhotoChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MotionPhotoChannel.swift; path = ../apple/MotionPhotoChannel.swift; sourceTree = SOURCE_ROOT; };
+		EA5000000000000000000063 /* ThumbnailChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ThumbnailChannel.swift; path = ../apple/ThumbnailChannel.swift; sourceTree = SOURCE_ROOT; };
 		33CC10F22044A3C60003C045 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Runner/Assets.xcassets; sourceTree = "<group>"; };
 		33CC10F52044A3C60003C045 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Base.lproj/MainMenu.xib; sourceTree = "<group>"; };
 		33CC10F72044A3C60003C045 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Runner/Info.plist; sourceTree = "<group>"; };
@@ -172,6 +174,7 @@
 				EA5000000000000000000061 /* MacOutputChannel.swift */,
 				EA5000000000000000000060 /* AppleDiscovery.swift */,
 				EA5000000000000000000062 /* MotionPhotoChannel.swift */,
+				EA5000000000000000000063 /* ThumbnailChannel.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
@@ -371,6 +374,7 @@
 				EA5100000000000000000061 /* MacOutputChannel.swift in Sources */,
 				EA5100000000000000000060 /* AppleDiscovery.swift in Sources */,
 				EA5100000000000000000062 /* MotionPhotoChannel.swift in Sources */,
+				EA5100000000000000000063 /* ThumbnailChannel.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

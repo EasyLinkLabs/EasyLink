@@ -16,6 +16,7 @@ class MainFlutterWindow: NSWindow {
     let messenger = flutterViewController.engine.binaryMessenger
     discovery = AppleDiscovery(messenger: messenger)
     motionPhotos = MotionPhotoChannel(messenger: messenger)
+    ThumbnailChannel.register(messenger)
     macOutput = MacOutputChannel(messenger: messenger, window: self)
     let finder = FlutterMethodChannel(name: "io.easylinklabs.easylink/finder", binaryMessenger: messenger)
     finder.setMethodCallHandler { call, reply in

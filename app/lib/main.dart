@@ -904,6 +904,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             name: _peerLabel(peer),
             kind: peer.icon,
             files: entries,
+            selections: files,
             motion: motion,
             motionMessage: message,
             pin: peer.fingerprint,
@@ -1051,7 +1052,16 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
     if (i == 0 && !_locked) _search();
   }
 
-  void _historyPage() {
+  Future<void> _historyPage() async {
+    var directory = _receiver.preferredDirectory;
+    if (Platform.isIOS || Platform.isAndroid) {
+      try {
+        directory = (await inboxFolder()).path;
+      } on Exception {
+        // Opaque provider receipts can still resolve independently.
+      }
+      if (!mounted) return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (ctx) => HistoryView(
@@ -1071,7 +1081,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
             return () => _trust(entry.peer, identity.icon, identity.pin);
           },
           unified: true,
-          directory: _receiver.preferredDirectory,
+          directory: directory,
         ),
       ),
     );
@@ -1213,7 +1223,9 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                       style: Theme.of(context).textTheme.bodyLarge,
                     ),
                     const SizedBox(height: 28),
-                    if (entry.completed > 0)
+                    if (entry.completed > 0) ...[
+                      entryThumbnail(entry, explicit: true, dimension: 56),
+                      const SizedBox(height: 8),
                       Text(
                         entry.completed == 1
                             ? entry.files.single.name
@@ -1223,6 +1235,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
+                    ],
                     if (entry.files.isNotEmpty &&
                         entry.files.every((f) => f.size != null))
                       Text(
@@ -1788,13 +1801,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
               final photo = _motion[item.file.path];
               return ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  photo == null
-                      ? Icons.insert_drive_file_outlined
-                      : photo.video == item.file.path
-                      ? Icons.movie_outlined
-                      : Icons.image_outlined,
-                  color: Theme.of(context).colorScheme.primary,
+                leading: FileThumbnail(
+                  name: item.file.name,
+                  selection: item.file,
+                  size: item.bytes,
                 ),
                 title: Text(
                   item.file.name,

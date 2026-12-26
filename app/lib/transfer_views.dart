@@ -1,4 +1,6 @@
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/material.dart';
+import 'inbox.dart' show FileThumbnail;
 import 'device_settings.dart';
 import 'motion_photos.dart';
 import 'motion_view.dart';
@@ -18,6 +20,7 @@ class TransferReview extends StatelessWidget {
     required this.pin,
     required this.approve,
     required this.decline,
+    this.selections,
     this.motion,
     this.motionMessage,
     this.destination,
@@ -27,6 +30,7 @@ class TransferReview extends StatelessWidget {
     this.trusted = false,
   });
   final String name, kind;
+  final List<XFile>? selections;
   final List<MotionPhoto?>? motion;
   final String? pin, destination, motionMessage;
   final List<({String name, int size})> files;
@@ -176,10 +180,12 @@ class TransferReview extends StatelessWidget {
                           ),
                           child: Row(
                             children: [
-                              Icon(
-                                Icons.insert_drive_file_outlined,
-                                color: c.primary,
-                                size: 28,
+                              FileThumbnail(
+                                name: file.name,
+                                size: file.size,
+                                selection: incoming
+                                    ? null
+                                    : selections?[index - 1],
                               ),
                               const SizedBox(width: 14),
                               Expanded(

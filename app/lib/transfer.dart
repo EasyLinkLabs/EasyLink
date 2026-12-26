@@ -397,7 +397,10 @@ class Transfer extends ChangeNotifier {
     _elapsed
       ..reset()
       ..start();
-    _batch = SendBatch(peer, files, expiresAt);
+    final batch = _batch = SendBatch(peer, files, expiresAt);
+    unawaited(
+      prepareSentPreviews(batch.files, () => _batch == batch && !_disposed),
+    );
     _discardRetry(keep: files);
     await _begin(_Mode.send, tr('正在检查文件…'), {
       'endpoint': peer.endpoint,
@@ -586,6 +589,7 @@ class Transfer extends ChangeNotifier {
           if (batch._confirmed.contains(index))
             HistoryFile(
               name: file.name,
+              thumbnail: sentPreview(file),
               size:
                   _fileSizes[index] ??
                   (file is motion.StagedMotionFile ? file.bytes : null),

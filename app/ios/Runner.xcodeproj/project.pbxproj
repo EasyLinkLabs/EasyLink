@@ -18,6 +18,7 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		EA5100000000000000000060 /* AppleDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5000000000000000000060 /* AppleDiscovery.swift */; };
 		EA5100000000000000000062 /* MotionPhotoChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5000000000000000000062 /* MotionPhotoChannel.swift */; };
+		EA5100000000000000000063 /* ThumbnailChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5000000000000000000063 /* ThumbnailChannel.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
@@ -81,6 +82,7 @@
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		EA5000000000000000000060 /* AppleDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppleDiscovery.swift; path = ../apple/AppleDiscovery.swift; sourceTree = SOURCE_ROOT; };
 		EA5000000000000000000062 /* MotionPhotoChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MotionPhotoChannel.swift; path = ../apple/MotionPhotoChannel.swift; sourceTree = SOURCE_ROOT; };
+		EA5000000000000000000063 /* ThumbnailChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ThumbnailChannel.swift; path = ../apple/ThumbnailChannel.swift; sourceTree = SOURCE_ROOT; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
@@ -166,6 +168,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				EA5000000000000000000060 /* AppleDiscovery.swift */,
 				EA5000000000000000000062 /* MotionPhotoChannel.swift */,
+				EA5000000000000000000063 /* ThumbnailChannel.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				EB0200000000000000000005 /* ShareBridge.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -348,6 +351,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				EA5100000000000000000060 /* AppleDiscovery.swift in Sources */,
 				EA5100000000000000000062 /* MotionPhotoChannel.swift in Sources */,
+				EA5100000000000000000063 /* ThumbnailChannel.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				EB0100000000000000000004 /* ShareCache.swift in Sources */,
