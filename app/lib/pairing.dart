@@ -202,6 +202,27 @@ Future<Map<String, String>> _networks() async {
   };
 }
 
+// AlertDialog measures intrinsic dimensions before layout. QrImageView reads
+// its size inside a LayoutBuilder, so the surrounding box must supply both.
+Widget _fileQrCode({
+  required String data,
+  required double dimension,
+  required String label,
+}) => Center(
+  child: SizedBox.square(
+    dimension: dimension,
+    // Let the QR choose the shorter side when a narrow window limits width.
+    child: Center(
+      child: QrImageView(
+        data: data,
+        backgroundColor: Colors.white,
+        padding: const EdgeInsets.all(20),
+        semanticsLabel: label,
+      ),
+    ),
+  ),
+);
+
 Future<void> showReceiveCode(
   BuildContext context,
   Transfer transfer, {
@@ -351,19 +372,7 @@ class _ReceiveDialogState extends State<_ReceiveDialog>
                 ),
             ],
           ),
-        Center(
-          child: SizedBox.square(
-            dimension: 276,
-            child: Center(
-              child: QrImageView(
-                data: code,
-                backgroundColor: Colors.white,
-                padding: const EdgeInsets.all(20),
-                semanticsLabel: tr('易连收件码'),
-              ),
-            ),
-          ),
-        ),
+        _fileQrCode(data: code, dimension: 276, label: tr('易连收件码')),
         const SizedBox(height: 12),
         Text(
           tr('{0} · {1} 秒后过期', [widget.transfer.alias, _seconds]),
@@ -499,12 +508,10 @@ class _InviteDialogState extends State<_InviteDialog>
               children: [
                 Text(tr('在手机上开启「允许接收文件」，点「扫码收文件」。此码仅可使用一次，2 分钟内有效。')),
                 const SizedBox(height: 12),
-                QrImageView(
+                _fileQrCode(
                   data: _host!.qrText,
-                  size: 290,
-                  backgroundColor: Colors.white,
-                  padding: const EdgeInsets.all(20),
-                  semanticsLabel: tr('电脑发件连接码'),
+                  dimension: 290,
+                  label: tr('电脑发件连接码'),
                 ),
                 Text(tr('扫码后请在这里确认发送。')),
               ],
