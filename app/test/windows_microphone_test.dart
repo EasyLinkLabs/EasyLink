@@ -350,6 +350,27 @@ void main() {
   );
 
   testWidgets(
+    'stock Windows plugin can decline the startup probe without starting audio',
+    (tester) async {
+      const plugin = MethodChannel('FlutterWebRTC.Method');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(plugin, (call) async {
+        calls.add(call);
+        throw MissingPluginException();
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(plugin, null));
+      final microphone = WindowsMicrophone(() => null);
+      addTearDown(microphone.dispose);
+      await microphone.check();
+      expect(calls.single.method, 'easylinkAudioStatus');
+      expect(calls.single.arguments, <String, bool>{});
+      expect(microphone.device, MicrophoneDevice.unavailable);
+      expect(microphone.idle, isTrue);
+    },
+  );
+
+  testWidgets(
     'the native protocol carries no device selector or speaker command',
     (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -357,7 +378,10 @@ void main() {
       final actions = <String>[];
       messenger.setMockMethodCallHandler(plugin, (call) async {
         if (call.method == 'easylinkAudioStatus') {
-          return call.arguments == null ? 'ready' : 'format';
+          final args = call.arguments as Map;
+          if (args.isEmpty) return 'ready';
+          expect(args, {'last': true});
+          return 'format';
         }
         expect(call.method, 'easylinkOutput');
         final args = call.arguments as Map;

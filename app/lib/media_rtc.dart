@@ -482,7 +482,13 @@ class PreviewRtc {
       try {
         _hasMonitorBridge =
             await _audioBridge
-                .invokeMethod<bool>('easylinkIsolatedAudio')
+                .invokeMethod<bool>(
+                  'easylinkIsolatedAudio',
+                  // Stock Windows WebRTC expects a map even for unknown calls.
+                  defaultTargetPlatform == TargetPlatform.windows
+                      ? const <String, bool>{}
+                      : null,
+                )
                 .timeout(const Duration(seconds: 2)) ==
             true;
       } catch (_) {

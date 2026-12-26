@@ -55,9 +55,11 @@ class MicrophonePlatform {
   static const _channel = MethodChannel('FlutterWebRTC.Method');
 
   Future<MicrophoneDevice> status({bool last = false}) async {
+    // Stock flutter_webrtc 1.8.0 reads unknown calls as maps before returning
+    // NotImplemented. A null payload aborts the Windows process at startup.
     final result = await _channel.invokeMethod<String>(
       'easylinkAudioStatus',
-      last ? const {'last': true} : null,
+      last ? const {'last': true} : const <String, bool>{},
     );
     return MicrophoneDevice.parse(result);
   }

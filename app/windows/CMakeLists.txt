@@ -57,6 +57,12 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# WebRTC uses UTF-8 without a BOM. MSVC otherwise reads the system code page
+# and can fail with C4819 under /WX on Chinese Windows.
+if(MSVC AND TARGET flutter_webrtc_plugin)
+  target_compile_options(flutter_webrtc_plugin PRIVATE /utf-8)
+endif()
+
 # The video player restores WIL via NuGet. A clean parallel build must finish
 # this step before compiling the Media Foundation plugin.
 if(TARGET video_player_win_DEPENDENCIES_DOWNLOAD)

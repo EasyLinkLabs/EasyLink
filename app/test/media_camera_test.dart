@@ -425,6 +425,14 @@ void main() {
       expect(s.canOutputMicrophone, isFalse);
       expect(rtc.isolatedAudio, isFalse);
       expect(
+        call.calls
+            .singleWhere((c) => c.method == 'easylinkIsolatedAudio')
+            .arguments,
+        defaultTargetPlatform == TargetPlatform.windows
+            ? <String, bool>{}
+            : null,
+      );
+      expect(
         call.macAudioCalls,
         defaultTargetPlatform == TargetPlatform.macOS
             ? ['easylinkIsolatedAudio', 'easylinkMonitorAudio']
