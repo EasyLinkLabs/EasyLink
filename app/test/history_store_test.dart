@@ -41,6 +41,7 @@ void main() {
               name: 'live.jpg',
               sentMotion: true,
               motionTicket: Future.value('session-only'),
+              motionVideoTicket: Future.value('session-only-video'),
             ),
             const HistoryFile(name: 'still.jpg'),
           ],
@@ -50,12 +51,17 @@ void main() {
         await history.sent.single.files.first.motionTicket,
         'session-only',
       );
+      expect(
+        await history.sent.single.files.first.motionVideoTicket,
+        'session-only-video',
+      );
       final restored = TransferHistory(directory: () async => dir);
       addTearDown(restored.dispose);
       await restored.ready;
       final entry = restored.sent.single;
       expect(entry.files.map((file) => file.sentMotion), [true, false]);
       expect(entry.files.first.motionTicket, isNull);
+      expect(entry.files.first.motionVideoTicket, isNull);
       expect(entry.files.first.path, isNull);
       expect(
         await dir.listSync().whereType<File>().single.readAsString(),

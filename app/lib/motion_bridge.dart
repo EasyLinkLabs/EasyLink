@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -49,11 +50,28 @@ abstract final class MotionBridge {
   static const _files = MethodChannel('io.easylinklabs.easylink/files');
   static const _share = MethodChannel('io.easylinklabs.easylink/share');
   static final _previews = <String, Directory>{};
-  static Future<void> _tail = Future.value();
+  static Future<void>? _tail;
+
+  // Inject the motion worker independently of the host OS in integration tests.
+  @visibleForTesting
+  static NativeCore? debugInspectionCore;
+
+  // Only accept the two forms created by Android's ShareBridge. Neither
+  // paths nor access tickets are ever taken from the on-disk send journal.
+  static bool _androidSource(String path) =>
+      p.posix.isAbsolute(path) &&
+      !path.startsWith('//') &&
+      !path.contains('\u0000') &&
+      p.posix.normalize(path) == path &&
+      (path.startsWith('/proc/self/fd/') ||
+          p.posix.basename(p.posix.dirname(p.posix.dirname(path))) == 'shares');
 
   // Enqueue before the picker release on the same serialized Android channel.
   static Future<String?>? rememberSent(String path) {
-    if (!Platform.isAndroid || !path.startsWith('/proc/self/fd/')) return null;
+    if (defaultTargetPlatform != TargetPlatform.android ||
+        !_androidSource(path)) {
+      return null;
+    }
     return _share
         .invokeMethod<String>('rememberMotion', path)
         .onError<Exception>((_, _) => null);
@@ -61,12 +79,26 @@ abstract final class MotionBridge {
 
   static Future<String?> reopenSent(String ticket) async {
     final path = await _share.invokeMethod<String>('reopenMotion', ticket);
-    return path != null && path.startsWith('/proc/self/fd/') ? path : null;
+    return path != null && _androidSource(path) ? path : null;
   }
 
-  static Future<void> releaseSent(String path) async {
+  // A fresh, explicit selection is for preview only, never the send queue.
+  static Future<List<String>> pickSentPreview() async {
+    final paths = await _files.invokeListMethod<String>('pickMedia');
+    if (paths == null) return const [];
+    if (!paths.every(_androidSource)) {
+      await releaseSent(paths.where(_androidSource).toList());
+      throw const FileSystemException();
+    }
+    return paths;
+  }
+
+  static Future<void> releaseSent(List<String> paths) async {
+    if (paths.isEmpty) return;
+    // The user can close the preview while the worker is still extracting.
+    await _tail;
     try {
-      await _share.invokeMethod<void>('release', [path]);
+      await _share.invokeMethod<void>('release', paths);
     } on Exception {
       // The activity also closes any remaining descriptors on teardown.
     }
@@ -119,8 +151,14 @@ abstract final class MotionBridge {
   }
 
   static Future<T> _serial<T>(Future<T> Function() work) {
-    final result = _tail.then((_) => work());
-    _tail = result.then<void>((_) {}, onError: (Object _) {});
+    final result = (_tail ?? Future<void>.value()).then((_) => work());
+    final done = _tail = result.then<void>((_) {}, onError: (Object _) {});
+    // Don't retain a completed worker's zone after the queue drains.
+    unawaited(
+      done.then((_) {
+        if (identical(_tail, done)) _tail = null;
+      }),
+    );
     return result;
   }
 
@@ -151,7 +189,9 @@ abstract final class MotionBridge {
     String? target,
     String? directory,
   }) => _serial(() async {
-    final core = NativeCore.load();
+    final core =
+        (operation == 'inspect' ? debugInspectionCore : null) ??
+        NativeCore.load();
     if (core == null) throw UnsupportedError('Motion Photo');
     final leases = <String>[];
     NativeJob? job;

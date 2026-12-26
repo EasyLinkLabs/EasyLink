@@ -123,32 +123,102 @@ class MotionLabel extends StatelessWidget {
   }
 }
 
-// The journal never supplies a filesystem path for a sent photo. Reopen
-// the exact Android selection only on a user gesture and inspect it again.
-Future<void> showSentMotion(BuildContext context, HistoryFile file) async {
-  String? lease;
+// A sent record can outlive Android's picker grant. Never treat the
+// thumbnail or a different local file with the same name as the original.
+bool canPreviewSentMotion(HistoryFile file) =>
+    file.sentMotion &&
+    (file.motionTicket != null ||
+        defaultTargetPlatform == TargetPlatform.android);
+
+Future<MotionPhoto?> _inspectSelectedMotion(List<String> paths) async {
+  if (paths.isEmpty ||
+      paths.length > 2 ||
+      paths.toSet().length != paths.length) {
+    return null;
+  }
+  final album = MotionPhotos();
+  await album.add(paths);
+  final photo = album.photos.singleOrNull;
+  if (photo == null || paths.any((path) => album[path] != photo)) return null;
+  return photo;
+}
+
+Future<MotionPhoto?> _reopenMotion(
+  HistoryFile file,
+  List<String> leases,
+) async {
   try {
     final ticket = await file.motionTicket;
-    if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
-    if (ticket == null) throw const FileSystemException();
-    final path = await MotionBridge.reopenSent(ticket);
-    if (path == null) throw const FileSystemException();
-    lease = path;
-    final album = MotionPhotos();
-    await album.add([path]);
-    final photo = album[path];
-    if (photo == null) throw const FileSystemException();
-    if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
-      await showMotion(context, photo);
+    if (ticket == null) return null;
+    final videoTicket = await file.motionVideoTicket;
+    if (file.motionVideoTicket != null && videoTicket == null) return null;
+    for (final key in [ticket, ?videoTicket]) {
+      final path = await MotionBridge.reopenSent(key);
+      if (path == null) return null;
+      leases.add(path);
     }
+    return await _inspectSelectedMotion(leases);
   } on Exception {
-    if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+    // A missing provider or an expired grant can be recovered by reselecting.
+    return null;
+  }
+}
+
+Future<void> showSentMotion(BuildContext context, HistoryFile file) async {
+  if (!canPreviewSentMotion(file)) return;
+  final route = ModalRoute.of(context);
+  final leases = <String>[];
+  try {
+    var photo = await _reopenMotion(file, leases);
+    if (!context.mounted || route?.isCurrent != true) return;
+    if (photo == null && defaultTargetPlatform == TargetPlatform.android) {
+      await MotionBridge.releaseSent(leases);
+      leases.clear();
+      if (!context.mounted || route?.isCurrent != true) return;
+      final select = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          title: Text(tr('重新选择实况原片')),
+          content: Text(tr('无法再读取「{0}」。请重新选择原片预览，无需发送。', [file.name])),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(tr('取消')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(tr('选择原片')),
+            ),
+          ],
+        ),
+      );
+      if (!context.mounted || route?.isCurrent != true || select != true) {
+        return;
+      }
+      leases.addAll(await MotionBridge.pickSentPreview());
+      if (!context.mounted || route?.isCurrent != true || leases.isEmpty) {
+        return;
+      }
+      photo = await _inspectSelectedMotion(leases);
+      if (!context.mounted || route?.isCurrent != true) return;
+      if (photo == null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(tr('请选择一张实况照片，或配套的照片和视频。'))));
+        return;
+      }
+    }
+    if (photo == null) throw const FileSystemException();
+    await showMotion(context, photo);
+  } on Exception {
+    if (context.mounted && route?.isCurrent == true) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(tr('原文件不可用'))));
     }
   } finally {
-    if (lease != null) await MotionBridge.releaseSent(lease);
+    await MotionBridge.releaseSent(leases);
   }
 }
 
@@ -158,16 +228,10 @@ class SentMotionBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (file.motionTicket == null) return const MotionLabel();
-    return FutureBuilder<String?>(
-      future: file.motionTicket,
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) return const MotionLabel();
-        return _MotionButton(
-          onPressed: () => showSentMotion(context, file),
-          tooltip: tr('预览实况原片'),
-        );
-      },
+    if (!canPreviewSentMotion(file)) return const MotionLabel();
+    return _MotionButton(
+      onPressed: () => showSentMotion(context, file),
+      tooltip: file.motionTicket == null ? tr('重新选择实况原片') : tr('预览实况原片'),
     );
   }
 }

@@ -3,6 +3,8 @@ package io.easylinklabs.easylink
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.text.Normalizer
 
 private val reserved = Regex("(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\\.|$)")
@@ -31,6 +33,44 @@ internal fun createShareFile(folder: File, display: String): File {
 }
 
 internal class ShareRejected(val code: String) : Exception()
+
+// A stream-only provider has no stable device/inode to compare when a user
+// reopens a sent photo. Identify the bytes during the existing copy, never
+// with a second pass over the selection.
+internal class MotionCopy(val size: Long, private val digest: ByteArray) {
+    fun matches(other: MotionCopy) =
+        size == other.size && MessageDigest.isEqual(digest, other.digest)
+}
+
+internal fun copyMotionSource(
+    source: InputStream,
+    output: OutputStream,
+    budget: Long,
+    free: Long,
+): MotionCopy {
+    val hash = MessageDigest.getInstance("SHA-256")
+    val bytes = copyBounded(DigestInputStream(source, hash), output, budget, free)
+    return MotionCopy(bytes, hash.digest())
+}
+
+// Recreate a short-lived preview lease from the original provider only. A
+// recycled URI or a same-name, same-size replacement must not be accepted.
+internal fun restoreMotionCopy(
+    folder: File, name: String, expected: MotionCopy, input: InputStream, reserve: Long,
+): File? {
+    if (expected.size <= 0 || (!folder.mkdirs() && !folder.isDirectory)) return null
+    val free = folder.usableSpace - reserve
+    if (free < expected.size) return null
+    val file = createShareFile(folder, name)
+    var matched = false
+    try {
+        val actual = file.outputStream().use { copyMotionSource(input, it, expected.size, free) }
+        matched = expected.matches(actual)
+        return if (matched) file else null
+    } finally {
+        if (!matched) file.delete()
+    }
+}
 
 // A content provider can omit its size or return more than it announced.
 internal fun copyBounded(

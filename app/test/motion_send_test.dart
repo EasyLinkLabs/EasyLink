@@ -2,18 +2,21 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
+import 'package:easylink/inbox.dart' show FileThumbnail;
 import 'package:easylink/history.dart';
 import 'package:easylink/history_view.dart';
 import 'package:easylink/main.dart' show FilePage;
 import 'package:easylink/motion_bridge.dart';
 import 'package:easylink/motion_photos.dart';
 import 'package:easylink/motion_send.dart';
-import 'package:easylink/motion_view.dart' show SentMotionBadge;
+import 'package:easylink/motion_view.dart'
+    show SentMotionBadge, MotionPhotoPreview;
 import 'package:easylink/native_job.dart';
 import 'package:easylink/transfer.dart';
 import 'package:easylink/v2.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -32,6 +35,45 @@ class _Jobs implements NativeCore, NativeJob {
   Event? poll() => events.isEmpty ? null : events.removeFirst();
   @override
   bool command(Event decision) => true;
+}
+
+class _AndroidPicker {
+  _AndroidPicker(WidgetTester tester, Map<String, String> leases) {
+    const channel = MethodChannel('io.easylinklabs.easylink/share');
+    const files = MethodChannel('io.easylinklabs.easylink/files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(files, (call) async {
+      if (call.method != 'pickMedia') throw MissingPluginException();
+      picks++;
+      return selection;
+    });
+    MotionBridge.debugInspectionCore = inspection;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'rememberMotion':
+          remembered.add(call.arguments as String);
+          return 'ticket-${remembered.length - 1}';
+        case 'reopenMotion':
+          final index = int.parse((call.arguments as String).split('-').last);
+          return leases[remembered[index]];
+        case 'release':
+          released.addAll((call.arguments as List).cast<String>());
+          return null;
+        default:
+          throw MissingPluginException();
+      }
+    });
+    addTearDown(() {
+      MotionBridge.debugInspectionCore = null;
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(files, null);
+    });
+  }
+  int picks = 0;
+  List<String> selection = [];
+  final remembered = <String>[];
+  final released = <String>[];
+  final inspection = _Jobs();
 }
 
 Peer _peer([Object? target]) => Peer.fromEvent({
@@ -78,45 +120,238 @@ void main() {
     },
   );
 
+  for (final (source, reopened) in const [
+    ('/proc/self/fd/12/345/678/1234', '/proc/self/fd/19/345/678/1234'),
+    (
+      '/data/user/0/app/cache/shares/session',
+      '/data/user/0/app/cache/shares/replay',
+    ),
+  ]) {
+    testWidgets(
+      'Android sent history reopens a released original from $source',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(360, 800)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final path = '$source/IMG_001.jpg';
+        final lease = '$reopened/IMG_001.jpg';
+        final picker = _AndroidPicker(tester, {path: lease});
+        final album = await _photos([path]);
+        final batch = SendBatch(_peer(), [XFile(path)], null, selection: album);
+        expect(batch.photos.single, isNotNull);
+        final history = TransferHistory.memory();
+        addTearDown(history.dispose);
+        final jobs = _Jobs();
+        final tx = Transfer(core: jobs, history: history);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: FilePage(sender: tx, pickFiles: () async => []),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tx.sendBatch(batch);
+        album.remove([path]);
+        jobs.events.addAll([
+          {'type': 'sent', 'index': 0},
+          {'type': 'finished'},
+        ]);
+        await tester.pump(const Duration(milliseconds: 100));
+        await history.settled;
+        expect(find.text('发送完成'), findsOneWidget);
+        expect(find.text('实况'), findsOneWidget);
+        expect(history.sent.single.files.single.sentMotion, isTrue);
+        expect(history.sent.single.files.single.path, isNull);
+        expect(picker.remembered, [path]);
+        await tester.pumpWidget(
+          MaterialApp(home: HistoryView(history: history, unified: true)),
+        );
+        await tester.pumpAndSettle();
+        for (final target in [
+          find.text('实况'),
+          find.text('IMG_001.jpg'),
+          find.byType(FileThumbnail),
+        ]) {
+          picker.inspection.events.add({
+            'type': 'motion',
+            'embedded': true,
+            'format': 'xiaomi',
+          });
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+          expect(find.text('文件详情'), findsNothing);
+          expect(find.byType(MotionPhotoPreview), findsOneWidget);
+          expect(
+            tester
+                .widget<MotionPhotoPreview>(find.byType(MotionPhotoPreview))
+                .photo
+                .path,
+            lease,
+          );
+          expect(picker.inspection.requests.last['path'], lease);
+          expect(picker.released, isEmpty);
+          await tester.tap(find.byTooltip('关闭'));
+          await tester.pumpAndSettle();
+          expect(picker.released, [lease]);
+          picker.released.clear();
+        }
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
   testWidgets(
-    'reviewed Android original stays Live on completion and in sent history after release',
+    'both rows of an Android sent pair open the original still and clip together',
     (tester) async {
-      tester.view
-        ..physicalSize = const Size(360, 800)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      const path = '/proc/self/fd/12/345/678/1234/IMG_001.jpg';
-      final album = await _photos([path]);
-      final batch = SendBatch(_peer(), [XFile(path)], null, selection: album);
-      expect(batch.photos.single, isNotNull);
+      const source = '/data/user/0/app/cache/shares/session';
+      const leases = {
+        '$source/image.jpg': '$source/again.jpg',
+        '$source/image.mov': '$source/again.mov',
+      };
+      final picker = _AndroidPicker(tester, leases);
+      final paths = leases.keys.toList();
+      final album = await _photos(paths, _part);
+      final batch = SendBatch(
+        _peer(),
+        paths.map(XFile.new).toList(),
+        null,
+        selection: album,
+      );
       final history = TransferHistory.memory();
       addTearDown(history.dispose);
       final jobs = _Jobs();
       final tx = Transfer(core: jobs, history: history);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: FilePage(sender: tx, pickFiles: () async => []),
-        ),
-      );
-      await tester.pumpAndSettle();
+      addTearDown(tx.dispose);
       await tx.sendBatch(batch);
-      album.remove([path]);
+      album.remove(paths);
       jobs.events.addAll([
         {'type': 'sent', 'index': 0},
+        {'type': 'sent', 'index': 1},
         {'type': 'finished'},
       ]);
       await tester.pump(const Duration(milliseconds: 100));
       await history.settled;
-      expect(find.text('发送完成'), findsOneWidget);
-      expect(find.text('实况'), findsOneWidget);
-      expect(history.sent.single.files.single.sentMotion, isTrue);
-      expect(history.sent.single.files.single.path, isNull);
+      expect(picker.remembered, paths);
+      await tester.pumpWidget(
+        MaterialApp(home: BatchView(history.sent.single)),
+      );
+      await tester.pumpAndSettle();
+      for (final path in paths) {
+        for (final _ in paths) {
+          picker.inspection.events.add({
+            'type': 'motion',
+            'identifier': 'pair',
+            'embedded': false,
+          });
+        }
+        await tester.tap(find.text(p.basename(path)));
+        await tester.pumpAndSettle();
+        final photo = tester
+            .widget<MotionPhotoPreview>(find.byType(MotionPhotoPreview))
+            .photo;
+        expect([photo.path, photo.video], leases.values);
+        expect(picker.released, isEmpty);
+        await tester.tap(find.byTooltip('关闭'));
+        await tester.pumpAndSettle();
+        expect(picker.released, leases.values);
+        picker.released.clear();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'an expired Android source prompts before picking and never sends or binds the new selection',
+    (tester) async {
+      const still = '/data/user/0/app/cache/shares/temp/pair.jpg';
+      const clip = '/data/user/0/app/cache/shares/temp/pair.mov';
+      const picked = '/proc/self/fd/43/345/678/1234/live.jpg';
+      final picker = _AndroidPicker(tester, {still: still});
+      final history = TransferHistory.memory([
+        HistoryEntry(
+          incoming: false,
+          peer: 'Phone',
+          time: DateTime.now(),
+          total: 1,
+          result: HistoryResult.completed,
+          files: [
+            HistoryFile(
+              name: 'pair.jpg',
+              sentMotion: true,
+              motionTicket: MotionBridge.rememberSent(still),
+              motionVideoTicket: MotionBridge.rememberSent(clip),
+            ),
+          ],
+        ),
+      ]);
+      addTearDown(history.dispose);
       await tester.pumpWidget(
         MaterialApp(home: HistoryView(history: history, unified: true)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('IMG_001.jpg'), findsOneWidget);
-      expect(find.text('实况'), findsOneWidget);
+      await tester.tap(find.text('pair.jpg'));
+      await tester.pumpAndSettle();
+      expect(find.text('文件详情'), findsNothing);
+      expect(find.text('重新选择实况原片'), findsOneWidget);
+      expect(picker.released, [still]);
+      expect(picker.picks, 0);
+      expect(picker.inspection.requests, isEmpty);
+      picker.selection = [picked];
+      picker.inspection.events.add({'type': 'motion', 'embedded': true});
+      await tester.tap(find.text('选择原片'));
+      await tester.pumpAndSettle();
+      expect(picker.picks, 1);
+      expect(
+        tester
+            .widget<MotionPhotoPreview>(find.byType(MotionPhotoPreview))
+            .photo
+            .path,
+        picked,
+      );
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(picker.released, [still, picked]);
+      expect(picker.remembered, [still, clip]);
+      expect(history.sent.single.files.single.name, 'pair.jpg');
+      expect(history.sent.single.files.single.path, isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'an old Android marker cannot open details or turn an ordinary photo into a Live photo',
+    (tester) async {
+      final picker = _AndroidPicker(tester, {});
+      const path = '/data/user/0/app/cache/shares/selected/not-live.jpg';
+      picker.selection = [path];
+      picker.inspection.events.add({'type': 'motion', 'embedded': false});
+      final history = TransferHistory.memory([
+        HistoryEntry(
+          incoming: false,
+          peer: 'Phone',
+          time: DateTime.now(),
+          total: 1,
+          result: HistoryResult.completed,
+          files: const [HistoryFile(name: 'old.jpg', sentMotion: true)],
+        ),
+      ]);
+      addTearDown(history.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: HistoryView(history: history, unified: true)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('实况'));
+      await tester.pumpAndSettle();
+      expect(find.text('重新选择实况原片'), findsOneWidget);
+      expect(find.text('文件详情'), findsNothing);
+      expect(picker.picks, 0);
+      await tester.tap(find.text('选择原片'));
+      await tester.pumpAndSettle();
+      expect(picker.picks, 1);
+      expect(find.byType(MotionPhotoPreview), findsNothing);
+      expect(find.text('请选择一张实况照片，或配套的照片和视频。'), findsOneWidget);
+      expect(picker.released, [path]);
+      expect(picker.remembered, isEmpty);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );

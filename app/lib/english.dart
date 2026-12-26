@@ -71,6 +71,12 @@ const englishMessages = <String, String>{
   "实况": "Live",
   "含实况": "Includes Live",
   "预览实况原片": "Preview original motion photo",
+  "重新选择实况原片": "Choose the original motion photo again",
+  "无法再读取「{0}」。请重新选择原片预览，无需发送。":
+      "EasyLink can no longer read “{0}”. Choose the original to preview it without resending.",
+  "选择原片": "Choose original",
+  "请选择一张实况照片，或配套的照片和视频。":
+      "Choose one motion photo or its matching photo and video.",
   "实况照片": "Motion photo",
   "配对照片和视频": "Pair photo and video",
   "预览和导出实况照片": "Preview and export motion photo",

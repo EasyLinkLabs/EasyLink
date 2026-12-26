@@ -31,10 +31,17 @@ internal class ShareBridge(
     private val descriptors = mutableMapOf<String, android.os.ParcelFileDescriptor>()
     // Session-only references. A ticket neither holds a descriptor open nor
     // takes a persistable grant. Only the provider can authorize a later read.
-    private data class Origin(
-        val uri: Uri, val name: String, val device: Long, val inode: Long,
+    private sealed interface Origin {
+        val uri: Uri
+        val name: String
+    }
+    private data class Direct(
+        override val uri: Uri, override val name: String, val device: Long, val inode: Long,
         val size: Long, val modified: Long,
-    )
+    ) : Origin
+    private class Copied(
+        override val uri: Uri, override val name: String, val identity: MotionCopy,
+    ) : Origin
     private val origins = mutableMapOf<String, Origin>()
     private val motionTickets = android.util.LruCache<String, Origin>(512)
 
@@ -55,7 +62,7 @@ internal class ShareBridge(
 
     // Confirm that Rust can reopen this exact regular file independently of
     // the provider's current offset. Pipes and non-reopenable grants fall back.
-    private fun direct(uri: Uri, name: String, expected: Origin? = null): String? {
+    private fun direct(uri: Uri, name: String, expected: Direct? = null): String? {
         if (descriptors.size >= 96) return null
         val fd = try {
             context.contentResolver.openFileDescriptor(uri, "r")
@@ -64,7 +71,7 @@ internal class ShareBridge(
         try {
             val stat = android.system.Os.fstat(fd.fileDescriptor)
             if (!android.system.OsConstants.S_ISREG(stat.st_mode) || stat.st_size <= 0) return null
-            val origin = Origin(uri, name, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime)
+            val origin = Direct(uri, name, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime)
             if (expected != null && expected != origin) return null
             val path = "/proc/self/fd/${fd.fd}"
             java.io.FileInputStream(path).use {
@@ -128,7 +135,13 @@ internal class ShareBridge(
                             Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
                         return@background null
                     }
-                    val path = direct(source.uri, source.name, source) ?: return@background null
+                    val path = when (source) {
+                        is Direct -> direct(source.uri, source.name, source)
+                        is Copied -> context.contentResolver.openInputStream(source.uri)?.use {
+                            restoreMotionCopy(folder, source.name, source.identity, it, RESERVE)
+                                ?.absolutePath
+                        }
+                    } ?: return@background null
                     imported.add(path)
                     path
                 }
@@ -245,7 +258,13 @@ internal class ShareBridge(
                 if (free < 0) throw ShareRejected("space")
                 requireNotNull(resolver.openInputStream(uri)).use { source ->
                     destination.outputStream().use { output ->
-                        budget -= copyBounded(source, output, budget, free)
+                        if (destination.extension.lowercase() in MOTION_EXTENSIONS) {
+                            val copy = copyMotionSource(source, output, budget, free)
+                            origins[destination.absolutePath] = Copied(uri, destination.name, copy)
+                            budget -= copy.size
+                        } else {
+                            budget -= copyBounded(source, output, budget, free)
+                        }
                     }
                 }
             }
@@ -260,6 +279,7 @@ internal class ShareBridge(
 
     companion object {
         private val worker = Executors.newSingleThreadExecutor()
+        private val MOTION_EXTENSIONS = setOf("jpg", "jpeg", "heic", "heif", "avif", "mov", "mp4")
         private const val MAX_FILES = 100
         private const val MAX_BYTES = 2L * 1024 * 1024 * 1024
         private const val RESERVE = 64L * 1024 * 1024

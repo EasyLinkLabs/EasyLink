@@ -18,6 +18,7 @@ class HistoryFile {
     this.thumbnail,
     this.sentMotion = false,
     this.motionTicket,
+    this.motionVideoTicket,
   });
 
   final String name;
@@ -27,6 +28,8 @@ class HistoryFile {
   final bool sentMotion;
   // Opaque, session-only access to the original. Never read from disk.
   final Future<String?>? motionTicket;
+  // A paired original needs both grants, even if sent as a single image.
+  final Future<String?>? motionVideoTicket;
   // Only a rendered square, never the original sender's file or its metadata.
   static const previewEdge = 88;
   final Uint8List? thumbnail;
@@ -133,6 +136,7 @@ class HistoryEntry {
             size: file.size,
             sentMotion: file.sentMotion,
             motionTicket: file.motionTicket,
+            motionVideoTicket: file.motionVideoTicket,
           ),
         );
       } else {
@@ -209,15 +213,16 @@ class HistoryEntry {
           p.basename(path) == name &&
           !path.startsWith(r'\\') &&
           !path.startsWith('//');
+      final sentMotion = !incoming && file['motion'] == true;
+      final original = sentMotion && live != null ? live[index] : null;
       files.add(
         HistoryFile(
           name: name,
           path: safePath ? path : null,
           size: size,
-          sentMotion: !incoming && file['motion'] == true,
-          motionTicket: incoming || file['motion'] != true
-              ? null
-              : live?[index].motionTicket,
+          sentMotion: sentMotion,
+          motionTicket: original?.motionTicket,
+          motionVideoTicket: original?.motionVideoTicket,
           thumbnail: incoming ? null : HistoryFile._preview(file['preview']),
         ),
       );

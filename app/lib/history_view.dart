@@ -945,6 +945,8 @@ class _HistoryRowState extends State<_HistoryRow> {
     final mobile = _mobile;
     final active = !inBatch && e.total > 1 && e.files.isNotEmpty;
     final pick = widget.selected != null;
+    final sent = file;
+    final previewSent = sent != null && canPreviewSentMotion(sent);
     final open = defaultTargetPlatform == TargetPlatform.iOS
         ? FileCommand.preview
         : mobile || openable
@@ -966,8 +968,8 @@ class _HistoryRowState extends State<_HistoryRow> {
 
         if (active) {
           _batch();
-        } else if (file?.motionTicket != null) {
-          showSentMotion(context, file!);
+        } else if (previewSent) {
+          showSentMotion(context, sent);
         } else if (run != null &&
             (inBatch || e.result == HistoryResult.completed)) {
           run(open);
@@ -1015,6 +1017,12 @@ class _HistoryRowState extends State<_HistoryRow> {
             if (active) action(Icons.folder_open, tr('查看文件列表'), _batch),
             if (inBatch && photo != null)
               action(Icons.motion_photos_on_rounded, tr('预览和导出实况照片'), primary),
+            if (previewSent)
+              action(
+                Icons.motion_photos_on_rounded,
+                sent.motionTicket == null ? tr('重新选择实况原片') : tr('预览实况原片'),
+                primary,
+              ),
             if (run != null) ...[
               if (mobile || openable)
                 action(

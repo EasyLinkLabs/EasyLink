@@ -135,8 +135,17 @@ void main() {
       await tester.pumpAndSettle();
       await openMenu(tester, 0);
       expect(find.text('预览实况原片'), findsNothing);
+      expect(find.text('重新选择实况原片'), findsOneWidget);
       expect(find.text('分享'), findsNothing);
       expect(find.text('打开文件'), findsNothing);
+      await tester.tap(find.text('重新选择实况原片'));
+      await tester.pumpAndSettle();
+      expect(find.text('选择原片'), findsOneWidget);
+      expect(find.text('文件详情'), findsNothing);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('实况'), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );

@@ -644,14 +644,28 @@ class Transfer extends ChangeNotifier {
         '写入发送结果的实况文件 ${sentMotion.length}',
       );
     }
-    Future<String?>? ticket(int index, XFile file) {
+    // Capture the exact selection before the completion page releases it.
+    // Both rows of a delivered pair share one set of original access tickets.
+    final tickets = <String, Future<String?>?>{};
+    Future<String?>? ticket(String? path) => path == null
+        ? null
+        : tickets.putIfAbsent(path, () => MotionBridge.rememberSent(path));
+
+    HistoryFile sentFile(int index, XFile file) {
       final photo = sentMotion[index];
-      if (photo == null || photo.path != file.path) return null;
-      final source = file is motion.StagedMotionFile ? file.source : photo;
-      // A converted copy is released after sending. Replay the picked
-      // original instead, but never treat half of a pair as a whole photo.
-      if (source.video != null) return null;
-      return MotionBridge.rememberSent(source.path);
+      final source = photo != null && file is motion.StagedMotionFile
+          ? file.source
+          : photo;
+      return HistoryFile(
+        name: file.name,
+        sentMotion: photo != null,
+        motionTicket: ticket(source?.path),
+        motionVideoTicket: ticket(source?.video),
+        thumbnail: sentPreview(file),
+        size:
+            _fileSizes[index] ??
+            (file is motion.StagedMotionFile ? file.bytes : null),
+      );
     }
 
     _record(
@@ -666,16 +680,7 @@ class Transfer extends ChangeNotifier {
       total: batch.files.length,
       confirmed: [
         for (final (index, file) in batch.files.indexed)
-          if (batch._confirmed.contains(index))
-            HistoryFile(
-              name: file.name,
-              sentMotion: sentMotion.containsKey(index),
-              motionTicket: ticket(index, file),
-              thumbnail: sentPreview(file),
-              size:
-                  _fileSizes[index] ??
-                  (file is motion.StagedMotionFile ? file.bytes : null),
-            ),
+          if (batch._confirmed.contains(index)) sentFile(index, file),
       ],
       fallback: fallback,
     );

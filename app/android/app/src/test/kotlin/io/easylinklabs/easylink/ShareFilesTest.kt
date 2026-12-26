@@ -38,6 +38,29 @@ class ShareFilesTest {
 
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun streamedMotionReopensOnlyTheSameBytesAndCleansFailedLeases() {
+        val root = temp.newFolder("shares")
+        val original = ByteArray(128 * 1024 + 37) { it.toByte() }
+        val first = createShareFile(root, "live.jpg")
+        val remembered = first.outputStream().use {
+            copyMotionSource(original.inputStream(), it, Long.MAX_VALUE, root.usableSpace)
+        }
+        assertArrayEquals(original, first.readBytes())
+        assertTrue(first.delete()) // The send queue no longer owns its temporary file.
+        val other = createShareFile(root, "live.jpg").apply { writeText("keep") }
+        fun reopen(bytes: ByteArray) =
+            restoreMotionCopy(root, "live.jpg", remembered, bytes.inputStream(), 0)
+        val lease = requireNotNull(reopen(original))
+        assertNotEquals(other, lease)
+        assertArrayEquals(original, lease.readBytes())
+        assertTrue(lease.delete())
+        assertEquals(null, reopen(original.copyOf().apply { this[lastIndex] = 0 }))
+        assertEquals(null, reopen(original.copyOf(120)))
+        assertThrows(ShareRejected::class.java) { reopen(original + 0.toByte()) }
+        assertEquals(listOf(other), root.listFiles()!!.toList())
+        assertEquals("keep", other.readText())
+    }
+
     @Test fun sanitizesExternalNamesAndDoesNotOverwrite() {
         val folder = temp.root.canonicalFile
         for (name in listOf("../private", "C:\\Users\\secret", "file\u202etxt", "CON.jpg",
