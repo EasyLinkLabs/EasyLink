@@ -267,6 +267,8 @@ class V2Frame extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width > 760;
+    final pinSettings =
+        Platform.isWindows || Platform.isMacOS || Platform.isLinux;
     final c = Theme.of(context).colorScheme;
     final items = [
       (tr('发送'), 'upload'),
@@ -352,16 +354,30 @@ class V2Frame extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: Border(right: BorderSide(color: c.outlineVariant)),
                   ),
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 30,
-                    ),
+                  child: Column(
                     children: [
-                      for (final i in const [1, 0, 2, 3, 4])
+                      Expanded(
+                        child: ListView(
+                          primary: false,
+                          padding: EdgeInsets.fromLTRB(
+                            18,
+                            30,
+                            18,
+                            pinSettings ? 0 : 30,
+                          ),
+                          children: [
+                            for (final i in [1, 0, 2, 3, if (!pinSettings) 4])
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: item(i),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (pinSettings)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: item(i),
+                          padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
+                          child: item(4),
                         ),
                     ],
                   ),

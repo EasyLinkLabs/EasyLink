@@ -993,10 +993,13 @@ class _HistoryRowState extends State<_HistoryRow> {
         onSecondaryTapUp: pick ? null : (d) => menu(d.globalPosition),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
+          hoverColor: mobile ? null : c.primary.withValues(alpha: .055),
           onTap: pick ? widget.toggle : primary,
           onDoubleTap: !pick && !mobile ? primary : null,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: mobile
+                ? const EdgeInsets.symmetric(vertical: 10)
+                : const EdgeInsets.fromLTRB(12, 10, 10, 10),
             child: Row(
               children: [
                 if (pick)
@@ -1111,6 +1114,43 @@ class _HistoryRowState extends State<_HistoryRow> {
                 const SizedBox(width: 4),
                 Builder(
                   builder: (ctx) {
+                    void openMenu() {
+                      final box = ctx.findRenderObject()! as RenderBox;
+                      menu(
+                        box.localToGlobal(box.size.bottomRight(Offset.zero)),
+                      );
+                    }
+
+                    final time = Text(
+                      clock,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: c.onSurfaceVariant,
+                      ),
+                    );
+                    if (!mobile) {
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          time,
+                          if (!pick) ...[
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: tr('文件操作'),
+                              onPressed: openMenu,
+                              style: IconButton.styleFrom(
+                                shape: const CircleBorder(),
+                                foregroundColor: c.onSurfaceVariant,
+                                hoverColor: c.primary.withValues(alpha: .09),
+                                minimumSize: const Size.square(36),
+                                padding: EdgeInsets.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(Icons.more_vert, size: 21),
+                            ),
+                          ],
+                        ],
+                      );
+                    }
                     final trailing = ConstrainedBox(
                       constraints: const BoxConstraints(
                         minWidth: 48,
@@ -1122,11 +1162,7 @@ class _HistoryRowState extends State<_HistoryRow> {
                         children: [
                           if (!pick) const Icon(Icons.more_vert, size: 21),
                           const SizedBox(height: 4),
-                          Text(
-                            clock,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: c.onSurfaceVariant),
-                          ),
+                          time,
                         ],
                       ),
                     );
@@ -1138,17 +1174,7 @@ class _HistoryRowState extends State<_HistoryRow> {
                       child: Tooltip(
                         excludeFromSemantics: true,
                         message: tr('文件操作'),
-                        child: InkWell(
-                          onTap: () {
-                            final box = ctx.findRenderObject()! as RenderBox;
-                            menu(
-                              box.localToGlobal(
-                                box.size.bottomRight(Offset.zero),
-                              ),
-                            );
-                          },
-                          child: trailing,
-                        ),
+                        child: InkWell(onTap: openMenu, child: trailing),
                       ),
                     );
                   },
