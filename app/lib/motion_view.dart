@@ -162,10 +162,9 @@ class SentMotionBadge extends StatelessWidget {
       future: file.motionTicket,
       builder: (context, snapshot) {
         if (!snapshot.hasData) return const MotionLabel();
-        return TextButton.icon(
+        return _MotionButton(
           onPressed: () => showSentMotion(context, file),
-          icon: const Icon(Icons.motion_photos_on_rounded, size: 17),
-          label: Text(tr('预览实况原片')),
+          tooltip: tr('预览实况原片'),
         );
       },
     );
@@ -184,16 +183,34 @@ class MotionBadge extends StatelessWidget {
   final bool enabled;
 
   @override
+  Widget build(BuildContext context) => _MotionButton(
+    onPressed: enabled
+        ? () => showMotion(context, photo, removePair: removePair)
+        : null,
+    tooltip: tr('预览和导出实况照片'),
+    hdr: photo.hdr,
+  );
+}
+
+class _MotionButton extends StatelessWidget {
+  const _MotionButton({
+    required this.onPressed,
+    required this.tooltip,
+    this.hdr = false,
+  });
+  final VoidCallback? onPressed;
+  final String tooltip;
+  final bool hdr;
+
+  @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     return Tooltip(
-      message: tr('预览和导出实况照片'),
+      message: tooltip,
       child: TextButton.icon(
-        onPressed: enabled
-            ? () => showMotion(context, photo, removePair: removePair)
-            : null,
+        onPressed: onPressed,
         icon: const Icon(Icons.motion_photos_on_rounded, size: 17),
-        label: Text([tr('实况'), if (photo.hdr) 'HDR'].join(' · ')),
+        label: Text([tr('实况'), if (hdr) 'HDR'].join(' · ')),
         style: TextButton.styleFrom(
           minimumSize: const Size(44, 28),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

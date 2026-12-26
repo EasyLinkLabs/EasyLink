@@ -32,8 +32,9 @@ class _Sender extends Transfer {
     }),
   ];
   @override
-  Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) async {
-    sent.addAll(files);
+  Future<void> sendBatch(SendBatch batch) async {
+    expect(batch.photos.map((p) => p?.video), everyElement(isNotNull));
+    sent.addAll(batch.files);
   }
 }
 

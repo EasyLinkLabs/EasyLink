@@ -24,6 +24,47 @@ Future<Directory> sandbox() async {
 
 void main() {
   test(
+    'sent motion flags survive restart without picker paths or access tickets',
+    () async {
+      final dir = await sandbox();
+      final history = TransferHistory(directory: () async => dir);
+      addTearDown(history.dispose);
+      await history.add(
+        HistoryEntry(
+          incoming: false,
+          peer: '电脑',
+          time: DateTime.now(),
+          total: 2,
+          result: HistoryResult.completed,
+          files: [
+            HistoryFile(
+              name: 'live.jpg',
+              sentMotion: true,
+              motionTicket: Future.value('session-only'),
+            ),
+            const HistoryFile(name: 'still.jpg'),
+          ],
+        ),
+      );
+      expect(
+        await history.sent.single.files.first.motionTicket,
+        'session-only',
+      );
+      final restored = TransferHistory(directory: () async => dir);
+      addTearDown(restored.dispose);
+      await restored.ready;
+      final entry = restored.sent.single;
+      expect(entry.files.map((file) => file.sentMotion), [true, false]);
+      expect(entry.files.first.motionTicket, isNull);
+      expect(entry.files.first.path, isNull);
+      expect(
+        await dir.listSync().whereType<File>().single.readAsString(),
+        isNot(contains('session-only')),
+      );
+    },
+  );
+
+  test(
     'remove only selected metadata, preserve files and elapsed time after restart',
     () async {
       final dir = await sandbox();

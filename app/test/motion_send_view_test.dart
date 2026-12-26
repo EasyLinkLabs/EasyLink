@@ -30,9 +30,10 @@ class _Sender extends Transfer {
   ];
 
   @override
-  Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) async {
-    sent.addAll(files);
-    await StagedMotionFile.release(files);
+  Future<void> sendBatch(SendBatch batch) async {
+    expect(batch.photos, everyElement(isNotNull));
+    sent.addAll(batch.files);
+    await StagedMotionFile.release(batch.files);
   }
 }
 

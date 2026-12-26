@@ -214,35 +214,53 @@ class TransferMeter {
 // Preserve the exact approved order. A path may have the same basename as
 // another selection. Only a peer acknowledgement retires an entry.
 class SendBatch {
-  SendBatch(this.peer, List<XFile> files, this.expiresAt)
-    : files = List.unmodifiable(files);
+  SendBatch(
+    this.peer,
+    List<XFile> files,
+    this.expiresAt, {
+    MotionPhotos? selection,
+  }) : files = List.unmodifiable(files),
+       photos = List.unmodifiable([
+         for (final file in files)
+           file is motion.StagedMotionFile ? file.photo : selection?[file.path],
+       ]),
+       _pending = selection?.inspecting == true ? selection : null;
   final Peer peer;
   final List<XFile> files;
   final DateTime? expiresAt;
+  // The review, acknowledgements and history all use the same file indices.
+  // Never look up a reviewed photo again after the picker has been released.
+  final List<MotionPhoto?> photos;
+  final MotionPhotos? _pending;
   final _confirmed = <int>{};
   final _inspectionGrace = Stopwatch();
 
   // Inspection runs alongside original transfers. A fast peer can acknowledge
   // before it finishes. Only defer the final journal snapshot, never the send.
-  bool awaitingMotion(MotionPhotos? selection) {
-    if (_confirmed.isEmpty || selection?.inspecting != true) return false;
+  bool awaitingMotion() {
+    if (_pending?.inspecting != true ||
+        !_confirmed.any(
+          (i) => photos[i] == null && motionCandidate(files[i].path),
+        )) {
+      return false;
+    }
     if (!_inspectionGrace.isRunning) _inspectionGrace.start();
     return _inspectionGrace.elapsed < const Duration(seconds: 2);
   }
 
-  Map<String, MotionPhoto> confirmedMotion(MotionPhotos? selection) {
+  Map<int, MotionPhoto> confirmedMotion() {
     final delivered = {for (final i in _confirmed) files[i].path};
-    final marked = <String, MotionPhoto>{};
+    final marked = <int, MotionPhoto>{};
     for (final i in _confirmed) {
-      final file = files[i];
-      final photo = file is motion.StagedMotionFile
-          ? file.photo
-          : selection?[file.path];
-      if (photo == null || !delivered.contains(photo.path)) continue;
+      final photo = photos[i] ?? _pending?[files[i].path];
+      if (photo == null) continue;
       // A missing half of an Apple pair is not a playable Live Photo.
       final video = photo.video;
-      if (video != null && !delivered.contains(video)) continue;
-      marked[file.path] = photo;
+      if (video != null &&
+          (!delivered.contains(photo.path) || !delivered.contains(video))) {
+        continue;
+      }
+      marked[i] = photo;
     }
     return marked;
   }
@@ -288,7 +306,6 @@ class Transfer extends ChangeNotifier {
     this.icon,
     this.identity,
     this.history,
-    this.selectedMotion,
   }) : _core = core ?? NativeCore.load(),
        _discovery = discovery ?? AppleDiscovery.current,
        _localTarget = localTarget,
@@ -306,7 +323,6 @@ class Transfer extends ChangeNotifier {
   String? icon;
   Event? identity;
   final TransferHistory? history;
-  final MotionPhotos? selectedMotion;
   final _clock = Stopwatch();
   final _meter = TransferMeter();
   final _fileSizes = <int, int>{};
@@ -401,7 +417,11 @@ class Transfer extends ChangeNotifier {
 
   Future<void> listen() => _begin(_Mode.listen, tr('正在开启接收…'));
   Future<void> scan() => _begin(_Mode.scan, tr('正在查找附近的设备…'));
-  Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) async {
+  Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) =>
+      sendBatch(SendBatch(peer, files, expiresAt));
+
+  Future<void> sendBatch(SendBatch batch) async {
+    final SendBatch(:peer, :files, :expiresAt) = batch;
     void discard() => unawaited(
       motion.StagedMotionFile.release(
         files,
@@ -427,7 +447,7 @@ class Transfer extends ChangeNotifier {
     _elapsed
       ..reset()
       ..start();
-    final batch = _batch = SendBatch(peer, files, expiresAt);
+    _batch = batch;
     unawaited(
       prepareSentPreviews(batch.files, () => _batch == batch && !_disposed),
     );
@@ -551,7 +571,7 @@ class Transfer extends ChangeNotifier {
         }.contains(e['type']);
         if (e['type'] == 'finished' &&
             !cancelling &&
-            _batch?.awaitingMotion(selectedMotion) == true) {
+            _batch?.awaitingMotion() == true) {
           _elapsed.stop();
           _waitingResult = e;
           break;
@@ -616,9 +636,16 @@ class Transfer extends ChangeNotifier {
     final batch = _batch;
     if (batch == null) return;
     _batch = null;
-    final sentMotion = batch.confirmedMotion(selectedMotion);
-    Future<String?>? ticket(XFile file) {
-      final photo = sentMotion[file.path];
+    final sentMotion = batch.confirmedMotion();
+    if (kDebugMode && batch.files.any((file) => motionCandidate(file.path))) {
+      debugPrint(
+        '[EasyLink 实况] 确认页标记 ${batch.photos.whereType<MotionPhoto>().length}，'
+        '已送达 ${batch.confirmed}/${batch.files.length}，'
+        '写入发送结果的实况文件 ${sentMotion.length}',
+      );
+    }
+    Future<String?>? ticket(int index, XFile file) {
+      final photo = sentMotion[index];
       if (photo == null || photo.path != file.path) return null;
       final source = file is motion.StagedMotionFile ? file.source : photo;
       // A converted copy is released after sending. Replay the picked
@@ -642,8 +669,8 @@ class Transfer extends ChangeNotifier {
           if (batch._confirmed.contains(index))
             HistoryFile(
               name: file.name,
-              sentMotion: sentMotion.containsKey(file.path),
-              motionTicket: ticket(file),
+              sentMotion: sentMotion.containsKey(index),
+              motionTicket: ticket(index, file),
               thumbnail: sentPreview(file),
               size:
                   _fileSizes[index] ??

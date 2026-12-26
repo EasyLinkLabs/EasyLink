@@ -49,10 +49,10 @@ class _Transfer extends Transfer {
   }
 
   @override
-  Future<void> send(Peer peer, List<XFile> files, {DateTime? expiresAt}) async {
+  Future<void> sendBatch(SendBatch batch) async {
     sends++;
-    lastSentTo = peer;
-    status = '发送完成，对方已接收 ${files.length} 个文件。';
+    lastSentTo = batch.peer;
+    status = '发送完成，对方已接收 ${batch.files.length} 个文件。';
     notifyListeners();
   }
 
@@ -414,6 +414,9 @@ void main() {
       await tap(tester, '信任此设备');
       await tap(tester, '信任');
       expect(profile.additions, 1);
+      // The trust notification temporarily covers the desktop Settings button.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tap(tester, '设置');
       rx.request();
       await tester.pumpAndSettle();

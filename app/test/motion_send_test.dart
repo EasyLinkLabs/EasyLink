@@ -3,13 +3,17 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:easylink/history.dart';
+import 'package:easylink/history_view.dart';
+import 'package:easylink/main.dart' show FilePage;
 import 'package:easylink/motion_bridge.dart';
 import 'package:easylink/motion_photos.dart';
 import 'package:easylink/motion_send.dart';
+import 'package:easylink/motion_view.dart' show SentMotionBadge;
 import 'package:easylink/native_job.dart';
 import 'package:easylink/transfer.dart';
 import 'package:easylink/v2.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -49,6 +53,114 @@ Future<MotionPhotos> _photos(
 }
 
 void main() {
+  testWidgets(
+    'the Live label stays visible when Android preview becomes available',
+    (tester) async {
+      final ticket = Completer<String?>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SentMotionBadge(
+              HistoryFile(
+                name: 'live.jpg',
+                sentMotion: true,
+                motionTicket: ticket.future,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('实况'), findsOneWidget);
+      ticket.complete('authorized');
+      await tester.pumpAndSettle();
+      expect(find.text('实况'), findsOneWidget);
+      expect(find.byTooltip('预览实况原片'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'reviewed Android original stays Live on completion and in sent history after release',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(360, 800)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const path = '/proc/self/fd/12/345/678/1234/IMG_001.jpg';
+      final album = await _photos([path]);
+      final batch = SendBatch(_peer(), [XFile(path)], null, selection: album);
+      expect(batch.photos.single, isNotNull);
+      final history = TransferHistory.memory();
+      addTearDown(history.dispose);
+      final jobs = _Jobs();
+      final tx = Transfer(core: jobs, history: history);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FilePage(sender: tx, pickFiles: () async => []),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tx.sendBatch(batch);
+      album.remove([path]);
+      jobs.events.addAll([
+        {'type': 'sent', 'index': 0},
+        {'type': 'finished'},
+      ]);
+      await tester.pump(const Duration(milliseconds: 100));
+      await history.settled;
+      expect(find.text('发送完成'), findsOneWidget);
+      expect(find.text('实况'), findsOneWidget);
+      expect(history.sent.single.files.single.sentMotion, isTrue);
+      expect(history.sent.single.files.single.path, isNull);
+      await tester.pumpWidget(
+        MaterialApp(home: HistoryView(history: history, unified: true)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('IMG_001.jpg'), findsOneWidget);
+      expect(find.text('实况'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  test(
+    'same names, late inspection and partial pairs keep the right markers',
+    () async {
+      final album = await _photos(['a/photo.jpg']);
+      final batch = SendBatch(
+        _peer(),
+        [XFile('a/photo.jpg'), XFile('b/photo.jpg')],
+        null,
+        selection: album,
+      );
+      batch
+        ..acknowledge(1)
+        ..acknowledge(0);
+      expect(batch.confirmedMotion().keys, [0]);
+
+      final delayed = MotionPhotos(inspect: (_) async => _live);
+      final inspection = delayed.add(['later.jpg']);
+      final early = SendBatch(
+        _peer(),
+        [XFile('later.jpg')],
+        null,
+        selection: delayed,
+      )..acknowledge(0);
+      expect(early.awaitingMotion(), isTrue);
+      await inspection;
+      expect(early.confirmedMotion().keys, [0]);
+
+      final pair = await _photos(['x.jpg', 'x.mov'], _part);
+      final paired = SendBatch(
+        _peer(),
+        [XFile('x.jpg'), XFile('x.mov')],
+        null,
+        selection: pair,
+      )..acknowledge(0);
+      expect(paired.confirmedMotion(), isEmpty);
+      paired.acknowledge(1);
+      expect(paired.confirmedMotion().keys, [0, 1]);
+    },
+  );
+
   test(
     'settings survive restart, old or invalid preferences keep originals',
     () {
@@ -353,6 +465,7 @@ void main() {
         expect(result.result, HistoryResult.partial);
         expect(result.total, 2);
         expect(result.files.single.name, 'live.jpg');
+        expect(result.files.single.sentMotion, isFalse);
         expect(result.files.single.size, 4);
         expect(result.files.single.path, isNull);
         expect(HistoryEntry.sessionSource[result], isNull);
@@ -371,6 +484,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
           expect(tx.latestResult!.result, HistoryResult.completed);
           expect(tx.latestResult!.files.single.name, 'live.mov');
+          expect(tx.latestResult!.files.single.sentMotion, isFalse);
           expect(HistoryEntry.sessionSource[tx.latestResult!], isNull);
           expect(released, paths);
         } else if (outcome == 'change') {

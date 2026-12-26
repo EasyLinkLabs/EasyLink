@@ -182,8 +182,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   late final _history = Platform.isLinux
       ? TransferHistory.memory()
       : TransferHistory();
-  late final _transfer =
-      widget.sender ?? Transfer(history: _history, selectedMotion: _motion);
+  late final _transfer = widget.sender ?? Transfer(history: _history);
   late final _receiver = widget.receiver ?? Transfer(history: _history);
   Section _section = Section.files;
   bool _discovery = false;
@@ -894,34 +893,39 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 : _files[file.path]!.bytes,
           ),
       ];
-      final approved = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
+      final approved = await Navigator.of(context).push<SendBatch>(
+        MaterialPageRoute<SendBatch>(
           fullscreenDialog: true,
           builder: (ctx) => FutureBuilder<void>(
             future: _inspection,
-            builder: (_, _) => TransferReview(
-              name: _peerLabel(peer),
-              kind: peer.icon,
-              files: entries,
-              selections: files,
-              motion: [
-                for (final file in files)
-                  file is StagedMotionFile ? file.photo : _motion[file.path],
-              ],
-              motionMessage: message,
-              pin: peer.fingerprint,
-              trusted: _profile.isTrusted(peer.fingerprint),
-              retry: retry != null,
-              warning: _changedPin(peer.alias, peer.fingerprint)
-                  ? _pinWarning()
-                  : null,
-              approve: () => Navigator.pop(ctx, true),
-              decline: () => Navigator.pop(ctx, false),
-            ),
+            builder: (_, _) {
+              final batch = SendBatch(
+                peer,
+                files,
+                expiresAt,
+                selection: _motion,
+              );
+              return TransferReview(
+                name: _peerLabel(peer),
+                kind: peer.icon,
+                files: entries,
+                selections: batch.files,
+                motion: batch.photos,
+                motionMessage: message,
+                pin: peer.fingerprint,
+                trusted: _profile.isTrusted(peer.fingerprint),
+                retry: retry != null,
+                warning: _changedPin(peer.alias, peer.fingerprint)
+                    ? _pinWarning()
+                    : null,
+                approve: () => Navigator.pop(ctx, batch),
+                decline: () => Navigator.pop(ctx),
+              );
+            },
           ),
         ),
       );
-      if (!mounted || approved != true || _busy || _transfer.sending) return;
+      if (!mounted || approved == null || _busy || _transfer.sending) return;
       if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
         _notify(tr('收件码已过期，请重新扫码。'));
         return;
@@ -930,7 +934,7 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
       _hiddenTx = null;
       _discovery = false;
       submitted = true;
-      await _transfer.send(peer, files, expiresAt: expiresAt);
+      await _transfer.sendBatch(approved);
     } finally {
       // A cancelled retry still belongs to Transfer until the selection changes.
       if (!submitted && retry == null) {
