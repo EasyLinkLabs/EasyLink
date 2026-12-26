@@ -2,6 +2,7 @@ package io.easylinklabs.easylink
 
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
@@ -712,19 +713,25 @@ class MainActivity : FlutterActivity() {
         if (pendingPick != null) return reply.error("busy", null, null)
         pendingPick = reply
         try {
-            val picker = if (media) {
-                // Use the platform photo grid (or its system backport) without broad library access.
-                ActivityResultContracts.PickMultipleVisualMedia().createIntent(
+            // Photo Picker can expose a synthetic DISPLAY_NAME such as 34451.jpg.
+            // Ask the document provider for the named original, with access only
+            // to the user's selection. A numeric document name may be legitimate.
+            val documents = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                if (media) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+                startActivityForResult(documents, PICK_REQUEST)
+            } catch (missing: ActivityNotFoundException) {
+                if (!media) throw missing
+                val fallback = ActivityResultContracts.PickMultipleVisualMedia().createIntent(
                     this, PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                 )
-            } else {
-                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                }
+                startActivityForResult(fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_REQUEST)
             }
-            startActivityForResult(picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_REQUEST)
         } catch (_: Exception) {
             pendingPick = null
             reply.error("unavailable", null, null)

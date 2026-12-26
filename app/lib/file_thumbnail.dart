@@ -99,11 +99,33 @@ final _decoders = [Future<void>.value(), Future<void>.value()];
 int _nextDecoder = 0;
 const _nativeThumbnails = MethodChannel('io.easylinklabs.easylink/thumbnail');
 
+// Reuse the bounded native still decoder, without the square history crop.
+// Only call after the motion photo has passed its availability check.
+Future<Uint8List?> motionPoster(
+  String path, {
+  required bool Function() cancelled,
+}) {
+  if (!Platform.isAndroid &&
+      !Platform.isIOS &&
+      !Platform.isWindows &&
+      !Platform.isMacOS) {
+    return Future.value(null);
+  }
+  return _preview(
+    path,
+    p.basename(path),
+    null,
+    poster: true,
+    cancelled: cancelled,
+  );
+}
+
 Future<Uint8List?> _preview(
   String path,
   String name,
   int? size, {
   bool Function()? cancelled,
+  bool poster = false,
 }) {
   final slot = _nextDecoder++ % _decoders.length;
   final result = _decoders[slot].then<Uint8List?>((_) async {
@@ -139,7 +161,8 @@ Future<Uint8List?> _preview(
           'name': name,
           'video': video,
         });
-      } else if (video ||
+      } else if (poster ||
+          video ||
           Platform.isIOS ||
           Platform.isMacOS ||
           (Platform.isWindows &&
@@ -162,6 +185,7 @@ Future<Uint8List?> _preview(
       if (bytes == null || bytes.isEmpty || cancelled?.call() == true) {
         return null;
       }
+      if (poster) return bytes;
       return await _square(await ui.ImmutableBuffer.fromUint8List(bytes));
     } catch (_) {
       // Unsupported codecs, revoked grants and deleted files are normal.

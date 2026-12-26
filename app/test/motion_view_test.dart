@@ -6,6 +6,7 @@ import 'package:easylink/motion_view.dart';
 import 'package:easylink/strings.dart';
 import 'package:easylink/transfer_views.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,48 @@ Future<void> tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets(
+    'preview reserves its player and controls before the first frame',
+    (tester) async {
+      final desktop = defaultTargetPlatform == TargetPlatform.windows;
+      tester.view
+        ..physicalSize = desktop ? const Size(1240, 840) : const Size(390, 820)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final available = Completer<bool>();
+      final photo = MotionPhoto(
+        '/picked/photo.jpg',
+        check: (_) => available.future,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: MotionBadge(photo))),
+      );
+      await tester.tap(find.text('实况'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      final player = find.byType(MotionPhotoPreview);
+      final export = find.text('导出副本');
+      final area = tester.getRect(player);
+      final button = tester.getRect(export);
+      expect(area.height, greaterThan(400));
+      available.complete(false);
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.textContaining('此设备无法播放'), findsOneWidget);
+      expect(tester.getRect(player), area);
+      expect(tester.getRect(export), button);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.android,
+    }),
+  );
+
   testWidgets(
     'two ordinary files offer manual pairing without a Live badge or queue changes',
     (tester) async {
@@ -193,6 +236,7 @@ void main() {
     'Windows decodes a local preview in the dialog and releases it after shutdown',
     (tester) async {
       const channel = MethodChannel('video_player_win');
+      final preview = Completer<String>();
       final calls = <String>[];
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -217,13 +261,19 @@ void main() {
           home: Scaffold(
             body: MotionPhotoPreview(
               const MotionPhoto('/original/live.jpg'),
-              preview: (path, {video}) async => '/cache/preview.mp4',
+              preview: (path, {video}) => preview.future,
               release: (clip) async => calls.add('release $clip'),
             ),
           ),
         ),
       );
+      await tester.pump();
+      final loadingArea = tester.getRect(find.byType(MotionPhotoPreview));
+      expect(loadingArea.height, greaterThan(200));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      preview.complete('/cache/preview.mp4');
       await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(MotionPhotoPreview)), loadingArea);
       expect(calls, containsAllInOrder(['openVideo', 'play']));
       expect(tester.widget<Texture>(find.byType(Texture)).textureId, 47);
       await messenger.handlePlatformMessage(

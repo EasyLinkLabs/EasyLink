@@ -10,7 +10,7 @@ import 'package:video_player/video_player.dart';
 import 'package:video_player_win/video_player_win.dart';
 
 import 'history.dart';
-import 'inbox.dart' show FileThumbnail, sizeLabel;
+import 'inbox.dart' show FileThumbnail, motionPoster, sizeLabel;
 import 'motion_bridge.dart';
 import 'motion_photos.dart';
 import 'strings.dart';
@@ -391,16 +391,17 @@ class _ExportOptionsState extends State<_ExportOptions> {
     final c = theme.colorScheme;
     final note = theme.textTheme.bodySmall;
     final format = _target;
-    if (format == null) return const LinearProgressIndicator();
     final apple = format == 'apple';
     final gallery = defaultTargetPlatform == TargetPlatform.android && !apple;
     final blocked = apple && widget.hasAvif;
-    final enabled = !widget.busy && widget.selected && !blocked;
+    final enabled =
+        format != null && !widget.busy && widget.selected && !blocked;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButtonFormField<String>(
           initialValue: format,
+          disabledHint: format == null ? Text(tr('正在检测…')) : null,
           alignment: AlignmentDirectional.centerEnd,
           icon: const Icon(Icons.chevron_right),
           decoration: InputDecoration(
@@ -427,7 +428,7 @@ class _ExportOptionsState extends State<_ExportOptions> {
                   child: Text(tr(motionFormats[target] ?? target)),
                 ),
           ],
-          onChanged: widget.busy
+          onChanged: widget.busy || format == null
               ? null
               : (value) {
                   setState(() => _target = value!);
@@ -435,15 +436,16 @@ class _ExportOptionsState extends State<_ExportOptions> {
                 },
         ),
         const SizedBox(height: 10),
-        for (final text in motionCompatibilityNotes(
-          format,
-          heic: widget.photos.any((p) => p.isHeic),
-          nonstandardAudio: widget.photos.any((p) => p.nonstandardAudio),
-        ))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(text, style: note),
-          ),
+        if (format != null)
+          for (final text in motionCompatibilityNotes(
+            format,
+            heic: widget.photos.any((p) => p.isHeic),
+            nonstandardAudio: widget.photos.any((p) => p.nonstandardAudio),
+          ))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(text, style: note),
+            ),
         if (const {'oppo', 'oneplus', 'huawei'}.contains(format))
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -744,6 +746,10 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
   WinVideoPlayerController? _windows;
   late final Future<void> _opening;
   String? _clip;
+  Uint8List? _poster;
+  Timer? _loadingTimer;
+  bool _slow = false;
+  bool _ready = false;
   bool muted = false;
   bool _failed = false;
   late final _release = widget.release;
@@ -751,7 +757,16 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
   @override
   void initState() {
     super.initState();
+    _loadingTimer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _slow = true);
+    });
     _opening = _start();
+  }
+
+  Future<void> _loadPoster(String path) async {
+    bool cancelled() => !mounted || _ready || _failed;
+    final bytes = await motionPoster(path, cancelled: cancelled);
+    if (bytes != null && !cancelled()) setState(() => _poster = bytes);
   }
 
   Future<void> _start() async {
@@ -760,6 +775,7 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
     try {
       if (!await photo.available()) throw const FileSystemException();
       if (!mounted) return;
+      unawaited(_loadPoster(photo.path));
       final clip = await widget.preview(photo.path, video: photo.video);
       if (!mounted) return release(clip);
       _clip = clip;
@@ -780,9 +796,12 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
         if (!mounted) return;
         await player.play();
       }
-      if (mounted) setState(() {});
+      if (mounted) setState(() => _ready = true);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
+    } finally {
+      _loadingTimer?.cancel();
+      _poster = null;
     }
   }
 
@@ -812,24 +831,77 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
 
   @override
   void dispose() {
+    _loadingTimer?.cancel();
     unawaited(_close());
     super.dispose();
   }
 
-  Widget _error() => Text(
-    _windows != null
-        ? tr('Windows 无法播放此视频。请检查系统是否支持该视频编码，或导出副本。')
-        : tr('此设备无法播放这段实况视频。仍可尝试导出副本。'),
+  Widget _error() => _layout(
+    Text(
+      _windows != null
+          ? tr('Windows 无法播放此视频。请检查系统是否支持该视频编码，或导出副本。')
+          : tr('此设备无法播放这段实况视频。仍可尝试导出副本。'),
+      textAlign: TextAlign.center,
+    ),
+  );
+
+  Widget _loading() => _layout(
+    Semantics(
+      label: tr('正在准备预览'),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_poster case final bytes?)
+            // Fit the small native thumbnail to the same bounds as playback.
+            FittedBox(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Image.memory(
+                  bytes,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          if (_slow)
+            Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.surface.withValues(alpha: .85),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: SizedBox.square(
+                    dimension: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 140),
+    child: _content(),
+  );
+
+  Widget _content() {
     final windows = _windows;
     if (_failed ||
         windows?.value.hasError == true ||
         _player?.value.hasError == true) {
       return _error();
     }
+    if (!_ready) return _loading();
     if (windows != null && windows.value.isInitialized) {
       return ValueListenableBuilder<WinVideoPlayerValue>(
         valueListenable: windows,
@@ -860,7 +932,7 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
     }
     final player = _player;
     if (player == null || !player.value.isInitialized) {
-      return LinearProgressIndicator(semanticsLabel: tr('正在准备预览'));
+      return _error();
     }
     return ValueListenableBuilder<VideoPlayerValue>(
       valueListenable: player,
@@ -888,6 +960,26 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
 
   String _time(Duration t) =>
       '${t.inMinutes}:${t.inSeconds.remainder(60).toString().padLeft(2, '0')}';
+
+  // Allocate both the player and its controls from the very first frame.
+  // Neither the stacked phone actions nor the centered desktop actions move.
+  Widget _layout(Widget viewport, {Widget? controls}) {
+    final screen = MediaQuery.sizeOf(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: (screen.height - (screen.width >= 810 ? 190 : 340)).clamp(
+            180.0,
+            780.0,
+          ),
+          child: Center(child: viewport),
+        ),
+        SizedBox(height: kMinInteractiveDimension, child: controls),
+      ],
+    );
+  }
+
   Widget _frame({
     required double aspectRatio,
     required Duration position,
@@ -896,63 +988,53 @@ class _MotionPhotoPreviewState extends State<MotionPhotoPreview> {
     required Future<void> Function() toggle,
     required Widget clip,
     required Widget progress,
-  }) => Column(
-    children: [
-      SizedBox(
-        height:
-            (MediaQuery.sizeOf(context).height -
-                    (MediaQuery.sizeOf(context).width >= 810 ? 190 : 340))
-                .clamp(180.0, 780.0),
-        child: Center(
-          child: AspectRatio(
-            aspectRatio: aspectRatio,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  clip,
-                  const Positioned(
-                    left: 12,
-                    top: 12,
-                    child: Icon(
-                      Icons.motion_photos_on_rounded,
-                      color: Colors.white,
-                      shadows: [Shadow(blurRadius: 5)],
-                    ),
-                  ),
-                ],
+  }) => _layout(
+    AspectRatio(
+      aspectRatio: aspectRatio,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            clip,
+            const Positioned(
+              left: 12,
+              top: 12,
+              child: Icon(
+                Icons.motion_photos_on_rounded,
+                color: Colors.white,
+                shadows: [Shadow(blurRadius: 5)],
               ),
             ),
-          ),
+          ],
         ),
       ),
-      Row(
-        children: [
-          IconButton(
-            tooltip: playing ? tr('暂停') : tr('播放实况'),
-            icon: Icon(playing ? Icons.pause : Icons.play_arrow_rounded),
-            onPressed: () => _control(toggle),
+    ),
+    controls: Row(
+      children: [
+        IconButton(
+          tooltip: playing ? tr('暂停') : tr('播放实况'),
+          icon: Icon(playing ? Icons.pause : Icons.play_arrow_rounded),
+          onPressed: () => _control(toggle),
+        ),
+        Expanded(child: progress),
+        const SizedBox(width: 8),
+        Text(
+          '${_time(position)} / ${_time(durationTime)}',
+          style: Theme.of(context).textTheme.labelSmall,
+        ),
+        IconButton(
+          tooltip: muted ? tr('取消静音') : tr('静音'),
+          icon: Icon(
+            muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
           ),
-          Expanded(child: progress),
-          const SizedBox(width: 8),
-          Text(
-            '${_time(position)} / ${_time(durationTime)}',
-            style: Theme.of(context).textTheme.labelSmall,
-          ),
-          IconButton(
-            tooltip: muted ? tr('取消静音') : tr('静音'),
-            icon: Icon(
-              muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
-            ),
-            onPressed: () => _control(() async {
-              final volume = muted ? 1.0 : 0.0;
-              await (_windows?.setVolume(volume) ?? _player!.setVolume(volume));
-              if (mounted) setState(() => muted = !muted);
-            }),
-          ),
-        ],
-      ),
-    ],
+          onPressed: () => _control(() async {
+            final volume = muted ? 1.0 : 0.0;
+            await (_windows?.setVolume(volume) ?? _player!.setVolume(volume));
+            if (mounted) setState(() => muted = !muted);
+          }),
+        ),
+      ],
+    ),
   );
 }
