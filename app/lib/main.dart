@@ -182,7 +182,8 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
   late final _history = Platform.isLinux
       ? TransferHistory.memory()
       : TransferHistory();
-  late final _transfer = widget.sender ?? Transfer(history: _history);
+  late final _transfer =
+      widget.sender ?? Transfer(history: _history, selectedMotion: _motion);
   late final _receiver = widget.receiver ?? Transfer(history: _history);
   Section _section = Section.files;
   bool _discovery = false;
@@ -893,28 +894,30 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                 : _files[file.path]!.bytes,
           ),
       ];
-      final motion = [
-        for (final file in files)
-          file is StagedMotionFile ? file.photo : _motion[file.path],
-      ];
       final approved = await Navigator.of(context).push<bool>(
         MaterialPageRoute<bool>(
           fullscreenDialog: true,
-          builder: (ctx) => TransferReview(
-            name: _peerLabel(peer),
-            kind: peer.icon,
-            files: entries,
-            selections: files,
-            motion: motion,
-            motionMessage: message,
-            pin: peer.fingerprint,
-            trusted: _profile.isTrusted(peer.fingerprint),
-            retry: retry != null,
-            warning: _changedPin(peer.alias, peer.fingerprint)
-                ? _pinWarning()
-                : null,
-            approve: () => Navigator.pop(ctx, true),
-            decline: () => Navigator.pop(ctx, false),
+          builder: (ctx) => FutureBuilder<void>(
+            future: _inspection,
+            builder: (_, _) => TransferReview(
+              name: _peerLabel(peer),
+              kind: peer.icon,
+              files: entries,
+              selections: files,
+              motion: [
+                for (final file in files)
+                  file is StagedMotionFile ? file.photo : _motion[file.path],
+              ],
+              motionMessage: message,
+              pin: peer.fingerprint,
+              trusted: _profile.isTrusted(peer.fingerprint),
+              retry: retry != null,
+              warning: _changedPin(peer.alias, peer.fingerprint)
+                  ? _pinWarning()
+                  : null,
+              approve: () => Navigator.pop(ctx, true),
+              decline: () => Navigator.pop(ctx, false),
+            ),
           ),
         ),
       );
@@ -1244,6 +1247,10 @@ class _FilePageState extends State<FilePage> with WidgetsBindingObserver {
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
+                    if (entry.hasSentMotion)
+                      entry.completed == 1
+                          ? SentMotionBadge(entry.files.single)
+                          : MotionLabel(entry: entry),
                     if (entry.incoming)
                       ReceivedMotion(
                         entry,

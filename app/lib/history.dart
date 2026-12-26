@@ -11,11 +11,22 @@ enum HistoryResult { completed, partial, failed, cancelled, rejected }
 
 /// Acknowledged files only. An outgoing entry never keeps a source path.
 class HistoryFile {
-  const HistoryFile({required this.name, this.path, this.size, this.thumbnail});
+  const HistoryFile({
+    required this.name,
+    this.path,
+    this.size,
+    this.thumbnail,
+    this.sentMotion = false,
+    this.motionTicket,
+  });
 
   final String name;
   final String? path;
   final int? size;
+  // A property of the acknowledged transfer, not permission to reopen a file.
+  final bool sentMotion;
+  // Opaque, session-only access to the original. Never read from disk.
+  final Future<String?>? motionTicket;
   // Only a rendered square, never the original sender's file or its metadata.
   static const previewEdge = 88;
   final Uint8List? thumbnail;
@@ -47,6 +58,7 @@ class HistoryFile {
     'name': name,
     'path': ?path,
     'size': ?size,
+    if (sentMotion) 'motion': true,
     if (previews && thumbnail != null) 'preview': base64Encode(thumbnail!),
   };
 }
@@ -74,6 +86,7 @@ class HistoryEntry {
   final List<HistoryFile> files;
 
   int get completed => files.length;
+  bool get hasSentMotion => !incoming && files.any((f) => f.sentMotion);
   String get title => switch (files.length) {
     0 => tr('{0} 个文件', [total]),
     1 => files.first.name,
@@ -114,7 +127,13 @@ class HistoryEntry {
     for (final file in files) {
       if (file._previewSize > budget) {
         kept.add(
-          HistoryFile(name: file.name, path: file.path, size: file.size),
+          HistoryFile(
+            name: file.name,
+            path: file.path,
+            size: file.size,
+            sentMotion: file.sentMotion,
+            motionTicket: file.motionTicket,
+          ),
         );
       } else {
         kept.add(file);
@@ -146,7 +165,7 @@ class HistoryEntry {
   // Bound and revalidate local metadata as well as values loaded from disk.
   // A history path is for display only. Opening it requires a fresh user
   // gesture and validation by the inbox, never an automatic file operation.
-  static HistoryEntry _decode(Object? data) {
+  static HistoryEntry _decode(Object? data, {List<HistoryFile>? live}) {
     final map = data as Map;
     final incoming = map['incoming'] as bool;
     final time = DateTime.fromMillisecondsSinceEpoch(map['time'] as int);
@@ -165,7 +184,7 @@ class HistoryEntry {
       throw const FormatException();
     }
     final files = <HistoryFile>[];
-    for (final item in raw) {
+    for (final (index, item) in raw.indexed) {
       final file = item as Map;
       final name = file['name'] as String;
       final size = file['size'] as int?;
@@ -195,6 +214,10 @@ class HistoryEntry {
           name: name,
           path: safePath ? path : null,
           size: size,
+          sentMotion: !incoming && file['motion'] == true,
+          motionTicket: incoming || file['motion'] != true
+              ? null
+              : live?[index].motionTicket,
           thumbnail: incoming ? null : HistoryFile._preview(file['preview']),
         ),
       );
@@ -226,7 +249,9 @@ class TransferHistory extends ChangeNotifier {
 
   TransferHistory.memory([Iterable<HistoryEntry> initial = const []])
     : _directory = null {
-    _items = _bounded(initial.map((e) => HistoryEntry._decode(e._encode())));
+    _items = _bounded(
+      initial.map((e) => HistoryEntry._decode(e._encode(), live: e.files)),
+    );
     _loading = false;
     _pending = ready = Future.value();
   }
@@ -357,7 +382,7 @@ class TransferHistory extends ChangeNotifier {
   }
 
   Future<bool> add(HistoryEntry entry) => _enqueue(() async {
-    final safe = HistoryEntry._decode(entry._encode());
+    final safe = HistoryEntry._decode(entry._encode(), live: entry.files);
     if (safe.peer == entry.peer) {
       HistoryEntry.sessionSource[safe] = HistoryEntry.sessionSource[entry];
       HistoryEntry.sessionIdentity[safe] = HistoryEntry.sessionIdentity[entry];

@@ -590,6 +590,11 @@ class _EntryCard extends StatelessWidget {
                 color: colors.onSurfaceVariant,
               ),
             ),
+            if (entry.hasSentMotion)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: MotionLabel(entry: entry),
+              ),
             if (incoming) ReceivedMotion(entry, directory: directory),
             if (incoming && only?.path != null)
               ReceivedFileActions(
@@ -664,7 +669,11 @@ class BatchView extends StatelessWidget {
                 final file = entry.files[index - 1];
                 final photo = file.path == null ? null : motion?[file.path!];
                 return ReceivedFileTile(
-                  motion: photo == null ? null : MotionBadge(photo),
+                  motion: photo != null
+                      ? MotionBadge(photo)
+                      : file.sentMotion
+                      ? SentMotionBadge(file)
+                      : null,
                   name: file.name,
                   thumbnail: file.thumbnail,
                   path: file.path,
@@ -784,6 +793,13 @@ class _HistoryRowState extends State<_HistoryRow> {
                   ),
                 ],
               ),
+              if (entry.hasSentMotion)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: entry.completed == 1
+                      ? SentMotionBadge(entry.files.single)
+                      : MotionLabel(entry: entry),
+                ),
               if (entry.incoming) ReceivedMotion(entry, explicit: true),
               const SizedBox(height: 16),
               for (final item in fields.entries)
@@ -881,6 +897,8 @@ class _HistoryRowState extends State<_HistoryRow> {
 
         if (active) {
           _batch();
+        } else if (file?.motionTicket != null) {
+          showSentMotion(context, file!);
         } else if (run != null && e.result == HistoryResult.completed) {
           run(open);
         } else {
@@ -1027,40 +1045,9 @@ class _HistoryRowState extends State<_HistoryRow> {
                               ),
                             ),
                           ),
-                          if (photo != null) ...[
+                          if (photo != null || e.hasSentMotion) ...[
                             const SizedBox(width: 6),
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: c.primaryContainer,
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 3,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.motion_photos_on_rounded,
-                                      size: 14,
-                                      color: c.onPrimaryContainer,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      tr('实况'),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            color: c.onPrimaryContainer,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                            MotionLabel(entry: e),
                           ],
                         ],
                       ),

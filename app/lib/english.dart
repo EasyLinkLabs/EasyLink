@@ -67,6 +67,8 @@ const englishMessages = <String, String>{
       "Added {0} matching Live Photo files. Review them before sending.",
   "从「照片」选择实况照片": "Choose Live Photos from Photos",
   "实况": "Live",
+  "含实况": "Includes Live",
+  "预览实况原片": "Preview original motion photo",
   "实况照片": "Motion photo",
   "配对照片和视频": "Pair photo and video",
   "预览和导出实况照片": "Preview and export motion photo",

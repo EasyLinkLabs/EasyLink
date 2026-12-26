@@ -29,6 +29,15 @@ internal class ShareBridge(
     private val imported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val external = mutableSetOf<String>() // subset from ACTION_SEND
     private val descriptors = mutableMapOf<String, android.os.ParcelFileDescriptor>()
+    // Session-only references. A ticket neither holds a descriptor open nor
+    // takes a persistable grant. Only the provider can authorize a later read.
+    private data class Origin(
+        val uri: Uri, val name: String, val device: Long, val inode: Long,
+        val size: Long, val modified: Long,
+    )
+    private val origins = mutableMapOf<String, Origin>()
+    private val motionTickets = android.util.LruCache<String, Origin>(512)
+
     fun thumbnailSource(key: String): File? {
         if (key !in imported) return null
         // Reopen independently so decoding never seeks the sender's descriptor.
@@ -39,13 +48,14 @@ internal class ShareBridge(
     }
 
     private fun releaseSource(key: String) {
+        origins.remove(key)
         val descriptor = descriptors.remove(key)
         if (descriptor != null) runCatching { descriptor.close() } else File(key).delete()
     }
 
     // Confirm that Rust can reopen this exact regular file independently of
     // the provider's current offset. Pipes and non-reopenable grants fall back.
-    private fun direct(uri: Uri, name: String): String? {
+    private fun direct(uri: Uri, name: String, expected: Origin? = null): String? {
         if (descriptors.size >= 96) return null
         val fd = try {
             context.contentResolver.openFileDescriptor(uri, "r")
@@ -54,6 +64,8 @@ internal class ShareBridge(
         try {
             val stat = android.system.Os.fstat(fd.fileDescriptor)
             if (!android.system.OsConstants.S_ISREG(stat.st_mode) || stat.st_size <= 0) return null
+            val origin = Origin(uri, name, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime)
+            if (expected != null && expected != origin) return null
             val path = "/proc/self/fd/${fd.fd}"
             java.io.FileInputStream(path).use {
                 if (it.channel.size() != stat.st_size) return null
@@ -61,6 +73,7 @@ internal class ShareBridge(
             }
             val key = "$path/${stat.st_dev}/${stat.st_ino}/${stat.st_size}/$name"
             descriptors[key] = fd
+            if (expected == null) origins[key] = origin
             retained = true
             return key
         } catch (_: Exception) {
@@ -100,6 +113,25 @@ internal class ShareBridge(
                         dir.listFiles()?.sumOf { it.length() } ?: 0L
                     } ?: 0L
                 }
+                "rememberMotion" -> background(result) {
+                    val path = call.arguments as? String ?: return@background null
+                    val source = origins[path] ?: return@background null
+                    if (path !in imported) return@background null
+                    val ticket = UUID.randomUUID().toString()
+                    motionTickets.put(ticket, source)
+                    ticket
+                }
+                "reopenMotion" -> background(result) {
+                    val ticket = call.arguments as? String ?: return@background null
+                    val source = motionTickets.get(ticket) ?: return@background null
+                    if (context.checkUriPermission(source.uri, Process.myPid(), Process.myUid(),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+                        return@background null
+                    }
+                    val path = direct(source.uri, source.name, source) ?: return@background null
+                    imported.add(path)
+                    path
+                }
                 "release" -> background(result) {
                     (call.arguments as? List<*>)?.filterIsInstance<String>()?.forEach { path ->
                         if (imported.remove(path)) {
@@ -126,6 +158,7 @@ internal class ShareBridge(
         pending.clear()
         worker.execute {
             imported.clear()
+            motionTickets.evictAll()
             descriptors.keys.toList().forEach(::releaseSource)
             folder.deleteRecursively()
         }

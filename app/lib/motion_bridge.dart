@@ -47,8 +47,30 @@ abstract final class MotionBridge {
   ];
   static const _apple = MethodChannel('io.easylinklabs.easylink/motion');
   static const _files = MethodChannel('io.easylinklabs.easylink/files');
+  static const _share = MethodChannel('io.easylinklabs.easylink/share');
   static final _previews = <String, Directory>{};
   static Future<void> _tail = Future.value();
+
+  // Enqueue before the picker release on the same serialized Android channel.
+  static Future<String?>? rememberSent(String path) {
+    if (!Platform.isAndroid || !path.startsWith('/proc/self/fd/')) return null;
+    return _share
+        .invokeMethod<String>('rememberMotion', path)
+        .onError<Exception>((_, _) => null);
+  }
+
+  static Future<String?> reopenSent(String ticket) async {
+    final path = await _share.invokeMethod<String>('reopenMotion', ticket);
+    return path != null && path.startsWith('/proc/self/fd/') ? path : null;
+  }
+
+  static Future<void> releaseSent(String path) async {
+    try {
+      await _share.invokeMethod<void>('release', [path]);
+    } on Exception {
+      // The activity also closes any remaining descriptors on teardown.
+    }
+  }
 
   // Only format names are exchanged. Never transmit Android Build fields.
   static Future<String?> localTarget() async {

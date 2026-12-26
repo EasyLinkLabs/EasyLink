@@ -13,6 +13,7 @@ import 'apple_discovery.dart';
 import 'history.dart';
 import 'inbox.dart';
 import 'motion_bridge.dart';
+import 'motion_photos.dart';
 import 'motion_send.dart' as motion;
 import 'temporary_files.dart';
 import 'native_job.dart';
@@ -219,6 +220,33 @@ class SendBatch {
   final List<XFile> files;
   final DateTime? expiresAt;
   final _confirmed = <int>{};
+  final _inspectionGrace = Stopwatch();
+
+  // Inspection runs alongside original transfers. A fast peer can acknowledge
+  // before it finishes. Only defer the final journal snapshot, never the send.
+  bool awaitingMotion(MotionPhotos? selection) {
+    if (_confirmed.isEmpty || selection?.inspecting != true) return false;
+    if (!_inspectionGrace.isRunning) _inspectionGrace.start();
+    return _inspectionGrace.elapsed < const Duration(seconds: 2);
+  }
+
+  Map<String, MotionPhoto> confirmedMotion(MotionPhotos? selection) {
+    final delivered = {for (final i in _confirmed) files[i].path};
+    final marked = <String, MotionPhoto>{};
+    for (final i in _confirmed) {
+      final file = files[i];
+      final photo = file is motion.StagedMotionFile
+          ? file.photo
+          : selection?[file.path];
+      if (photo == null || !delivered.contains(photo.path)) continue;
+      // A missing half of an Apple pair is not a playable Live Photo.
+      final video = photo.video;
+      if (video != null && !delivered.contains(video)) continue;
+      marked[file.path] = photo;
+    }
+    return marked;
+  }
+
   // Discovery can refresh an address, never the approved identity.
   Peer resolve(Iterable<Peer> nearby) {
     if (expiresAt != null || peer.fingerprint.isEmpty) return peer;
@@ -260,6 +288,7 @@ class Transfer extends ChangeNotifier {
     this.icon,
     this.identity,
     this.history,
+    this.selectedMotion,
   }) : _core = core ?? NativeCore.load(),
        _discovery = discovery ?? AppleDiscovery.current,
        _localTarget = localTarget,
@@ -277,6 +306,7 @@ class Transfer extends ChangeNotifier {
   String? icon;
   Event? identity;
   final TransferHistory? history;
+  final MotionPhotos? selectedMotion;
   final _clock = Stopwatch();
   final _meter = TransferMeter();
   final _fileSizes = <int, int>{};
@@ -513,8 +543,20 @@ class Transfer extends ChangeNotifier {
       for (int i = 0; i < 32; i++) {
         final e = _waitingResult ?? _job?.poll();
         if (e == null) break;
-        if (_saving.isNotEmpty &&
-            const {'done', 'error', 'failed', 'finished'}.contains(e['type'])) {
+        final terminal = const {
+          'done',
+          'error',
+          'failed',
+          'finished',
+        }.contains(e['type']);
+        if (e['type'] == 'finished' &&
+            !cancelling &&
+            _batch?.awaitingMotion(selectedMotion) == true) {
+          _elapsed.stop();
+          _waitingResult = e;
+          break;
+        }
+        if (terminal && _saving.isNotEmpty) {
           _waitingResult = e;
           status = tr('正在保存文件…');
           break;
@@ -574,6 +616,17 @@ class Transfer extends ChangeNotifier {
     final batch = _batch;
     if (batch == null) return;
     _batch = null;
+    final sentMotion = batch.confirmedMotion(selectedMotion);
+    Future<String?>? ticket(XFile file) {
+      final photo = sentMotion[file.path];
+      if (photo == null || photo.path != file.path) return null;
+      final source = file is motion.StagedMotionFile ? file.source : photo;
+      // A converted copy is released after sending. Replay the picked
+      // original instead, but never treat half of a pair as a whole photo.
+      if (source.video != null) return null;
+      return MotionBridge.rememberSent(source.path);
+    }
+
     _record(
       incoming: false,
       peer: batch.peer.alias,
@@ -589,6 +642,8 @@ class Transfer extends ChangeNotifier {
           if (batch._confirmed.contains(index))
             HistoryFile(
               name: file.name,
+              sentMotion: sentMotion.containsKey(file.path),
+              motionTicket: ticket(file),
               thumbnail: sentPreview(file),
               size:
                   _fileSizes[index] ??

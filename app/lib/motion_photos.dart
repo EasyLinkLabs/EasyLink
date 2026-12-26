@@ -59,7 +59,9 @@ class MotionPhotos {
   final _gallery = <String, String>{};
   final _metadata = <String, MotionInfo>{};
   final _linked = <String, MotionPhoto>{};
+  int _inspections = 0;
 
+  bool get inspecting => _inspections != 0;
   MotionPhoto? operator [](String path) => _linked[path];
   Iterable<MotionPhoto> get photos => _linked.values.toSet();
 
@@ -68,16 +70,27 @@ class MotionPhotos {
     bool Function()? cancelled,
     MotionCheck? beforeInspect,
   }) async {
-    for (final path in paths.where(motionCandidate)) {
-      if (cancelled?.call() == true) return;
-      if (_seen.contains(path)) continue;
-      if (beforeInspect != null && !await beforeInspect(path)) continue;
-      final result = await inspect(path);
-      if (cancelled?.call() == true) return;
-      _seen.add(path);
-      if (result != null) _metadata[path] = result;
+    _inspections++;
+    try {
+      for (final path in paths.where(motionCandidate)) {
+        if (cancelled?.call() == true) return;
+        if (_seen.contains(path)) continue;
+        if (beforeInspect != null && !await beforeInspect(path)) continue;
+        final result = await inspect(path);
+        if (cancelled?.call() == true) return;
+        _seen.add(path);
+        if (result == null) continue;
+        _metadata[path] = result;
+        // Embedded photos are unambiguous even while a large batch is
+        // still being inspected. Wait for the whole set before linking pairs.
+        if (result.embedded && _images.contains(_ext(path))) {
+          _linked[path] = _embedded(path, result);
+        }
+      }
+      _link();
+    } finally {
+      _inspections--;
     }
-    _link();
   }
 
   /// Only for the native Live Photo picker, which exports both resources
@@ -98,20 +111,22 @@ class MotionPhotos {
     _link();
   }
 
+  MotionPhoto _embedded(String path, MotionInfo info) => MotionPhoto(
+    path,
+    hdr: info.hdr,
+    check: check,
+    format: info.format,
+    directTargets: info.directTargets,
+    still: info.still,
+    nonstandardAudio: info.nonstandardAudio,
+  );
+
   void _link() {
     _linked.clear();
     final groups = <String, List<String>>{};
     for (final MapEntry(key: path, value: info) in _metadata.entries) {
       if (info.embedded && _images.contains(_ext(path))) {
-        _linked[path] = MotionPhoto(
-          path,
-          hdr: info.hdr,
-          check: check,
-          format: info.format,
-          directTargets: info.directTargets,
-          still: info.still,
-          nonstandardAudio: info.nonstandardAudio,
-        );
+        _linked[path] = _embedded(path, info);
       } else if (info.identifier?.isNotEmpty == true) {
         (groups[info.identifier!] ??= []).add(path);
       }

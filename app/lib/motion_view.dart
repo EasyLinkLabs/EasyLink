@@ -80,6 +80,98 @@ class _ReceivedMotionState extends State<ReceivedMotion> {
   );
 }
 
+/// History can identify a motion photo even after a picker grant expires.
+/// Only an available source should expose the interactive MotionBadge.
+class MotionLabel extends StatelessWidget {
+  const MotionLabel({super.key, this.entry});
+  final HistoryEntry? entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    final mixed =
+        entry?.hasSentMotion == true &&
+        entry!.files.any((file) => !file.sentMotion);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.primaryContainer,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.motion_photos_on_rounded,
+              size: 14,
+              color: c.onPrimaryContainer,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              mixed ? tr('含实况') : tr('实况'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: c.onPrimaryContainer,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// The journal never supplies a filesystem path for a sent photo. Reopen
+// the exact Android selection only on a user gesture and inspect it again.
+Future<void> showSentMotion(BuildContext context, HistoryFile file) async {
+  String? lease;
+  try {
+    final ticket = await file.motionTicket;
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (ticket == null) throw const FileSystemException();
+    final path = await MotionBridge.reopenSent(ticket);
+    if (path == null) throw const FileSystemException();
+    lease = path;
+    final album = MotionPhotos();
+    await album.add([path]);
+    final photo = album[path];
+    if (photo == null) throw const FileSystemException();
+    if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+      await showMotion(context, photo);
+    }
+  } on Exception {
+    if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tr('原文件不可用'))));
+    }
+  } finally {
+    if (lease != null) await MotionBridge.releaseSent(lease);
+  }
+}
+
+class SentMotionBadge extends StatelessWidget {
+  const SentMotionBadge(this.file, {super.key});
+  final HistoryFile file;
+
+  @override
+  Widget build(BuildContext context) {
+    if (file.motionTicket == null) return const MotionLabel();
+    return FutureBuilder<String?>(
+      future: file.motionTicket,
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const MotionLabel();
+        return TextButton.icon(
+          onPressed: () => showSentMotion(context, file),
+          icon: const Icon(Icons.motion_photos_on_rounded, size: 17),
+          label: Text(tr('预览实况原片')),
+        );
+      },
+    );
+  }
+}
+
 class MotionBadge extends StatelessWidget {
   const MotionBadge(
     this.photo, {
