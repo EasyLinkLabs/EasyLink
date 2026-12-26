@@ -628,57 +628,26 @@ class BatchView extends StatelessWidget {
   final HistoryEntry entry;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(entry.incoming ? tr('已收文件') : tr('已发文件'))),
-    body: SafeArea(
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 840),
-          child: ReceivedMotion(
-            entry,
-            explicit: true,
-            builder: (motion) => ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+  Widget build(BuildContext context) => ReceivedMotion(
+    entry,
+    explicit: true,
+    builder: (motion) => Scaffold(
+      appBar: AppBar(title: Text(entry.incoming ? tr('已收文件') : tr('已发文件'))),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               itemCount: entry.completed + 1,
               itemBuilder: (context, index) {
-                if (index == 0) {
-                  final pair = motion?.manualPair(
-                    entry.files.map((f) => f.path ?? ''),
-                  );
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tr('{0} · 已完成 {1}/{2} 个', [
-                            _direction(entry),
-                            entry.completed,
-                            entry.total,
-                          ]),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        if (pair != null) PairMotionButton(pair),
-                        if (motion != null && motion.photos.length > 1)
-                          MotionBatchButton(photos: motion.photos.toList()),
-                      ],
-                    ),
-                  );
-                }
+                if (index == 0) return _header(context, motion);
                 final file = entry.files[index - 1];
-                final photo = file.path == null ? null : motion?[file.path!];
-                return ReceivedFileTile(
-                  motion: photo != null
-                      ? MotionBadge(photo)
-                      : file.sentMotion
-                      ? SentMotionBadge(file)
-                      : null,
-                  name: file.name,
-                  thumbnail: file.thumbnail,
-                  path: file.path,
-                  size: file.size,
-                  incoming: entry.incoming,
+                return _HistoryRow.file(
+                  entry,
+                  file,
+                  file.path == null ? null : motion?[file.path!],
                 );
               },
             ),
@@ -687,20 +656,104 @@ class BatchView extends StatelessWidget {
       ),
     ),
   );
+
+  Widget _header(BuildContext context, MotionPhotos? motion) {
+    final theme = Theme.of(context);
+    final photos = motion?.photos.toList() ?? const <MotionPhoto>[];
+    final pair = motion?.manualPair(entry.files.map((f) => f.path ?? ''));
+    final summary = [
+      entry.completed == entry.total
+          ? tr('{0} 个文件', [entry.completed])
+          : tr('已完成 {0}/{1} 个', [entry.completed, entry.total]),
+      if (_totalBytes(entry) case final size?) sizeLabel(size),
+      _time(context, entry),
+    ];
+    return Padding(
+      padding: EdgeInsets.fromLTRB(_mobile ? 0 : 12, 0, _mobile ? 0 : 10, 12),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _direction(entry),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      summary.join(' · '),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (photos.length > 1 || pair != null)
+                Flexible(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: pair != null
+                        ? PairMotionButton(pair)
+                        : MotionBatchButton(photos: photos),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+        ],
+      ),
+    );
+  }
 }
+
+bool get _mobile =>
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;
+
+int? _totalBytes(HistoryEntry entry) =>
+    entry.files.isEmpty || entry.files.any((f) => f.size == null)
+    ? null
+    : entry.files.fold<int>(0, (n, f) => n + f.size!);
+
+String _time(BuildContext context, HistoryEntry entry) =>
+    MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(entry.time),
+      alwaysUse24HourFormat: true,
+    );
 
 class _HistoryRow extends StatefulWidget {
   const _HistoryRow(
     this.entry, {
-    required this.remove,
-    required this.toggle,
+    required VoidCallback this.remove,
+    required VoidCallback this.toggle,
     this.selected,
     this.trust,
     this.resend,
     this.directory,
-  });
+  }) : item = null,
+       motion = null;
+
+  // Each row in an opened batch represents one acknowledged file. Never
+  // grant it actions (such as deleting the transfer) that belong to the batch.
+  const _HistoryRow.file(this.entry, HistoryFile this.item, this.motion)
+    : remove = null,
+      toggle = null,
+      selected = null,
+      trust = null,
+      resend = null,
+      directory = null;
+
   final HistoryEntry entry;
-  final VoidCallback remove, toggle;
+  final HistoryFile? item;
+  final MotionPhoto? motion;
+  final VoidCallback? remove, toggle;
   final bool? selected;
   final Future<void> Function()? trust;
   final ValueChanged<String>? resend;
@@ -711,21 +764,32 @@ class _HistoryRow extends StatefulWidget {
 
 class _HistoryRowState extends State<_HistoryRow> {
   HistoryEntry get e => widget.entry;
-  HistoryFile? get file => e.total == 1 ? e.files.firstOrNull : null;
-  String? get source => HistoryEntry.sessionSource[e];
+  bool get inBatch => widget.item != null;
+  HistoryFile? get file =>
+      widget.item ?? (e.total == 1 ? e.files.firstOrNull : null);
+  String? get source => inBatch ? null : HistoryEntry.sessionSource[e];
   String? get path => file?.path ?? source;
-  String get title => e.total > 1
-      ? tr('{0} 个文件', [e.total])
-      : file?.name ?? (source == null ? e.title : p.basename(source!));
-  int? get bytes => e.files.isEmpty || e.files.any((f) => f.size == null)
-      ? null
-      : e.files.fold<int>(0, (n, f) => n + f.size!);
-  String get clock => MaterialLocalizations.of(context).formatTimeOfDay(
-    TimeOfDay.fromDateTime(e.time),
-    alwaysUse24HourFormat: true,
-  );
-  Widget _thumb({bool explicit = false}) =>
-      entryThumbnail(e, directory: widget.directory, explicit: explicit);
+  String get title =>
+      file?.name ??
+      (e.total > 1
+          ? tr('{0} 个文件', [e.total])
+          : source == null
+          ? e.title
+          : p.basename(source!));
+  int? get bytes => inBatch ? file!.size : _totalBytes(e);
+  String get clock => _time(context, e);
+  Widget _thumb({bool explicit = false}) {
+    final item = widget.item;
+    if (item == null) {
+      return entryThumbnail(e, directory: widget.directory, explicit: explicit);
+    }
+    return FileThumbnail(
+      name: item.name,
+      path: item.path,
+      thumbnail: item.thumbnail,
+      size: item.size,
+    );
+  }
 
   void _batch() => Navigator.push(
     context,
@@ -742,16 +806,17 @@ class _HistoryRowState extends State<_HistoryRow> {
     final date = e.time;
     String two(int n) => n.toString().padLeft(2, '0');
     final fields = {
-      tr('传输状态'): e.resultLabel,
+      if (!inBatch) tr('传输状态'): e.resultLabel,
       tr('对方设备'): e.peer,
-      if (e.total > 1) tr('已完成'): '${e.completed} / ${e.total}',
+      if (!inBatch && e.total > 1) tr('已完成'): '${e.completed} / ${e.total}',
       if (bytes != null) tr('文件大小'): sizeLabel(bytes!),
       tr('传输时间'): '${date.year}-${two(date.month)}-${two(date.day)} $clock',
-      if (e.elapsedMs > 0)
+      if (!inBatch && e.elapsedMs > 0)
         tr('传输耗时'): e.elapsedMs < 100
             ? '< 0.1 s'
             : '${(e.elapsedMs / 1000).toStringAsFixed(1)} s',
-      if (e.elapsedMs > 0 &&
+      if (!inBatch &&
+          e.elapsedMs > 0 &&
           bytes != null &&
           e.result == HistoryResult.completed)
         tr('平均速度'): '${sizeLabel((bytes! * 1000 / e.elapsedMs).round())}/s',
@@ -761,6 +826,8 @@ class _HistoryRowState extends State<_HistoryRow> {
     final entry = e;
     final displayName = title;
     final preview = _thumb(explicit: true);
+    final item = widget.item;
+    final photo = widget.motion;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -768,7 +835,7 @@ class _HistoryRowState extends State<_HistoryRow> {
         insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
         title: Row(
           children: [
-            Expanded(child: Text(tr('传输详情'))),
+            Expanded(child: Text(item == null ? tr('传输详情') : tr('文件详情'))),
             IconButton(
               tooltip: tr('关闭'),
               icon: const Icon(Icons.close),
@@ -793,14 +860,18 @@ class _HistoryRowState extends State<_HistoryRow> {
                   ),
                 ],
               ),
-              if (entry.hasSentMotion)
+              if (item != null) ...[
+                if (photo != null) MotionBadge(photo),
+                if (item.sentMotion) SentMotionBadge(item),
+              ] else if (entry.hasSentMotion)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: entry.completed == 1
                       ? SentMotionBadge(entry.files.single)
                       : MotionLabel(entry: entry),
                 ),
-              if (entry.incoming) ReceivedMotion(entry, explicit: true),
+              if (item == null && entry.incoming)
+                ReceivedMotion(entry, explicit: true),
               const SizedBox(height: 16),
               for (final item in fields.entries)
                 Padding(
@@ -871,10 +942,8 @@ class _HistoryRowState extends State<_HistoryRow> {
 
   Widget _row(void Function(FileCommand)? run, bool openable) {
     final c = Theme.of(context).colorScheme;
-    final mobile =
-        defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS;
-    final active = e.total > 1 && e.files.isNotEmpty;
+    final mobile = _mobile;
+    final active = !inBatch && e.total > 1 && e.files.isNotEmpty;
     final pick = widget.selected != null;
     final open = defaultTargetPlatform == TargetPlatform.iOS
         ? FileCommand.preview
@@ -899,7 +968,8 @@ class _HistoryRowState extends State<_HistoryRow> {
           _batch();
         } else if (file?.motionTicket != null) {
           showSentMotion(context, file!);
-        } else if (run != null && e.result == HistoryResult.completed) {
+        } else if (run != null &&
+            (inBatch || e.result == HistoryResult.completed)) {
           run(open);
         } else {
           _details();
@@ -943,9 +1013,17 @@ class _HistoryRowState extends State<_HistoryRow> {
           elevation: 5,
           items: [
             if (active) action(Icons.folder_open, tr('查看文件列表'), _batch),
+            if (inBatch && photo != null)
+              action(Icons.motion_photos_on_rounded, tr('预览和导出实况照片'), primary),
             if (run != null) ...[
               if (mobile || openable)
-                action(Icons.open_in_new, tr('打开文件'), () => run(open)),
+                action(
+                  Icons.open_in_new,
+                  inBatch && open == FileCommand.preview
+                      ? tr('预览')
+                      : tr('打开文件'),
+                  () => run(open),
+                ),
               if (mobile)
                 action(
                   Icons.share_outlined,
@@ -958,6 +1036,18 @@ class _HistoryRowState extends State<_HistoryRow> {
                   tr('另存为'),
                   () => run(FileCommand.export),
                 ),
+              if (inBatch && defaultTargetPlatform == TargetPlatform.iOS) ...[
+                action(
+                  Icons.folder_open,
+                  tr('查看位置'),
+                  () => run(FileCommand.locate),
+                ),
+                action(
+                  Icons.copy_outlined,
+                  tr('复制文件名'),
+                  () => run(FileCommand.copy),
+                ),
+              ],
               if (!mobile)
                 action(
                   Icons.folder_open,
@@ -990,23 +1080,23 @@ class _HistoryRowState extends State<_HistoryRow> {
               action(Icons.add_moderator_outlined, tr('信任此设备'), () async {
                 await widget.trust!();
               }),
-            const PopupMenuDivider(),
-            action(
-              Icons.delete_outline,
-              tr('删除记录'),
-              widget.remove,
-              danger: true,
-            ),
+            if (widget.remove case final remove?) ...[
+              const PopupMenuDivider(),
+              action(Icons.delete_outline, tr('删除记录'), remove, danger: true),
+            ],
           ],
         );
         if (mounted) selected?.call();
       }
 
-      final status = e.result == HistoryResult.completed
-          ? bytes == null
+      final size = bytes;
+      final status = e.result == HistoryResult.completed || inBatch
+          ? size == null
                 ? null
-                : sizeLabel(bytes!)
+                : sizeLabel(size)
           : e.resultLabel;
+      final hasMotion =
+          photo != null || (inBatch ? file!.sentMotion : e.hasSentMotion);
       return GestureDetector(
         onSecondaryTapUp: pick ? null : (d) => menu(d.globalPosition),
         child: InkWell(
@@ -1023,7 +1113,7 @@ class _HistoryRowState extends State<_HistoryRow> {
                 if (pick)
                   Checkbox(
                     value: widget.selected,
-                    onChanged: (_) => widget.toggle(),
+                    onChanged: (_) => widget.toggle!(),
                   ),
                 _thumb(),
                 const SizedBox(width: 12),
@@ -1045,56 +1135,83 @@ class _HistoryRowState extends State<_HistoryRow> {
                               ),
                             ),
                           ),
-                          if (photo != null || e.hasSentMotion) ...[
+                          if (hasMotion) ...[
                             const SizedBox(width: 6),
-                            MotionLabel(entry: e),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 112),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: MotionLabel(
+                                  entry: inBatch ? null : e,
+                                  hdr: inBatch && photo?.hdr == true,
+                                ),
+                              ),
+                            ),
                           ],
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Semantics(
-                        container: true,
-                        identifier:
-                            'transfer-${e.incoming ? "incoming" : "outgoing"}-${e.result.name}',
-                        label: '${e.resultLabel} · ${_direction(e)}',
-                        excludeSemantics: true,
-                        child: DefaultTextStyle(
-                          style: Theme.of(context).textTheme.bodySmall!
-                              .copyWith(color: c.onSurfaceVariant),
-                          child: Row(
-                            children: [
-                              Icon(
-                                e.incoming
-                                    ? Icons.south_west
-                                    : Icons.north_east,
-                                size: 16,
-                                color: c.primary,
-                              ),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  e.peer,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                      if (inBatch) ...[
+                        if (status != null || e.incoming && path == null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              [
+                                ?status,
+                                if (e.incoming && path == null) tr('保存位置不可用'),
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: c.onSurfaceVariant),
+                            ),
+                          ),
+                      ] else ...[
+                        const SizedBox(height: 4),
+                        Semantics(
+                          container: true,
+                          identifier:
+                              'transfer-${e.incoming ? "incoming" : "outgoing"}-${e.result.name}',
+                          label: '${e.resultLabel} · ${_direction(e)}',
+                          excludeSemantics: true,
+                          child: DefaultTextStyle(
+                            style: Theme.of(context).textTheme.bodySmall!
+                                .copyWith(color: c.onSurfaceVariant),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  e.incoming
+                                      ? Icons.south_west
+                                      : Icons.north_east,
+                                  size: 16,
+                                  color: c.primary,
                                 ),
-                              ),
-                              if (status != null)
+                                const SizedBox(width: 5),
                                 Flexible(
                                   child: Text(
-                                    ' · $status',
+                                    e.peer,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: e.result == HistoryResult.completed
-                                          ? null
-                                          : _tone(context, e.result),
-                                    ),
                                   ),
                                 ),
-                            ],
+                                if (status != null)
+                                  Flexible(
+                                    child: Text(
+                                      ' · $status',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color:
+                                            e.result == HistoryResult.completed
+                                            ? null
+                                            : _tone(context, e.result),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -1118,7 +1235,7 @@ class _HistoryRowState extends State<_HistoryRow> {
                       return Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          time,
+                          if (!inBatch) time,
                           if (!pick) ...[
                             const SizedBox(width: 8),
                             IconButton(
@@ -1148,8 +1265,7 @@ class _HistoryRowState extends State<_HistoryRow> {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           if (!pick) const Icon(Icons.more_vert, size: 21),
-                          const SizedBox(height: 4),
-                          time,
+                          if (!inBatch) ...[const SizedBox(height: 4), time],
                         ],
                       ),
                     );
@@ -1173,6 +1289,7 @@ class _HistoryRowState extends State<_HistoryRow> {
       );
     }
 
+    if (inBatch) return content(widget.motion);
     if (pick || !e.incoming || e.completed > 2) return content(null);
     return ReceivedMotion(
       e,

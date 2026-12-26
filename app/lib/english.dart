@@ -17,7 +17,9 @@ const englishMessages = <String, String>{
   "保存到系统相册": "Save to gallery",
   "能否播放实况取决于相册对所选格式的支持。":
       "Motion playback depends on whether the gallery supports the selected format.",
-  "批量转换": "Batch convert",
+  "批量导出实况": "Export motion photos",
+  "副本保存在本机，原件和发送列表保持不变。":
+      "Copies are saved on this device. Your originals and send list stay unchanged.",
   "正在转换第 {0} 张，共 {1} 张": "Converting photo {0} of {1}",
   "完成当前照片后停止。": "Stopping after this photo.",
   "已保存 {0} 张，失败 {1} 张，未处理 {2} 张。": "{0} saved, {1} failed, {2} unprocessed.",
@@ -683,7 +685,6 @@ const englishMessages = <String, String>{
   "查看 {0} 个文件": "View files ({0})",
   "已收文件": "Received files",
   "已发文件": "Sent files",
-  "{0} · 已完成 {1}/{2} 个": "{0} · {1}/{2} complete",
   "文件 → 浏览 → 我的 iPhone → EasyLink → EasyLink":
       "Files → Browse → On My iPhone → EasyLink → EasyLink",
   "找不到已收文件，文件可能已移动、更名或被替换。": "File moved, renamed or replaced.",

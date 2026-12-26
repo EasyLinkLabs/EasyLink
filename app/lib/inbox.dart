@@ -537,36 +537,25 @@ class _InboxViewState extends State<InboxView> with WidgetsBindingObserver {
   }
 }
 
-/// Shared with the multi-file history detail view.
+/// The mobile inbox keeps its inline actions for each locally saved file.
 class ReceivedFileTile extends StatelessWidget {
   const ReceivedFileTile({
     super.key,
     required this.name,
     required this.path,
-    this.size,
-    this.modified,
-    this.thumbnail,
-    this.motion,
-    this.incoming = true,
+    required this.size,
+    required this.modified,
   });
 
   final String name;
-  final String? path;
-  final int? size;
-  final DateTime? modified;
-  final Uint8List? thumbnail;
-  final Widget? motion;
-  final bool incoming;
+  final String path;
+  final int size;
+  final DateTime modified;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final details = [
-      if (size != null) sizeLabel(size!),
-      if (modified != null) _fileTime(modified!),
-      if (incoming && path == null) tr('保存位置不可用'),
-    ];
     return Card.outlined(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
@@ -577,39 +566,29 @@ class ReceivedFileTile extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                FileThumbnail(
-                  name: name,
-                  path: path,
-                  size: size,
-                  thumbnail: thumbnail,
-                ),
+                FileThumbnail(name: name, path: path, size: size),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SelectableText(name, style: theme.textTheme.titleMedium),
-                      ?motion,
-                      if (details.isNotEmpty)
-                        Text(
-                          details.join(' · '),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
+                      Text(
+                        '${sizeLabel(size)} · ${_fileTime(modified)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
                         ),
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
-            if (incoming && path != null)
-              ReceivedFileActions(
-                path: path!,
-                expectedName: name,
-                expectedSize: size,
-              )
-            else
-              const SizedBox(height: 10),
+            ReceivedFileActions(
+              path: path,
+              expectedName: name,
+              expectedSize: size,
+            ),
           ],
         ),
       ),

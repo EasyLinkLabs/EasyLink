@@ -83,7 +83,8 @@ class _ReceivedMotionState extends State<ReceivedMotion> {
 /// History can identify a motion photo even after a picker grant expires.
 /// Only an available source should expose the interactive MotionBadge.
 class MotionLabel extends StatelessWidget {
-  const MotionLabel({super.key, this.entry});
+  const MotionLabel({super.key, this.entry, this.hdr = false});
+  final bool hdr;
   final HistoryEntry? entry;
 
   @override
@@ -110,7 +111,7 @@ class MotionLabel extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             Text(
-              mixed ? tr('含实况') : tr('实况'),
+              [mixed ? tr('含实况') : tr('实况'), if (hdr) 'HDR'].join(' · '),
               style: theme.textTheme.labelSmall?.copyWith(
                 color: c.onPrimaryContainer,
               ),

@@ -161,7 +161,8 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('关闭'));
       await tester.pumpAndSettle();
-      expect(find.byType(ReceivedFileTile), findsNWidgets(2));
+      expect(find.byType(FileThumbnail), findsNWidgets(2));
+      expect(find.byTooltip('文件操作'), findsNWidgets(2));
       expect(find.byIcon(Icons.android_rounded), findsOneWidget);
       expect(find.byIcon(Icons.picture_as_pdf_rounded), findsOneWidget);
       expect(tester.takeException(), isNull);

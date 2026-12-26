@@ -36,7 +36,7 @@ class MotionBatchButton extends StatelessWidget {
             }
           : null,
       icon: const Icon(Icons.collections_outlined),
-      label: Text(tr('批量转换')),
+      label: Text(tr('批量导出实况')),
     );
   }
 }
@@ -135,6 +135,12 @@ class _BatchDialogState extends State<_BatchDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Text(
+          tr('副本保存在本机，原件和发送列表保持不变。'),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
         CheckboxListTile(
           value: all
               ? true
@@ -281,7 +287,7 @@ class _BatchDialogState extends State<_BatchDialog> {
     child: AlertDialog(
       scrollable: true,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-      title: Text(tr('批量转换')),
+      title: Text(tr('批量导出实况')),
       content: SizedBox(
         width: 390,
         child: _jobs.isEmpty

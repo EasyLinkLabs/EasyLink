@@ -31,7 +31,8 @@ Future<void> open(
       ),
     ),
   );
-  await tap(tester, tr('批量转换'));
+  await tap(tester, tr('批量导出实况'));
+  expect(find.text(tr('副本保存在本机，原件和发送列表保持不变。')), findsOneWidget);
 }
 
 Future<void> format(WidgetTester tester, String label) async {
