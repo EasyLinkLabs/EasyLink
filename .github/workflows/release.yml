@@ -214,7 +214,10 @@ jobs:
           if [[ "$WINDOWS_SIGNING" == success ]]; then windows="主安装程序已核验发布者签名"; fi
           changes=""
           news="See the release notes and download checks below."
-          if [[ "$APP_VERSION" == 0.12.9 ]]; then
+          if [[ "$APP_VERSION" == 0.12.10 ]]; then
+            changes="**本轮更新**　摄像头和麦克风合并为「音视频」。手机可单独或同时共享，电脑可在同一页查看预览、电平和会议输出。传输列表增加图片缩略图、视频首帧和文件类型图标。安卓选取媒体时优先保留原文件名，重启后仍可从发送历史预览有读取权限的实况原片。Windows 关闭窗口后收起到系统托盘，可右键退出。"
+            news="Choose the camera, microphone or both in Audio & Video. See the preview, microphone level and meeting outputs together on Windows. Transfer lists now show thumbnails, video frames and file icons. Android prefers original filenames and can reopen authorized Motion Photos from sent history after a restart. On Windows, closing the app window minimizes EasyLink to the system tray."
+          elif [[ "$APP_VERSION" == 0.12.9 ]]; then
             changes="**本轮更新**　修复部分实况照片转换后相册只显示静图、三星 HDR 增益图位置错误和部分 Apple 配对文件无法导出的问题。发送和另存前校验格式，符合要求的原件直接保留。荣耀的 JPEG 优先使用 Google 格式，旧机型可尝试华为格式。增加 HEIC 和音轨兼容提示。实际效果取决于设备和相册版本。"
             news="Improve Motion Photo metadata compatibility, Samsung HDR offsets and conversion of Apple pairs with relocated EXIF directories. Verified matching originals are preserved. Honor uses Google Motion Photo for JPEGs, with Huawei available for older devices. Added HEIC and audio compatibility notices. Gallery playback varies by device."
           elif [[ "$APP_VERSION" == 0.12.8 ]]; then
@@ -326,17 +329,17 @@ jobs:
 
           $changes
 
-          安卓手机与电脑可在易连内预览摄像头和麦克风。请保持手机在前台。
+          **音视频**　电脑打开易连，手机进入「音视频」，选择麦克风、摄像头或两者。点击附近电脑或扫码连接，在电脑上确认请求。手机点「挂断」可结束全部共享。
 
           **Windows 11 x64 会议麦克风**　仅需试听时，在电脑打开「在电脑上试听」，无需安装驱动。如需会议收音，可在「会议设备设置」中按提示从 [VB-Audio 官网](https://vb-audio.com/Cable/) 下载标准版 VB-CABLE，确认安装并重启。这是第三方非开源软件，按厂商许可使用。安装包不含 VB-CABLE 或自研 WaveRT 实验驱动。
 
           1. Windows 默认和通信输出选实际耳机或扬声器。易连专用输出为 CABLE Input，会议麦克风选 **CABLE Output (VB-Audio Virtual Cable)**。
-          2. 安装后在电脑点「重新检测」。手机配对时勾选「允许用作电脑麦克风」并开始共享。电脑关闭试听，再点「开启虚拟麦克风」。
-          3. 手机可静音或「撤销麦克风授权」，电脑可「关闭虚拟麦克风」。撤销后需重新配对授权。要结束所有共享，请在手机点「停止共享」。
+          2. 安装后在电脑点「重新检测」。在手机「音视频设置 → 用作会议设备」中打开「麦克风」，再发起共享。
+          3. 在电脑「会议输出」中确认「虚拟麦克风」已开启。切换到「在电脑上试听」前，请先关闭虚拟麦克风输出。
 
-          **可选摄像头**　电脑点击「安装虚拟摄像头」，手机单独授权后，在电脑开启并在会议软件选择 EasyLink Camera。组件未签名，需要管理员确认。若系统拦截，请保留安全设置。会议软件兼容性仍需实测。[安装、核验与卸载](https://github.com/$GH_REPO/blob/$BUILD_SHA/BUILDS.md)
+          **可选摄像头**　在电脑「会议设备」中安装虚拟摄像头。在手机「音视频设置 → 用作会议设备」中打开「摄像头」，共享后在会议软件选择 EasyLink Camera。组件未签名，需要管理员确认。若系统拦截，请保留安全设置。会议软件兼容性仍需实测。[安装、核验与卸载](https://github.com/$GH_REPO/blob/$BUILD_SHA/BUILDS.md)
 
-          **Apple 平台**　iPhone 和 Mac 的文件收发、安卓手机在 Mac 上的音视频接入仍是开发构建。[官网苹果专区](https://easylinklabs.github.io/EasyLink-Web/#apple)单独提供临时签名且未经公证的 Mac 应用和未签名的 iOS IPA。IPA 不能直接安装。iPhone 与 Mac 可按[连续互通相机说明](https://support.apple.com/zh-cn/102546)使用系统提供的摄像头和麦克风。
+          **Apple 平台**　本次仅发布 Windows 和 Android 安装包。
 
           **Android 升级提醒**　签名冲突时请先把应用内的文件另存到其他位置，确认能打开再卸载旧版。若仍有文件仅保存在应用里，请勿卸载或清除数据。
 
