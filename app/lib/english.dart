@@ -413,6 +413,8 @@ const englishMessages = <String, String>{
   "原因未知": "Unknown",
   "清空日志": "Clear logs",
   "导出诊断日志": "Export report",
+  "已打开安装程序。请右键点击系统托盘中的 EasyLink 图标，选择「退出」后继续安装。":
+      "The installer is open. Right-click EasyLink in the system tray and choose Exit to continue.",
   "已打开安装程序，请按系统提示确认。":
       "Installer opened. Follow the system prompts to confirm.",
   "未获得安装权限。可以重试，或选择仅保存安装包。":

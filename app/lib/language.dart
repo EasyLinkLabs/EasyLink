@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show OptionalMethodChannel;
 import 'package:path_provider/path_provider.dart';
 
 import 'strings.dart';
@@ -9,6 +11,7 @@ class AppLanguage extends ValueNotifier<String> with WidgetsBindingObserver {
   AppLanguage() : super('system');
   static final instance = AppLanguage();
   static const choices = ['system', 'zh', 'en'];
+  static const _tray = OptionalMethodChannel('io.easylinklabs.easylink/tray');
   Locale get locale =>
       useEnglish ? const Locale('en') : const Locale('zh', 'CN');
 
@@ -30,6 +33,9 @@ class AppLanguage extends ValueNotifier<String> with WidgetsBindingObserver {
     final system =
         WidgetsBinding.instance.platformDispatcher.locale.languageCode;
     useEnglish = (choice == 'system' ? system : choice) != 'zh';
+    if (Platform.isWindows) {
+      unawaited(_tray.invokeMethod<void>('setEnglish', useEnglish));
+    }
   }
 
   @override

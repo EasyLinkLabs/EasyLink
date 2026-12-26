@@ -54,8 +54,8 @@ zhCN.ConfirmUninstall=确定为当前用户卸载 %1 吗？%n%n如已安装 Easy
 [CustomMessages]
 en.FirstInstall=Install EasyLink %1 for this user.
 zhCN.FirstInstall=为当前用户安装 EasyLink %1。
-en.ExistingInstall=EasyLink %1 is installed. Finish transfers and exit EasyLink before installing %2. Your settings will be kept.
-zhCN.ExistingInstall=已安装 EasyLink %1。请先完成传输并退出易连，再安装 %2。原有设置会保留。
+en.ExistingInstall=EasyLink %1 is installed. Finish transfers, then right-click EasyLink in the system tray and choose Exit before installing %2. Your settings will be kept.
+zhCN.ExistingInstall=已安装 EasyLink %1。请先完成传输，右键点击系统托盘中的 EasyLink 图标，选择「退出」后再安装 %2。原有设置会保留。
 en.TransferOnly=File transfer and preview are ready after setup. No camera or audio driver will be installed.
 zhCN.TransferOnly=装好即可传文件和预览。此处不会安装摄像头组件或音频驱动。
 en.MeetingHelp=For meetings on Windows 11 x64, open the audio/video preview page in EasyLink to set up the camera or microphone separately.

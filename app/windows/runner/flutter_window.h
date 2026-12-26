@@ -19,6 +19,9 @@ class FlutterWindow : public Win32Window {
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
+  // A normal shortcut launch can reopen this installation's hidden window.
+  static bool RestoreHiddenInstance();
+
  protected:
   // Win32Window:
   bool OnCreate() override;
@@ -27,6 +30,8 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  bool tray_english_ = false;
+
   // The project to run.
   flutter::DartProject project_;
 

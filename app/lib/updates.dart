@@ -228,6 +228,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       _verifying = false;
       _blocked = result == 'signerMismatch' || result == 'invalid';
       _message = switch (result) {
+        'launched' when widget.update.target == UpdateTarget.windows =>
+          tr('已打开安装程序。请右键点击系统托盘中的 EasyLink 图标，选择「退出」后继续安装。'),
         'launched' => tr('已打开安装程序，请按系统提示确认。'),
         'denied' => tr('未获得安装权限。可以重试，或选择仅保存安装包。'),
         'unavailable' => tr('无法打开安装程序，请选择仅保存安装包。'),

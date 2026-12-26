@@ -13,15 +13,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  // Initialize COM, so that it is available for use in the library and/or
-  // plugins.
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-
-  flutter::DartProject project(L"data");
-
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+  // Preserve explicit launches such as Send To and meeting device setup.
+  if (command_line_arguments.empty() && FlutterWindow::RestoreHiddenInstance()) {
+    return EXIT_SUCCESS;
+  }
 
+  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  flutter::DartProject project(L"data");
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
