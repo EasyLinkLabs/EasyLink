@@ -151,6 +151,13 @@ void main() {
           expect(calls, ['status', 'easylinkAudioStatus']);
           expect(find.textContaining('安装虚拟摄像头'), findsOneWidget);
           expect(find.textContaining('VB-CABLE'), findsOneWidget);
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            const MethodChannel('FlutterWebRTC.Method'),
+            (_) async => throw MissingPluginException(),
+          );
+          await tap(tester, find.text('检查会议组件'));
+          expect(find.textContaining('未加载易连音频插件'), findsOneWidget);
+          expect(find.textContaining('VB-CABLE'), findsNothing);
         } else {
           expect(calls, ['status']);
           expect(find.textContaining('缺少 macOS'), findsOneWidget);

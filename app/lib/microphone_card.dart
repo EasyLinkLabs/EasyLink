@@ -185,8 +185,9 @@ class MicrophoneCard extends StatelessWidget {
       case MicrophonePhase.idle:
         break;
     }
-    if (allowed == false) return tr('仅限易连内试听。如需用于会议，请重新配对并在手机上勾选「允许用作电脑麦克风」。');
     return switch (state.device) {
+      MicrophoneDevice.bridgeMissing => missingAudioBridgeMessage,
+      _ when allowed == false => tr('仅限易连内试听。如需用于会议，请重新配对并在手机上勾选「允许用作电脑麦克风」。'),
       MicrophoneDevice.unsupported => tr('虚拟麦克风需要 Windows 11 x64。易连内试听仍可使用。'),
       MicrophoneDevice.missing when allowed != null => tr(
         '请先结束共享，回到「会议设备设置」安装 VB-CABLE 标准版。仅试听可跳过。',
@@ -243,6 +244,7 @@ class MicrophoneCard extends StatelessWidget {
     final state = microphone;
     final theme = Theme.of(context);
     final live = state.phase == MicrophonePhase.live;
+    final bridgeMissing = state.device == MicrophoneDevice.bridgeMissing;
     final canStart =
         ready &&
         allowed == true &&
@@ -252,6 +254,7 @@ class MicrophoneCard extends StatelessWidget {
     final label = switch (state.device) {
       _ when !state.idle => tr('检测中'),
       MicrophoneDevice.ready => tr('已就绪'),
+      MicrophoneDevice.bridgeMissing => tr('缺少插件'),
       MicrophoneDevice.missing => tr('未安装'),
       MicrophoneDevice.unsupported => tr('暂不支持'),
       MicrophoneDevice.busy => tr('使用中'),
@@ -287,7 +290,7 @@ class MicrophoneCard extends StatelessWidget {
                 ready: ready,
               ),
             ),
-            if (allowed == true)
+            if (allowed == true && !bridgeMissing)
               MeetingCheck(
                 video: false,
                 live: live,
@@ -309,7 +312,7 @@ class MicrophoneCard extends StatelessWidget {
                 icon: const Icon(Icons.stop_circle_outlined),
                 label: Text(live ? tr('关闭虚拟麦克风') : tr('取消开启')),
               ),
-            ] else if (state.idle && allowed != false) ...[
+            ] else if (state.idle && allowed != false && !bridgeMissing) ...[
               if (allowed == null &&
                   state.device == MicrophoneDevice.missing) ...[
                 const SizedBox(height: 12),

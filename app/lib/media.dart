@@ -1290,16 +1290,16 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
     if (_qrRoute == route) _qrRoute = null;
   }
 
-  Widget _sectionCard(List<Widget> children) => Container(
-    margin: const EdgeInsets.only(bottom: 14),
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
+  Widget _sectionCard(List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(20),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     ),
   );
 
@@ -2299,7 +2299,8 @@ class MediaPreviewPageState extends State<MediaPreviewPage>
                   _macAudio?.reconcile();
                 },
               ),
-            if (_windows != null)
+            if (_windows != null &&
+                _audio?.device != MicrophoneDevice.bridgeMissing)
               action(
                 Icons.volume_up_outlined,
                 tr('打开声音设置'),

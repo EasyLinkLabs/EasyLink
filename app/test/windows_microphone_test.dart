@@ -365,8 +365,24 @@ void main() {
       await microphone.check();
       expect(calls.single.method, 'easylinkAudioStatus');
       expect(calls.single.arguments, <String, bool>{});
-      expect(microphone.device, MicrophoneDevice.unavailable);
+      expect(microphone.device, MicrophoneDevice.bridgeMissing);
       expect(microphone.idle, isTrue);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: MicrophoneCard(microphone: microphone)),
+        ),
+      );
+      expect(find.text('缺少插件'), findsOneWidget);
+      expect(find.textContaining('未加载易连音频插件'), findsOneWidget);
+      expect(find.text('打开声音设置'), findsNothing);
+      expect(find.text('查看安装步骤'), findsNothing);
+      expect(find.text('安装虚拟麦克风'), findsNothing);
+
+      messenger.setMockMethodCallHandler(plugin, (call) async {
+        throw PlatformException(code: 'device_error');
+      });
+      await microphone.check();
+      expect(microphone.device, MicrophoneDevice.unavailable);
     },
   );
 

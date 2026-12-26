@@ -415,6 +415,7 @@ class _ComponentCheckState extends State<_ComponentCheck> {
 
   Future<String> _microphone() async => switch (await const MicrophonePlatform()
       .status()) {
+    MicrophoneDevice.bridgeMissing => missingAudioBridgeMessage,
     MicrophoneDevice.ready => tr('已检测到 VB-CABLE。会议麦克风选 CABLE Output，扬声器选耳机。'),
     MicrophoneDevice.missing => tr(
       '需要 VB-CABLE 标准版。在「设置 → 会议设备」中点「安装虚拟麦克风」，需管理员确认。',

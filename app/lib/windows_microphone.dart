@@ -27,7 +27,8 @@ enum MicrophoneDevice {
   unsupported,
   unavailable,
   defaultPlayback,
-  defaultCommunications;
+  defaultCommunications,
+  bridgeMissing;
 
   static MicrophoneDevice parse(String? response) => switch (response) {
     'ready' => ready,
@@ -50,6 +51,9 @@ enum MicrophoneDevice {
   };
 }
 
+String get missingAudioBridgeMessage =>
+    tr('未加载易连音频插件。请使用 Windows 安装版，或在本地编译时加入该插件。');
+
 class MicrophonePlatform {
   const MicrophonePlatform();
   static const _channel = MethodChannel('FlutterWebRTC.Method');
@@ -57,11 +61,15 @@ class MicrophonePlatform {
   Future<MicrophoneDevice> status({bool last = false}) async {
     // Stock flutter_webrtc 1.8.0 reads unknown calls as maps before returning
     // NotImplemented. A null payload aborts the Windows process at startup.
-    final result = await _channel.invokeMethod<String>(
-      'easylinkAudioStatus',
-      last ? const {'last': true} : const <String, bool>{},
-    );
-    return MicrophoneDevice.parse(result);
+    try {
+      final result = await _channel.invokeMethod<String>(
+        'easylinkAudioStatus',
+        last ? const {'last': true} : const <String, bool>{},
+      );
+      return MicrophoneDevice.parse(result);
+    } on MissingPluginException {
+      return MicrophoneDevice.bridgeMissing;
+    }
   }
 
   Future<bool> command(String action, MicrophoneFeed feed) async {

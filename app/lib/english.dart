@@ -1112,6 +1112,9 @@ const englishMessages = <String, String>{
       "Check CABLE Input for 48 kHz stereo and exclusive mode.",
   "音频设备已变化，输出已停止。请重新检测后手动开启。":
       "Audio devices changed. Check again and restart output manually.",
+  "缺少插件": "Plugin missing",
+  "未加载易连音频插件。请使用 Windows 安装版，或在本地编译时加入该插件。":
+      "The EasyLink audio plugin is missing. Use the Windows installer or include the plugin in your local build.",
   "无法使用音频设备。请检查 Windows 声音设置，或安装最新的易连 Windows 版。":
       "Check Windows Sound or install the latest EasyLink for Windows.",
   "已检测到 VB-CABLE。配对时在手机上勾选「允许用作电脑麦克风」。":
